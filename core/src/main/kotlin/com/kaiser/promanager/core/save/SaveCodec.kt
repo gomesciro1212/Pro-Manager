@@ -514,37 +514,60 @@ object SaveCodec {
     private fun buildDictionaries(
         logicalLines: Sequence<String>,
     ): Pair<List<String>, List<String>> {
-        val ids = sortedSetOf(compareBy<String> { it.length }.thenBy { it })
+        val ids = HashSet<String>()
         val counts = HashMap<String, Int>()
         fun count(token: String) {
-            if (token.length >= MIN_TOKEN_LENGTH && !isLongNumericId(token) &&
-                token.none { it in "@#!= \t" }
-            ) {
-                counts[token] = (counts[token] ?: 0) + 1
+            if (token.length < MIN_TOKEN_LENGTH || isLongNumericId(token)) return
+            for (ch in token) {
+                if (ch == '@' || ch == '#' || ch == '!' || ch == '=' ||
+                    ch == ' ' || ch == '\t'
+                ) {
+                    return
+                }
             }
+            counts[token] = (counts[token] ?: 0) + 1
         }
-        var previousSegments: List<String> = emptyList()
+        var previousSegments: Array<String?> = arrayOfNulls(8)
+        var previousSize = 0
+        var segments: Array<String?> = arrayOfNulls(8)
         for (line in logicalLines) {
             val eq = line.indexOf('=')
             if (eq <= 0) continue
-            val segments = line.substring(0, eq).split('.')
-            for (segment in segments) {
+            var segmentCount = 0
+            var segmentStart = 0
+            for (i in 0..eq) {
+                if (i == eq || line[i] == '.') {
+                    if (segmentCount == segments.size) {
+                        segments = segments.copyOf(segments.size * 2)
+                    }
+                    segments[segmentCount++] = line.substring(segmentStart, i)
+                    segmentStart = i + 1
+                }
+            }
+            for (i in 0 until segmentCount) {
+                val segment = segments[i]!!
                 if (isLongNumericId(segment)) ids += segment
             }
             var common = 0
-            while (common < previousSegments.size &&
-                common < segments.size &&
+            while (common < previousSize &&
+                common < segmentCount &&
                 previousSegments[common] == segments[common]
             ) {
                 common++
             }
             // Só conta segmento que o delta realmente grava.
-            for (i in common until segments.size) count(segments[i])
+            for (i in common until segmentCount) count(segments[i]!!)
+            val swap = previousSegments
             previousSegments = segments
+            previousSize = segmentCount
+            segments = swap
             var tokenStart = eq + 1
             for (i in eq + 1..line.length) {
-                if (i == line.length || line[i] in ",;:+") {
-                    count(line.substring(tokenStart, i))
+                if (i == line.length || line[i] in ",;:+" ) {
+                    // Token curto nem vira substring: a maioria é número.
+                    if (i - tokenStart >= MIN_TOKEN_LENGTH) {
+                        count(line.substring(tokenStart, i))
+                    }
                     tokenStart = i + 1
                 }
             }
@@ -564,7 +587,10 @@ object SaveCodec {
             )
             .take(MAX_DICTIONARY_TOKENS)
             .map { it.second }
-        return ids.toList() to tokens
+        val sortedIds = ids.sortedWith(
+            compareBy<String> { it.length }.thenBy { it },
+        )
+        return sortedIds to tokens
     }
 
     /**
@@ -745,68 +771,97 @@ object SaveCodec {
             ids.withIndex().associate { (index, id) -> id to index }
         private val indexByToken: Map<String, Int> =
             tokens.withIndex().associate { (index, token) -> token to index }
-        private var previousSegments: List<String> = emptyList()
+        private var previousSegments: Array<String?> = arrayOfNulls(8)
+        private var previousSize: Int = 0
+        private var segments: Array<String?> = arrayOfNulls(8)
 
         fun compactLine(line: String): String {
-            require('#' !in line && '!' !in line && '@' !in line) {
-                "payload lógico com marcador reservado do v10: '$line'"
+            for (ch in line) {
+                require(ch != '#' && ch != '!' && ch != '@') {
+                    "payload lógico com marcador reservado do v10: '$line'"
+                }
             }
             val eq = line.indexOf('=')
             require(eq > 0) { "payload lógico sem '=': '$line'" }
-            val segments = line.substring(0, eq).split('.').map { segment ->
-                require(
-                    segment.isNotEmpty() && segment.all {
-                        it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9'
-                    },
-                ) {
-                    "segmento de chave fora do formato v10: '$segment' em '$line'"
+            var segmentCount = 0
+            var segmentStart = 0
+            for (i in 0..eq) {
+                if (i == eq || line[i] == '.') {
+                    val segment = line.substring(segmentStart, i)
+                    require(
+                        segment.isNotEmpty() && segment.all {
+                            it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9'
+                        },
+                    ) {
+                        "segmento de chave fora do formato v10: '$segment' em '$line'"
+                    }
+                    if (segmentCount == segments.size) {
+                        segments = segments.copyOf(segments.size * 2)
+                    }
+                    segments[segmentCount++] = indexById[segment]?.let { "#$it" }
+                        ?: indexByToken[segment]?.let { "@$it" }
+                        ?: segment
+                    segmentStart = i + 1
                 }
-                indexById[segment]?.let { "#$it" }
-                    ?: indexByToken[segment]?.let { "@$it" }
-                    ?: segment
             }
             var common = 0
-            while (common < previousSegments.size &&
-                common < segments.size &&
+            while (common < previousSize &&
+                common < segmentCount &&
                 previousSegments[common] == segments[common]
             ) {
                 common++
             }
-            val fullKey = segments.joinToString(".")
-            val key = if (common > 0) {
-                val delta = "$common:" + segments.drop(common).joinToString(".")
-                if (delta.length < fullKey.length) delta else fullKey
-            } else {
-                fullKey
-            }
-            previousSegments = segments
-            return key + "=" + compactValue(line.substring(eq + 1))
-        }
-
-        private fun compactValue(value: String): String {
-            val out = StringBuilder(value.length)
-            var tokenStart = 0
-            fun flush(end: Int) {
-                val token = value.substring(tokenStart, end)
-                val idIndex = indexById[token]
-                val tokenIndex = indexByToken[token]
-                when {
-                    tokenIndex != null -> out.append('@').append(tokenIndex)
-                    idIndex != null -> out.append('#').append(idIndex)
-                    isHexTextToken(token) -> out.append('!')
-                        .append(base64UrlEncode(hexToBytes(token)))
-                    else -> out.append(token)
+            var fullKeyLength = segmentCount - 1
+            for (i in 0 until segmentCount) fullKeyLength += segments[i]!!.length
+            // Comprimento do delta sem materializá-lo para comparar.
+            var deltaLength = -1
+            if (common > 0) {
+                deltaLength = common.toString().length + 1
+                for (i in common until segmentCount) {
+                    if (i > common) deltaLength++
+                    deltaLength += segments[i]!!.length
                 }
             }
-            for (i in value.indices) {
-                if (value[i] in ",;:+") {
-                    flush(i)
-                    out.append(value[i])
+            val out = StringBuilder(line.length)
+            if (deltaLength >= 0 && deltaLength < fullKeyLength) {
+                out.append(common).append(':')
+                for (i in common until segmentCount) {
+                    if (i > common) out.append('.')
+                    out.append(segments[i])
+                }
+            } else {
+                for (i in 0 until segmentCount) {
+                    if (i > 0) out.append('.')
+                    out.append(segments[i])
+                }
+            }
+            val swap = previousSegments
+            previousSegments = segments
+            previousSize = segmentCount
+            segments = swap
+            out.append('=')
+            appendCompactValue(line, eq + 1, out)
+            return out.toString()
+        }
+
+        private fun appendCompactValue(line: String, start: Int, out: StringBuilder) {
+            var tokenStart = start
+            for (i in start..line.length) {
+                if (i == line.length || line[i] in ",;:+") {
+                    val token = line.substring(tokenStart, i)
+                    val tokenIndex = indexByToken[token]
+                    val idIndex = if (tokenIndex == null) indexById[token] else null
+                    when {
+                        tokenIndex != null -> out.append('@').append(tokenIndex)
+                        idIndex != null -> out.append('#').append(idIndex)
+                        isHexTextToken(token) -> out.append('!')
+                            .append(base64UrlEncode(hexToBytes(token)))
+                        else -> out.append(line, tokenStart, i)
+                    }
+                    if (i < line.length) out.append(line[i])
                     tokenStart = i + 1
                 }
             }
-            flush(value.length)
-            return out.toString()
         }
     }
 
@@ -815,125 +870,227 @@ object SaveCodec {
         private val ids: List<String>,
         private val tokens: List<String>,
     ) {
-        private var previousSegments: List<String> = emptyList()
+        private var previousSegments: Array<String?> = arrayOfNulls(8)
+        private var previousSize: Int = 0
+        private var segments: Array<String?> = arrayOfNulls(8)
 
         /** Expande uma linha gravada para (chave lógica, valor lógico). */
         fun expandLine(line: String): Pair<String, String> {
             val eq = line.indexOf('=')
             if (eq <= 0) fail(SaveError.Malformed("linha de payload sem '=': '$line'"))
-            val storedKey = line.substring(0, eq)
-            val segments = expandKeySegments(storedKey, line)
-            previousSegments = segments
-            val key = segments.joinToString(".") { segment ->
-                when {
-                    segment.startsWith('#') -> ids[segment.substring(1).toInt()]
-                    segment.startsWith('@') -> tokens[segment.substring(1).toInt()]
-                    else -> segment
+            var colon = -1
+            for (i in 0 until eq) {
+                if (line[i] == ':') {
+                    colon = i
+                    break
                 }
             }
-            return key to expandValue(line.substring(eq + 1), line)
-        }
-
-        private fun expandKeySegments(storedKey: String, line: String): List<String> {
-            val colon = storedKey.indexOf(':')
-            val segments: List<String> = if (colon > 0 &&
-                storedKey.substring(0, colon).all { it in '0'..'9' }
-            ) {
-                val common = storedKey.substring(0, colon).toIntOrNull()
-                    ?: fail(SaveError.Malformed("delta de prefixo ilegível: '$line'"))
-                if (common < 1 || common > previousSegments.size) {
+            var segmentCount = 0
+            val isDelta = colon > 0 && (0 until colon).all { line[it] in '0'..'9' }
+            if (isDelta) {
+                var common = 0L
+                for (i in 0 until colon) {
+                    common = common * 10 + (line[i] - '0')
+                    if (common > Int.MAX_VALUE) {
+                        fail(SaveError.Malformed("delta de prefixo ilegível: '$line'"))
+                    }
+                }
+                if (common < 1 || common > previousSize) {
                     fail(
                         SaveError.Malformed(
                             "delta de prefixo $common sem chave anterior compatível: '$line'",
                         ),
                     )
                 }
-                val rest = storedKey.substring(colon + 1)
-                previousSegments.take(common) +
-                    if (rest.isEmpty()) emptyList() else rest.split('.')
+                ensureCapacity(common.toInt())
+                for (i in 0 until common.toInt()) {
+                    segments[segmentCount++] = previousSegments[i]
+                }
+                if (colon + 1 < eq) {
+                    segmentCount = collectSegments(line, colon + 1, eq, segmentCount)
+                }
             } else {
-                storedKey.split('.')
+                segmentCount = collectSegments(line, 0, eq, 0)
             }
-            if (segments.isEmpty() || segments.any { it.isEmpty() }) {
-                fail(SaveError.Malformed("chave de payload malformada: '$line'"))
-            }
-            for (segment in segments) {
-                if (segment.startsWith('#') || segment.startsWith('@')) {
-                    val dictionary = if (segment.startsWith('#')) ids else tokens
-                    val index = segment.substring(1).toIntOrNull()
-                    if (index == null || index !in dictionary.indices ||
-                        segment != "${segment[0]}$index"
-                    ) {
-                        fail(
-                            SaveError.Malformed(
-                                "token de dicionário inválido '$segment' em '$line'",
-                            ),
-                        )
-                    }
-                } else if (!segment.all {
-                        it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9'
-                    }
-                ) {
-                    fail(SaveError.Malformed("segmento de chave inválido em '$line'"))
+            for (i in 0 until segmentCount) {
+                if (segments[i]!!.isEmpty()) {
+                    fail(SaveError.Malformed("chave de payload malformada: '$line'"))
                 }
             }
-            return segments
+            val key = StringBuilder(eq + 24)
+            for (i in 0 until segmentCount) {
+                if (i > 0) key.append('.')
+                val segment = segments[i]!!
+                when (segment[0]) {
+                    '#' -> key.append(ids[dictionaryIndex(segment, ids, line)])
+                    '@' -> key.append(tokens[dictionaryIndex(segment, tokens, line)])
+                    else -> {
+                        for (ch in segment) {
+                            if (ch !in 'a'..'z' && ch !in 'A'..'Z' && ch !in '0'..'9') {
+                                fail(
+                                    SaveError.Malformed(
+                                        "segmento de chave inválido em '$line'",
+                                    ),
+                                )
+                            }
+                        }
+                        key.append(segment)
+                    }
+                }
+            }
+            val swap = previousSegments
+            previousSegments = segments
+            previousSize = segmentCount
+            segments = swap
+            return key.toString() to expandValue(line, eq + 1)
         }
 
-        private fun expandValue(value: String, line: String): String {
-            if ('#' !in value && '!' !in value && '@' !in value) return value
-            val out = StringBuilder(value.length)
-            var tokenStart = 0
-            fun flush(end: Int) {
-                val token = value.substring(tokenStart, end)
-                when {
-                    token.startsWith('#') || token.startsWith('@') -> {
-                        val dictionary = if (token.startsWith('#')) ids else tokens
-                        val index = token.substring(1).toIntOrNull()
-                        if (index == null || index !in dictionary.indices ||
-                            token != "${token[0]}$index"
-                        ) {
-                            fail(
-                                SaveError.Malformed(
-                                    "token de dicionário inválido '$token' em '$line'",
-                                ),
-                            )
-                        }
-                        out.append(dictionary[index])
-                    }
-                    token.startsWith('!') -> {
-                        val bytes = base64UrlDecode(token.substring(1))
-                            ?: fail(
-                                SaveError.Malformed(
-                                    "token base64 inválido '$token' em '$line'",
-                                ),
-                            )
-                        // Canônico: regravar o mesmo token, sem padding
-                        // nem bits sobrando aceitos em silêncio.
-                        if (base64UrlEncode(bytes) != token.substring(1)) {
-                            fail(
-                                SaveError.Malformed(
-                                    "token base64 não canônico '$token' em '$line'",
-                                ),
-                            )
-                        }
-                        out.append(bytesToHex(bytes))
-                    }
-                    '#' in token || '!' in token || '@' in token -> fail(
-                        SaveError.Malformed("marcador v10 fora de token em '$line'"),
-                    )
-                    else -> out.append(token)
+        private fun ensureCapacity(needed: Int) {
+            if (needed > segments.size) {
+                var size = segments.size
+                while (size < needed) size *= 2
+                segments = segments.copyOf(size)
+            }
+        }
+
+        /** Segmentos de `line[start until end]` separados por '.', como split. */
+        private fun collectSegments(
+            line: String,
+            start: Int,
+            end: Int,
+            initialCount: Int,
+        ): Int {
+            var count = initialCount
+            var segmentStart = start
+            for (i in start..end) {
+                if (i == end || line[i] == '.') {
+                    ensureCapacity(count + 1)
+                    segments[count++] = line.substring(segmentStart, i)
+                    segmentStart = i + 1
                 }
             }
-            for (i in value.indices) {
-                if (value[i] in ",;:+") {
-                    flush(i)
-                    out.append(value[i])
+            return count
+        }
+
+        /**
+         * Índice de um segmento `#n`/`@n` canônico (sem zero à esquerda,
+         * sem sinal, dentro do dicionário) — mesmo aceite da conferência
+         * anterior via toIntOrNull + remontagem do token.
+         */
+        private fun dictionaryIndex(
+            segment: String,
+            dictionary: List<String>,
+            line: String,
+        ): Int {
+            val index = parseDictionaryIndex(segment, 1, segment.length, dictionary)
+            if (index < 0) {
+                fail(
+                    SaveError.Malformed(
+                        "token de dicionário inválido '$segment' em '$line'",
+                    ),
+                )
+            }
+            return index
+        }
+
+        /** Índice canônico em `text[start until end]`, ou -1 se inválido. */
+        private fun parseDictionaryIndex(
+            text: String,
+            start: Int,
+            end: Int,
+            dictionary: List<String>,
+        ): Int {
+            if (end - start < 1) return -1
+            if (end - start > 1 && text[start] == '0') return -1
+            var value = 0
+            for (i in start until end) {
+                val ch = text[i]
+                if (ch !in '0'..'9') return -1
+                value = value * 10 + (ch - '0')
+                if (value > dictionary.size) return -1
+            }
+            return if (value < dictionary.size) value else -1
+        }
+
+        private fun expandValue(line: String, start: Int): String {
+            var hasMarker = false
+            for (i in start until line.length) {
+                val ch = line[i]
+                if (ch == '#' || ch == '!' || ch == '@') {
+                    hasMarker = true
+                    break
+                }
+            }
+            if (!hasMarker) return line.substring(start)
+            val out = StringBuilder(line.length - start + 16)
+            var tokenStart = start
+            for (i in start..line.length) {
+                if (i == line.length || line[i] in ",;:+") {
+                    appendExpandedToken(out, line, tokenStart, i)
+                    if (i < line.length) out.append(line[i])
                     tokenStart = i + 1
                 }
             }
-            flush(value.length)
             return out.toString()
+        }
+
+        private fun appendExpandedToken(
+            out: StringBuilder,
+            line: String,
+            tokenStart: Int,
+            tokenEnd: Int,
+        ) {
+            if (tokenStart == tokenEnd) return
+            when (line[tokenStart]) {
+                '#', '@' -> {
+                    val dictionary = if (line[tokenStart] == '#') ids else tokens
+                    val index = parseDictionaryIndex(
+                        line, tokenStart + 1, tokenEnd, dictionary,
+                    )
+                    if (index < 0) {
+                        val token = line.substring(tokenStart, tokenEnd)
+                        fail(
+                            SaveError.Malformed(
+                                "token de dicionário inválido '$token' em '$line'",
+                            ),
+                        )
+                    }
+                    out.append(dictionary[index])
+                }
+                '!' -> {
+                    val token = line.substring(tokenStart, tokenEnd)
+                    val encoded = token.substring(1)
+                    val bytes = base64UrlDecode(encoded)
+                        ?: fail(
+                            SaveError.Malformed(
+                                "token base64 inválido '$token' em '$line'",
+                            ),
+                        )
+                    // Canônico: sem padding nem bits sobrando aceitos em
+                    // silêncio (equivalente a regravar e comparar).
+                    if (!isCanonicalBase64Url(encoded)) {
+                        fail(
+                            SaveError.Malformed(
+                                "token base64 não canônico '$token' em '$line'",
+                            ),
+                        )
+                    }
+                    out.append(bytesToHex(bytes))
+                }
+                else -> {
+                    for (i in tokenStart until tokenEnd) {
+                        val ch = line[i]
+                        if (ch == '#' || ch == '!' || ch == '@') {
+                            fail(
+                                SaveError.Malformed(
+                                    "marcador v10 fora de token em '$line'",
+                                ),
+                            )
+                        }
+                    }
+                    out.append(line, tokenStart, tokenEnd)
+                }
+            }
         }
     }
 
@@ -943,23 +1100,43 @@ object SaveCodec {
             token.all { it in '0'..'9' || it in 'a'..'f' } &&
             token.any { it in 'a'..'f' }
 
+    private const val HEX_DIGITS: String = "0123456789abcdef"
+
+    private fun hexValue(ch: Char): Int = when (ch) {
+        in '0'..'9' -> ch - '0'
+        in 'a'..'f' -> ch - 'a' + 10
+        in 'A'..'F' -> ch - 'A' + 10
+        else -> -1
+    }
+
     private fun hexToBytes(hex: String): ByteArray {
         val bytes = ByteArray(hex.length / 2)
         var i = 0
         while (i < hex.length) {
-            bytes[i / 2] = hex.substring(i, i + 2).toInt(16).toByte()
+            bytes[i / 2] = (hexValue(hex[i]) * 16 + hexValue(hex[i + 1])).toByte()
             i += 2
         }
         return bytes
     }
 
-    private fun bytesToHex(bytes: ByteArray): String =
-        bytes.joinToString("") { byte ->
-            (byte.toInt() and 0xFF).toString(16).padStart(2, '0')
+    private fun bytesToHex(bytes: ByteArray): String {
+        val out = StringBuilder(bytes.size * 2)
+        for (byte in bytes) {
+            val value = byte.toInt() and 0xFF
+            out.append(HEX_DIGITS[value shr 4])
+            out.append(HEX_DIGITS[value and 0x0F])
         }
+        return out.toString()
+    }
 
     private const val BASE64_URL_ALPHABET: String =
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+    private val BASE64_URL_VALUES: IntArray = IntArray(128) { -1 }.also { values ->
+        for (i in BASE64_URL_ALPHABET.indices) {
+            values[BASE64_URL_ALPHABET[i].code] = i
+        }
+    }
 
     /** Base64url sem padding, determinístico, sem dependência externa. */
     private fun base64UrlEncode(bytes: ByteArray): String {
@@ -995,17 +1172,14 @@ object SaveCodec {
     /** Decodifica base64url sem padding; `null` se malformado. */
     private fun base64UrlDecode(text: String): ByteArray? {
         if (text.isEmpty() || text.length % 4 == 1) return null
-        val values = IntArray(text.length)
-        for (i in text.indices) {
-            val value = BASE64_URL_ALPHABET.indexOf(text[i])
-            if (value < 0) return null
-            values[i] = value
-        }
         val out = ByteArray(text.length * 6 / 8)
         var buffer = 0
         var bits = 0
         var pos = 0
-        for (value in values) {
+        for (ch in text) {
+            val code = ch.code
+            val value = if (code < 128) BASE64_URL_VALUES[code] else -1
+            if (value < 0) return null
             buffer = buffer shl 6 or value
             bits += 6
             if (bits >= 8) {
@@ -1014,6 +1188,22 @@ object SaveCodec {
             }
         }
         return out
+    }
+
+    /**
+     * Forma canônica do base64url sem padding: os bits que sobram no
+     * último caractere são zero. Equivale a decodificar, regravar com
+     * [base64UrlEncode] e comparar, sem materializar a regravação.
+     */
+    private fun isCanonicalBase64Url(text: String): Boolean {
+        val remainder = text.length % 4
+        if (remainder == 0) return true
+        val lastValue = BASE64_URL_VALUES[text[text.length - 1].code]
+        return if (remainder == 2) {
+            lastValue and 0x0F == 0
+        } else {
+            lastValue and 0x03 == 0
+        }
     }
 
     private fun buildCareerLines(state: CareerState, lines: LineSink) {
@@ -1546,7 +1736,7 @@ object SaveCodec {
             text
         }
         if (normalized.isBlank()) fail(SaveError.NotASave)
-        val allLines = normalized.split("\n")
+        val allLines = splitLines(normalized)
         if (allLines.firstOrNull() != MAGIC) fail(SaveError.NotASave)
 
         // Cabeçalho: linhas chave=valor até a linha do checksum.
@@ -1647,7 +1837,7 @@ object SaveCodec {
         } else {
             parsePayload(payloadLines)
         }
-        val consumed = mutableSetOf<String>()
+        val consumed = HashSet<String>(fields.size + fields.size / 2)
 
         // v0/v1 não tinham save.kind: eram sempre carreira apenas. Do v2
         // em diante a chave é obrigatória e decide se há mundo para ler.
@@ -1665,7 +1855,10 @@ object SaveCodec {
 
         // Estrito: chave desconhecida é erro, não algo para ignorar em
         // silêncio (formato novo exige schemaVersion novo).
-        val unknown = fields.keys - consumed
+        val unknown = mutableListOf<String>()
+        for (key in fields.keys) {
+            if (key !in consumed) unknown += key
+        }
         if (unknown.isNotEmpty()) {
             fail(SaveError.Malformed("chaves desconhecidas no payload: ${unknown.sorted()}"))
         }
@@ -1687,8 +1880,25 @@ object SaveCodec {
         )
     }
 
+    /** split("\n") sem a lista que dobra de tamanho até 1M de linhas. */
+    private fun splitLines(text: String): List<String> {
+        val lines = ArrayList<String>(text.length / 16 + 16)
+        var start = 0
+        while (true) {
+            val newline = text.indexOf('\n', start)
+            if (newline < 0) {
+                lines += text.substring(start)
+                return lines
+            }
+            lines += text.substring(start, newline)
+            start = newline + 1
+        }
+    }
+
     private fun parsePayload(payloadLines: List<String>): Map<String, String> {
-        val fields = LinkedHashMap<String, String>()
+        val fields = LinkedHashMap<String, String>(
+            payloadLines.size + payloadLines.size / 2,
+        )
         for (line in payloadLines) {
             val eq = line.indexOf('=')
             if (eq <= 0) fail(SaveError.Malformed("linha de payload sem '=': '$line'"))
@@ -1712,7 +1922,9 @@ object SaveCodec {
             fail(SaveError.Malformed("payload v10 só com dicionário"))
         }
         val expander = PayloadExpander(ids, tokens)
-        val fields = LinkedHashMap<String, String>()
+        val fields = LinkedHashMap<String, String>(
+            payloadLines.size + payloadLines.size / 2,
+        )
         var expandedChars = 0L
         for (i in firstPayloadLine until payloadLines.size) {
             val (key, value) = expander.expandLine(payloadLines[i])
@@ -1727,7 +1939,7 @@ object SaveCodec {
         return fields
     }
 
-    private fun requiredField(
+    private inline fun requiredField(
         fields: Map<String, String>,
         consumed: MutableSet<String>,
         key: String,
@@ -1799,7 +2011,7 @@ object SaveCodec {
                 ),
             )
         }
-        val players = mutableMapOf<PlayerId, PlayerCareerState>()
+        val players = LinkedHashMap<PlayerId, PlayerCareerState>(playerCount * 2)
         for (id in playerIds) {
             val prefix = "player.$id"
             val clubRaw = parseLong(field("$prefix.clubId"), "$prefix.clubId")
@@ -2004,7 +2216,7 @@ object SaveCodec {
                 ),
             )
         }
-        val clubs = mutableMapOf<ClubId, ClubCareerState>()
+        val clubs = LinkedHashMap<ClubId, ClubCareerState>(clubCount * 2)
         for (id in clubIds) {
             val prefix = "club.$id"
             val familiarity = if (isV3) {
@@ -2851,18 +3063,53 @@ object SaveCodec {
 
     /** IDs presentes nas chaves `<prefixo>.<id>.<campo>`, ordenados. */
     private fun collectIds(fields: Map<String, String>, prefix: String): List<Long> {
-        val ids = sortedSetOf<Long>()
+        val prefixDot = "$prefix."
+        val ids = HashSet<Long>()
         for (key in fields.keys) {
-            if (!key.startsWith("$prefix.")) continue
-            val rest = key.removePrefix("$prefix.")
-            if (rest == "count") continue
-            val idPart = rest.substringBefore('.')
-            val id = idPart.toLongOrNull()
+            if (!key.startsWith(prefixDot)) continue
+            val restStart = prefixDot.length
+            if (key.length == restStart + 5 && key.startsWith("count", restStart)) {
+                continue
+            }
+            var idEnd = key.indexOf('.', restStart)
+            if (idEnd < 0) idEnd = key.length
+            val id = parseLongRangeOrNull(key, restStart, idEnd)
                 ?: fail(SaveError.Malformed("ID ilegível na chave: $key"))
-            if (id <= 0L) fail(SaveError.OutOfBounds(key, idPart))
+            if (id <= 0L) {
+                fail(SaveError.OutOfBounds(key, key.substring(restStart, idEnd)))
+            }
             ids += id
         }
-        return ids.toList()
+        return ids.sorted()
+    }
+
+    /** `substring(start, end).toLongOrNull()` sem materializar a substring. */
+    private fun parseLongRangeOrNull(text: String, start: Int, end: Int): Long? {
+        if (start >= end) return null
+        var index = start
+        var negative = false
+        when (text[index]) {
+            '-' -> {
+                negative = true
+                index++
+            }
+            '+' -> index++
+        }
+        if (index >= end) return null
+        var result = 0L
+        while (index < end) {
+            val ch = text[index]
+            if (ch !in '0'..'9') return null
+            val digit = ch - '0'
+            if (result < (Long.MIN_VALUE + digit) / 10) return null
+            result = result * 10 - digit
+            index++
+        }
+        if (!negative) {
+            if (result == Long.MIN_VALUE) return null
+            result = -result
+        }
+        return result
     }
 
     private fun parseStats(raw: String, field: String, isV3: Boolean): SeasonStats {
@@ -3070,9 +3317,22 @@ object SaveCodec {
         }
     }
 
-    private inline fun <reified T : Enum<T>> parseEnum(raw: String, field: String): T =
-        enumValues<T>().firstOrNull { it.name == raw }
+    private val enumByNameCache =
+        java.util.concurrent.ConcurrentHashMap<String, Map<String, Enum<*>>>()
+
+    private inline fun <reified T : Enum<T>> parseEnum(raw: String, field: String): T {
+        // enumValues<T>() copia o array e varre linear a cada chamada;
+        // o mapa nome->valor é montado uma vez por enum.
+        val className = T::class.java.name
+        var byName = enumByNameCache[className]
+        if (byName == null) {
+            byName = enumValues<T>().associateBy { it.name }
+            enumByNameCache.putIfAbsent(className, byName)
+        }
+        @Suppress("UNCHECKED_CAST")
+        return byName[raw] as T?
             ?: fail(SaveError.Malformed("$field: valor desconhecido: '$raw'"))
+    }
 
     // ------------------------------------------------- desenvolvimento v4
 
@@ -4993,7 +5253,7 @@ object SaveCodec {
     private fun checksumHexLines(lines: List<String>): String {
         var hash = DeterministicRng.fnv1a64("")
         for ((index, line) in lines.withIndex()) {
-            if (index > 0) hash = DeterministicRng.fnv1a64Continue(hash, "\n")
+            if (index > 0) hash = DeterministicRng.fnv1a64Continue(hash, '\n')
             hash = DeterministicRng.fnv1a64Continue(hash, line)
         }
         return hash.toULong().toString(16).padStart(16, '0')
@@ -5005,18 +5265,27 @@ object SaveCodec {
     }
 
     /** String -> hex dos bytes UTF-8 (sem separador/escape para dar errado). */
-    internal fun encodeText(text: String): String =
-        text.encodeToByteArray().joinToString("") { byte ->
-            (byte.toInt() and 0xFF).toString(16).padStart(2, '0')
-        }
+    internal fun encodeText(text: String): String = bytesToHex(text.encodeToByteArray())
 
     private fun decodeText(hex: String, field: String): String {
         if (hex.length % 2 != 0) fail(SaveError.Malformed("$field: hex com tamanho ímpar"))
         val bytes = ByteArray(hex.length / 2)
         var i = 0
         while (i < hex.length) {
-            val value = hex.substring(i, i + 2).toIntOrNull(16)
-                ?: fail(SaveError.Malformed("$field: hex inválido"))
+            // Mesmo aceite do toIntOrNull(16) por par, inclusive sinal
+            // ("+a"/"-1"), sem substring por byte.
+            val low = hexValue(hex[i + 1])
+            val value = when (hex[i]) {
+                '+' -> low
+                '-' -> -low
+                else -> {
+                    val high = hexValue(hex[i])
+                    if (high < 0) -1 else high * 16 + low
+                }
+            }
+            if (low < 0 || value < -128 || (hex[i] != '-' && value < 0)) {
+                fail(SaveError.Malformed("$field: hex inválido"))
+            }
             bytes[i / 2] = value.toByte()
             i += 2
         }
@@ -5028,10 +5297,10 @@ object SaveCodec {
         return parseInt(raw, key)
     }
 
-    private fun parseInt(raw: String, field: String): Int =
+    private inline fun parseInt(raw: String, field: String): Int =
         raw.toIntOrNull() ?: fail(SaveError.Malformed("$field: inteiro ilegível: '$raw'"))
 
-    private fun parseLong(raw: String, field: String): Long =
+    private inline fun parseLong(raw: String, field: String): Long =
         raw.toLongOrNull() ?: fail(SaveError.Malformed("$field: long ilegível: '$raw'"))
 
     private fun parsePositiveLong(raw: String, field: String): Long {

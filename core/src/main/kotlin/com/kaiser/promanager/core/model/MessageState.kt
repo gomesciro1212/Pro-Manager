@@ -288,14 +288,21 @@ data class InboxState(
     val processedSourceKeys: Set<String> = messages.map { it.sourceKey }.toSet(),
 ) {
     init {
-        require(messages.map { it.sourceKey }.distinct().size == messages.size) {
-            "InboxState com sourceKey duplicada"
-        }
-        require(processedSourceKeys.containsAll(messages.map { it.sourceKey })) {
-            "InboxState: mensagem fora de processedSourceKeys"
-        }
-        require(processedSourceKeys.none { it.isBlank() }) {
-            "InboxState com sourceKey vazia em processedSourceKeys"
+        messagesCache.check2(
+            messages, messages.size,
+            processedSourceKeys, processedSourceKeys.size,
+        ) {
+            requireDistinctBy(messages, { "InboxState com sourceKey duplicada" }) {
+                it.sourceKey
+            }
+            for (message in messages) {
+                require(message.sourceKey in processedSourceKeys) {
+                    "InboxState: mensagem fora de processedSourceKeys"
+                }
+            }
+            require(processedSourceKeys.none { it.isBlank() }) {
+                "InboxState com sourceKey vazia em processedSourceKeys"
+            }
         }
     }
 
@@ -307,6 +314,8 @@ data class InboxState(
         messages.firstOrNull { it.sourceKey == sourceKey }
 
     companion object {
+        private val messagesCache = ValidationCache()
+
         /**
          * Limite documentado de retenção da caixa: após a poda ficam no
          * máximo estas mensagens, **mais** qualquer decisão pendente (que

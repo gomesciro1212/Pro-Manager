@@ -325,48 +325,75 @@ data class CareerState(
         }
         require(seasonYear in 2000..2100) { "CareerState.seasonYear fora de 2000..2100: $seasonYear" }
         require(currentDayIndex >= 0) { "CareerState.currentDayIndex negativo: $currentDayIndex" }
-        for ((key, value) in players) {
-            require(key == value.playerId) {
-                "CareerState.players: chave ${key.value} != playerId ${value.playerId.value}"
+        // Invariantes O(n) sobre coleções grandes passam pelo cache por
+        // identidade: copy() que não troca a coleção não revalida o que
+        // já foi validado (ver ValidationCache).
+        playersCache.check(players, players.size) {
+            for ((key, value) in players) {
+                require(key == value.playerId) {
+                    "CareerState.players: chave ${key.value} != playerId ${value.playerId.value}"
+                }
             }
         }
-        for ((key, value) in clubs) {
-            require(key == value.clubId) {
-                "CareerState.clubs: chave ${key.value} != clubId ${value.clubId.value}"
+        clubsCache.check(clubs, clubs.size) {
+            for ((key, value) in clubs) {
+                require(key == value.clubId) {
+                    "CareerState.clubs: chave ${key.value} != clubId ${value.clubId.value}"
+                }
             }
         }
-        require(financeLedger.map { it.key }.distinct().size == financeLedger.size) {
-            "CareerState.financeLedger com chaves duplicadas"
+        ledgerCache.check(financeLedger, financeLedger.size) {
+            requireDistinctBy(
+                financeLedger,
+                { "CareerState.financeLedger com chaves duplicadas" },
+            ) { it.key }
         }
-        for (clubId in tactics.keys) {
-            require(clubs.containsKey(clubId)) {
-                "CareerState.tactics para clube fora da carreira: ${clubId.value}"
+        tacticsCache.check2(tactics, tactics.size, clubs, clubs.size) {
+            for (clubId in tactics.keys) {
+                require(clubs.containsKey(clubId)) {
+                    "CareerState.tactics para clube fora da carreira: ${clubId.value}"
+                }
             }
         }
-        for ((key, value) in generatedPlayers) {
-            require(key == value.id) {
-                "CareerState.generatedPlayers: chave ${key.value} != id ${value.id.value}"
-            }
-            require(players.containsKey(key)) {
-                "CareerState.generatedPlayers sem estado de carreira: ${key.value}"
+        generatedCache.check2(
+            generatedPlayers, generatedPlayers.size, players, players.size,
+        ) {
+            for ((key, value) in generatedPlayers) {
+                require(key == value.id) {
+                    "CareerState.generatedPlayers: chave ${key.value} != id ${value.id.value}"
+                }
+                require(players.containsKey(key)) {
+                    "CareerState.generatedPlayers sem estado de carreira: ${key.value}"
+                }
             }
         }
         // Anúncio é de jogador vivo; arquivo é de jogador que já saiu.
         // Os dois lados nunca se sobrepõem nem apontam para o vazio.
-        for (playerId in retirement.announcements.keys) {
-            require(players.containsKey(playerId)) {
-                "CareerState.retirement anúncio sem jogador: ${playerId.value}"
+        retirementCache.check2(retirement, retirement.exits.size, players, players.size) {
+            for (playerId in retirement.announcements.keys) {
+                require(players.containsKey(playerId)) {
+                    "CareerState.retirement anúncio sem jogador: ${playerId.value}"
+                }
+            }
+            for (exit in retirement.exits) {
+                require(!players.containsKey(exit.playerId)) {
+                    "CareerState.retirement saída ainda no mundo: ${exit.playerId.value}"
+                }
+            }
+            for (playerId in retirement.freeAgentSinceEpochDay.keys) {
+                require(players[playerId]?.clubId == null && players.containsKey(playerId)) {
+                    "CareerState.retirement tempo de agente livre inválido: ${playerId.value}"
+                }
             }
         }
-        for (exit in retirement.exits) {
-            require(!players.containsKey(exit.playerId)) {
-                "CareerState.retirement saída ainda no mundo: ${exit.playerId.value}"
-            }
-        }
-        for (playerId in retirement.freeAgentSinceEpochDay.keys) {
-            require(players[playerId]?.clubId == null && players.containsKey(playerId)) {
-                "CareerState.retirement tempo de agente livre inválido: ${playerId.value}"
-            }
-        }
+    }
+
+    private companion object {
+        val playersCache = ValidationCache()
+        val clubsCache = ValidationCache()
+        val ledgerCache = ValidationCache()
+        val tacticsCache = ValidationCache()
+        val generatedCache = ValidationCache()
+        val retirementCache = ValidationCache()
     }
 }

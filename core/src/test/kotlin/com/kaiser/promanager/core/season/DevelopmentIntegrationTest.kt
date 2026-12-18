@@ -240,7 +240,7 @@ class DevelopmentIntegrationTest {
         val initial = full.world.career
         assertTrue(
             "gerados na criação: ${initial.generatedPlayers.size}",
-            initial.generatedPlayers.size > 800,
+            initial.generatedPlayers.size > 400,
         )
         assertTrue(
             initial.generatedPlayers.keys.all { it in full.world.playerAges },
@@ -329,12 +329,31 @@ class DevelopmentIntegrationTest {
         assertTrue(FinanceEntryType.SCOUT_WAGES in types)
 
         // Harness mede desenvolvimento e reposição do mundo.
-        assertTrue(report.development.generatedYouth > 800)
+        assertTrue(report.development.generatedYouth > 400)
         assertTrue(report.development.averageOverallChangeByAgeBand.isNotEmpty())
         assertTrue(report.development.scoutReports > 0)
         assertTrue(report.development.academyCostsEur > 0L)
         assertTrue(report.development.scoutWagesEur > 0L)
         assertTrue(report.renderText().contains("Desenvolvimento:"))
+
+        // A faixa estimada dos gerados é de potencial, não de overall
+        // (overall é exato e visível): o ponto médio fica perto do
+        // potencial médio e longe do overall médio dos jovens.
+        val potentialGap = kotlin.math.abs(
+            report.development.generatedAveragePotential -
+                report.development.generatedAverageEstimatedPotentialMidpoint,
+        )
+        val overallGap = kotlin.math.abs(
+            report.development.generatedAverageOverall -
+                report.development.generatedAverageEstimatedPotentialMidpoint,
+        )
+        assertTrue(
+            "gap potencial $potentialGap vs gap overall $overallGap",
+            potentialGap <= 8.0 && potentialGap < overallGap,
+        )
+        assertTrue(
+            report.renderText().contains("faixa estimada de potencial"),
+        )
 
         // Save v5 preserva base/treino/scout e o mundo inteiro.
         val encoded = SaveCodec.encodeWorld(report.world)

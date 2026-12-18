@@ -391,7 +391,13 @@ object FinanceEngine {
         }
         val squad = career.players.values.filter { it.clubId == homeClubId }
         val averageForm = if (squad.isEmpty()) 50.0 else squad.sumOf { it.form }.toDouble() / squad.size
-        val occupancy = (0.50 + reputation * 0.004 + (averageForm - 50.0) * 0.003)
+        // Ocupação base 0,58 (antes 0,50): reputação 70 lota 86% e
+        // reputação 50 lota 78%, na faixa das ligas reais do pacote.
+        // A base antiga subestimava a receita recorrente de bilheteria
+        // em ≈10% e, somada ao prêmio concentrado no fim da temporada,
+        // empurrava clube solvente para caixa negativo no meio do ano
+        // (23 aportes no harness de 1 temporada, teto 17).
+        val occupancy = (0.58 + reputation * 0.004 + (averageForm - 50.0) * 0.003)
             .coerceIn(0.25, 0.98)
         val attendance = (capacity * occupancy).toLong()
         val income = attendance * ticketPrice
@@ -494,13 +500,21 @@ object FinanceEngine {
      *   o espelho nunca divergir da fonte. Quem coordena a gestão lê a
      *   transição de `ClubFinanceState.health` e a entrega ao
      *   `BoardEngine`; nível de saúde e aporte continuam daqui.
-     * - **Aporte da diretoria em crise**, uma vez por temporada por clube:
-     *   cobre o déficit mais quatro semanas de queima líquida (mínimo de
-     *   €250 mil de fôlego), registrado no ledger como
+     * - **Aporte da diretoria só em administração**, uma vez por temporada
+     *   por clube: cobre o déficit mais quatro semanas de queima líquida
+     *   (mínimo de €250 mil de fôlego), registrado no ledger como
      *   [FinanceEntryType.BOARD_INJECTION]. É aporte, não empréstimo — não
      *   gera parcela de devolução; a recuperação é o clube voltar a subir a
      *   escada. Se queimar o aporte e recair na mesma temporada, não há
-     *   segundo aporte: a restrição morde de verdade.
+     *   segundo aporte: a restrição morde de verdade. Caixa apenas
+     *   negativo ([FinancialHealth.CRISIS]) NÃO recebe aporte: a dívida
+     *   continua visível no saldo, o clube fica sem pagar taxa nem
+     *   aumentar folha e a confiança cai — mas diretoria não resgata na
+     *   primeira semana negativa de um clube cujo prêmio de fim de
+     *   temporada ainda vai entrar. Resgate é para quem afundou além de
+     *   metade dos compromissos ([FinancialHealth.ADMINISTRATION]);
+     *   aportar em qualquer negativo gerava 23 aportes/temporada no
+     *   harness (teto 17), a maioria travessia de caixa, não insolvência.
      *
      * Idempotente no mesmo estado: sem mudança de nível e sem aporte novo,
      * chamar de novo não altera confiança nem caixa.
@@ -535,9 +549,8 @@ object FinanceEngine {
                 result = result.copy(clubs = result.clubs + (clubId to club))
             }
 
-            val inCrisis = current == FinancialHealth.CRISIS ||
-                current == FinancialHealth.ADMINISTRATION
-            if (inCrisis &&
+            val inAdministration = current == FinancialHealth.ADMINISTRATION
+            if (inAdministration &&
                 club.balanceEur < 0L &&
                 club.finance.lastBoardInjectionSeasonYear != seasonYear
             ) {

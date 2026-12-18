@@ -278,39 +278,61 @@ class DeterministicRng private constructor(
 
         /** Continua um FNV-1a já iniciado sobre mais texto UTF-8. */
         internal fun fnv1a64Continue(initial: Long, text: CharSequence): Long {
+            // Mix expandido no lugar: a função local capturando `hash`
+            // alocava a cada chamada (checksum chama por linha do save).
             var hash = initial
-            fun mix(byte: Int) {
-                hash = hash xor (byte.toLong() and 0xFFL)
-                hash *= FNV_PRIME
-            }
             var i = 0
             while (i < text.length) {
                 val c = text[i].code
                 when {
-                    c < 0x80 -> mix(c)
+                    c < 0x80 -> hash = (hash xor c.toLong()) * FNV_PRIME
                     c < 0x800 -> {
-                        mix(0xC0 or (c shr 6))
-                        mix(0x80 or (c and 0x3F))
+                        hash = (hash xor (0xC0 or (c shr 6)).toLong()) * FNV_PRIME
+                        hash = (hash xor (0x80 or (c and 0x3F)).toLong()) * FNV_PRIME
                     }
                     c in 0xD800..0xDBFF && i + 1 < text.length &&
                         text[i + 1].code in 0xDC00..0xDFFF -> {
                         val cp = 0x10000 +
                             ((c - 0xD800) shl 10) +
                             (text[i + 1].code - 0xDC00)
-                        mix(0xF0 or (cp shr 18))
-                        mix(0x80 or ((cp shr 12) and 0x3F))
-                        mix(0x80 or ((cp shr 6) and 0x3F))
-                        mix(0x80 or (cp and 0x3F))
+                        hash = (hash xor (0xF0 or (cp shr 18)).toLong()) * FNV_PRIME
+                        hash = (hash xor (0x80 or ((cp shr 12) and 0x3F)).toLong()) *
+                            FNV_PRIME
+                        hash = (hash xor (0x80 or ((cp shr 6) and 0x3F)).toLong()) *
+                            FNV_PRIME
+                        hash = (hash xor (0x80 or (cp and 0x3F)).toLong()) * FNV_PRIME
                         i++
                     }
-                    c in 0xD800..0xDFFF -> mix(0x3F)
+                    c in 0xD800..0xDFFF -> hash = (hash xor 0x3FL) * FNV_PRIME
                     else -> {
-                        mix(0xE0 or (c shr 12))
-                        mix(0x80 or ((c shr 6) and 0x3F))
-                        mix(0x80 or (c and 0x3F))
+                        hash = (hash xor (0xE0 or (c shr 12)).toLong()) * FNV_PRIME
+                        hash = (hash xor (0x80 or ((c shr 6) and 0x3F)).toLong()) *
+                            FNV_PRIME
+                        hash = (hash xor (0x80 or (c and 0x3F)).toLong()) * FNV_PRIME
                     }
                 }
                 i++
+            }
+            return hash
+        }
+
+        /** Continua um FNV-1a sobre um caractere (separador de linhas). */
+        internal fun fnv1a64Continue(initial: Long, ch: Char): Long {
+            val c = ch.code
+            var hash = initial
+            when {
+                c < 0x80 -> hash = (hash xor c.toLong()) * FNV_PRIME
+                c < 0x800 -> {
+                    hash = (hash xor (0xC0 or (c shr 6)).toLong()) * FNV_PRIME
+                    hash = (hash xor (0x80 or (c and 0x3F)).toLong()) * FNV_PRIME
+                }
+                c in 0xD800..0xDFFF -> hash = (hash xor 0x3FL) * FNV_PRIME
+                else -> {
+                    hash = (hash xor (0xE0 or (c shr 12)).toLong()) * FNV_PRIME
+                    hash = (hash xor (0x80 or ((c shr 6) and 0x3F)).toLong()) *
+                        FNV_PRIME
+                    hash = (hash xor (0x80 or (c and 0x3F)).toLong()) * FNV_PRIME
+                }
             }
             return hash
         }

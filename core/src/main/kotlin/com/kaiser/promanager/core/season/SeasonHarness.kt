@@ -143,11 +143,15 @@ data class SeasonHarnessReport(
                         .joinToString { "${it.key}=${PtBrFormat.decimal2(it.value)}" },
             )
             appendLine(
-                "Potencial realizado: overall médio dos gerados " +
-                    "${PtBrFormat.decimal1(development.generatedAverageOverall)}, faixa estimada " +
-                    "média ${PtBrFormat.decimal1(development.generatedAverageEstimatedMidpoint)}, " +
+                "Potencial realizado: potencial médio dos gerados " +
+                    "${PtBrFormat.decimal1(development.generatedAveragePotential)}, faixa estimada " +
+                    "de potencial média " +
+                    "${PtBrFormat.decimal1(development.generatedAverageEstimatedPotentialMidpoint)}, " +
                     "potencial dentro da faixa " +
-                    "${PtBrFormat.decimal1(development.generatedPotentialInsideRangePercent)}%",
+                    "${PtBrFormat.decimal1(development.generatedPotentialInsideRangePercent)}%; " +
+                    "overall médio dos gerados " +
+                    "${PtBrFormat.decimal1(development.generatedAverageOverall)} " +
+                    "(exato e visível, sem faixa estimada)",
             )
             appendLine(
                 "Olheiros: relatórios ${development.scoutReports}, " +
@@ -244,8 +248,20 @@ data class DevelopmentHarnessReport(
     val activeYouth: Int = 0,
     /** Delta médio de overall por faixa de idade no início da simulação. */
     val averageOverallChangeByAgeBand: Map<String, Double> = emptyMap(),
+    /**
+     * Overall médio atual dos gerados. Overall é exato e sempre visível
+     * (decisão do Kaiser): não existe faixa estimada de overall, então
+     * este número nunca se compara com a faixa de potencial.
+     */
     val generatedAverageOverall: Double = 0.0,
-    val generatedAverageEstimatedMidpoint: Double = 0.0,
+    /** Potencial verdadeiro médio dos gerados (verdade interna). */
+    val generatedAveragePotential: Double = 0.0,
+    /**
+     * Ponto médio médio da faixa estimada de **potencial** dos gerados
+     * (`estimatedPotentialLow/High` da base). Compara-se com
+     * [generatedAveragePotential], nunca com o overall atual.
+     */
+    val generatedAverageEstimatedPotentialMidpoint: Double = 0.0,
     val generatedPotentialInsideRangePercent: Double = 0.0,
     val scoutReports: Int = 0,
     val knowledgeEntries: Int = 0,
@@ -608,7 +624,10 @@ object SeasonHarness {
             generatedAverageOverall = generated
                 .mapNotNull { career.players[it.playerId]?.currentOverall }
                 .let { if (it.isEmpty()) 0.0 else it.average() },
-            generatedAverageEstimatedMidpoint = generated
+            generatedAveragePotential = generated
+                .mapNotNull { career.players[it.playerId]?.currentPotential }
+                .let { if (it.isEmpty()) 0.0 else it.average() },
+            generatedAverageEstimatedPotentialMidpoint = generated
                 .map { (it.estimatedPotentialLow + it.estimatedPotentialHigh) / 2.0 }
                 .let { if (it.isEmpty()) 0.0 else it.average() },
             generatedPotentialInsideRangePercent = generated

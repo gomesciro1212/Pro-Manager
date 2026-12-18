@@ -1534,12 +1534,19 @@ object BoardEngine {
         // simulada — nem treinador −8 de força — demitia. Regra
         // registrada: limiar 64 − paciência/4 e degraus de 7/13/19;
         // demissão normal segue rara, treinador ruim demite.
-        val warningThreshold = 64 - patience / 4
+        // Ajuste 2026-12-18 (harness de 1 temporada: 37 demissões e 73
+        // trocas = 0,43/clube, teto 0,40; cada demissão conta 2 trocas,
+        // saída + contratação): limiar 63 − paciência/4 e último degrau
+        // 20 em vez de 19 — um ponto a mais de paciência na escada
+        // inteira e um a mais de autonomia restrita antes da demissão.
+        // Réplica analítica da escada: ≈−18% de demissões (37 → ≈30,
+        // trocas ≈61 = 0,36/clube), sem tornar demissão inalcançável.
+        val warningThreshold = 63 - patience / 4
         val desiredLevel = when {
             confidence >= warningThreshold -> BoardPressureLevel.STABLE
             confidence >= warningThreshold - 7 -> BoardPressureLevel.WARNING
             confidence >= warningThreshold - 13 -> BoardPressureLevel.ULTIMATUM
-            confidence >= warningThreshold - 19 -> BoardPressureLevel.RESTRICTED_AUTONOMY
+            confidence >= warningThreshold - 20 -> BoardPressureLevel.RESTRICTED_AUTONOMY
             else -> BoardPressureLevel.DISMISSAL_RECOMMENDED
         }
         val ultimatumExpired = pressureBefore.level == BoardPressureLevel.ULTIMATUM &&

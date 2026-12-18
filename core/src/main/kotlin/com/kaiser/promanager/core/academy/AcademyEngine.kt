@@ -56,6 +56,12 @@ import kotlin.math.floor
  *   Acima disso ela encolhe (2/3, 1/3) e zera quando o mundo já tem
  *   jogadores demais; quando aposentadorias/saídas esvaziam o mundo, ela
  *   volta ao tamanho normal. Agentes livres não contam como contratados.
+ *   O alvo é o estado estacionário medido no harness de 1 temporada
+ *   (2026-12-18): elenco profissional real ≈21/clube + pipeline sub-20
+ *   de ≈10 (fornada de ≈3/ano por ≈3,5 anos de residência até promoção,
+ *   dispensa ou saída aos 21). O alvo anterior (48) nunca freava — o
+ *   mundo real tinha 36,8 contratados/clube e a fornada de 2.452 jovens
+ *   contra 185 saídas inflou o mundo a 1,20× numa temporada.
  * - Saídas registradas: promoção, dispensa e saída aos 21 atualizam o
  *   [AcademyIntakeRecord] da fornada de origem.
  *
@@ -101,8 +107,15 @@ object AcademyEngine {
     /** Teto do elenco profissional (papel diferente de YOUTH), como no mercado. */
     const val MAX_SENIOR_SQUAD: Int = 28
 
-    /** Jogadores contratados por clube que o mundo "precisa" manter. */
-    const val TARGET_PLAYERS_PER_CLUB: Int = 48
+    /**
+     * Jogadores contratados por clube que o mundo "precisa" manter:
+     * ≈21 profissionais + ≈10 de sub-20 em estado estacionário (ver
+     * doc da classe). Com fornada-base de 2–4 e o freio de
+     * [worldNeedFactor], a entrada anual equilibra saídas
+     * (aposentadorias + dispensas da base ≈330/temporada no harness)
+     * em vez de somar ≈1.285 jovens líquidos por rollover.
+     */
+    const val TARGET_PLAYERS_PER_CLUB: Int = 32
 
     /** Base da faixa de IDs gerados; database vive muito abaixo disto. */
     const val GENERATED_ID_BASE: Long = 900_000_000L
@@ -314,7 +327,7 @@ object AcademyEngine {
      * clube já processado na temporada é pulado; se todos já foram, o
      * estado volta intacto. O tamanho de cada fornada é o menor entre
      * espaço livre do sub-20 e o tamanho-base do nível de academia
-     * (4..8, +1 com investimento alto, +1/+2 se o elenco profissional
+     * (2..4, +1 com investimento alto, +1 se o elenco profissional
      * está curto), reduzido quando o mundo já tem jogadores contratados
      * demais por clube.
      */
@@ -440,16 +453,22 @@ object AcademyEngine {
     ): Int {
         val space = MAX_YOUTH_SQUAD - youthSquadCount(youth, clubId)
         if (space <= 0) return 0
+        // Base 2–4 (antes 4–8): com os níveis reais do pacote (3–5) a
+        // fornada média cai de ≈6,9 para ≈3,3/clube na criação, que é
+        // a reposição que as saídas anuais (≈185 aposentadorias + ≈148
+        // dispensas da base no harness) sustentam sem inflar o mundo.
+        // Academia melhor continua gerando mais e melhor; o que muda é
+        // a escala, não a hierarquia.
         var base = when (development.academyLevel) {
-            1 -> 4
-            2 -> 5
-            3 -> 6
-            4 -> 7
-            else -> 8
+            1 -> 2
+            2 -> 2
+            3 -> 3
+            4 -> 3
+            else -> 4
         }
         if (development.academyInvestmentWeeklyEur >= 40_000L) base += 1
         val senior = seniorSquadCount(career, clubId)
-        if (senior < 20) base += 2 else if (senior < 23) base += 1
+        if (senior < 20) base += 1
         val factor = worldNeedFactor(career)
         if (factor <= 0.0) return 0
         val sized = floor(base * factor).toInt().coerceAtLeast(1)
@@ -467,10 +486,17 @@ object AcademyEngine {
         val contracted = career.players.values.count { it.clubId != null }
         val perClub = contracted.toDouble() / clubCount
         val ratio = perClub / TARGET_PLAYERS_PER_CLUB
+        // Freio começa antes do alvo (0,85) porque a fornada da criação
+        // (≈26,2 contratados/clube, ratio 0,82) deve nascer cheia para
+        // montar o pipeline, mas a do rollover (≈27,7/clube, ratio
+        // 0,87) já é reposição e entra a 2/3. No equilíbrio, fator 0,67
+        // gera ≈400 jovens/ano contra ≈330 saídas (mundo cresce devagar
+        // até ratio 0,95) e fator 0,34 gera ≈205 (mundo encolhe) — a
+        // oscilação fica em torno de 30–30,4 contratados/clube.
         return when {
-            ratio <= 0.92 -> 1.0
-            ratio <= 1.0 -> 0.67
-            ratio <= 1.08 -> 0.34
+            ratio <= 0.85 -> 1.0
+            ratio <= 0.95 -> 0.67
+            ratio <= 1.05 -> 0.34
             else -> 0.0
         }
     }

@@ -302,14 +302,25 @@ data class MarketState(
     val lastProcessedEpochDay: Long = Long.MIN_VALUE,
 ) {
     init {
-        require(negotiations.map { it.id }.distinct().size == negotiations.size) {
-            "MarketState: negociações com IDs duplicados"
+        negotiationsCache.check(negotiations, negotiations.size) {
+            requireDistinctBy(
+                negotiations,
+                { "MarketState: negociações com IDs duplicados" },
+            ) { it.id }
         }
-        require(installments.map { it.id }.distinct().size == installments.size) {
-            "MarketState: parcelas com IDs duplicados"
+        installmentsCache.check(installments, installments.size) {
+            requireDistinctBy(
+                installments,
+                { "MarketState: parcelas com IDs duplicados" },
+            ) { it.id }
         }
         require(nextNegotiationId > 0L) { "MarketState.nextNegotiationId deve ser positivo" }
         require(nextInstallmentId > 0L) { "MarketState.nextInstallmentId deve ser positivo" }
+    }
+
+    private companion object {
+        val negotiationsCache = ValidationCache()
+        val installmentsCache = ValidationCache()
     }
 
     fun activeNegotiationFor(playerId: PlayerId, buyerClubId: ClubId): NegotiationState? =

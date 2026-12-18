@@ -36,20 +36,32 @@ data class ManagementState(
     val processedEffectKeys: Set<String> = emptySet(),
 ) {
     init {
-        for ((key, value) in boards) {
-            require(key == value.clubId) {
-                "ManagementState.boards chave ${key.value} != clubId ${value.clubId.value}"
+        boardsCache.check(boards, boards.size) {
+            for ((key, value) in boards) {
+                require(key == value.clubId) {
+                    "ManagementState.boards chave ${key.value} != clubId ${value.clubId.value}"
+                }
             }
         }
-        for ((clubId, reputation) in dynamicReputation) {
-            require(reputation in 1..100) {
-                "ManagementState.dynamicReputation fora de 1..100: " +
-                    "$reputation (clube ${clubId.value})"
+        reputationCache.check(dynamicReputation, dynamicReputation.size) {
+            for ((clubId, reputation) in dynamicReputation) {
+                require(reputation in 1..100) {
+                    "ManagementState.dynamicReputation fora de 1..100: " +
+                        "$reputation (clube ${clubId.value})"
+                }
             }
         }
-        require(processedEffectKeys.all { it.isNotBlank() }) {
-            "ManagementState.processedEffectKeys com chave vazia"
+        processedKeysCache.check(processedEffectKeys, processedEffectKeys.size) {
+            require(processedEffectKeys.all { it.isNotBlank() }) {
+                "ManagementState.processedEffectKeys com chave vazia"
+            }
         }
+    }
+
+    private companion object {
+        val boardsCache = ValidationCache()
+        val reputationCache = ValidationCache()
+        val processedKeysCache = ValidationCache()
     }
 
     /** Verdadeiro quando a gestão já foi inicializada para o mundo. */

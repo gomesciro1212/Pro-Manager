@@ -197,11 +197,17 @@ data class AcademyState(
 ) {
     init {
         require(nextGeneratedSequence >= 1L) { "AcademyState.nextGeneratedSequence inválida" }
-        for ((key, value) in youth) {
-            require(key == value.playerId) {
-                "AcademyState.youth chave ${key.value} != playerId ${value.playerId.value}"
+        youthCache.check(youth, youth.size) {
+            for ((key, value) in youth) {
+                require(key == value.playerId) {
+                    "AcademyState.youth chave ${key.value} != playerId ${value.playerId.value}"
+                }
             }
         }
+    }
+
+    private companion object {
+        val youthCache = ValidationCache()
     }
 }
 
@@ -363,13 +369,39 @@ data class ScoutingState(
         require(nextScoutSequence >= 1L && nextMissionSequence >= 1L && nextReportSequence >= 1L) {
             "ScoutingState sequência inválida"
         }
-        for ((key, value) in scouts) require(key == value.scoutId) { "scouts chave divergente" }
-        for ((key, value) in missions) require(key == value.missionId) { "missions chave divergente" }
-        for ((key, value) in knowledge) require(key == value.key) { "knowledge chave divergente" }
-        for ((key, value) in shortlist) require(key == value.key) { "shortlist chave divergente" }
-        require(reports.map { it.reportId }.distinct().size == reports.size) {
-            "ScoutingState relatório duplicado"
+        scoutsCache.check(scouts, scouts.size) {
+            for ((key, value) in scouts) {
+                require(key == value.scoutId) { "scouts chave divergente" }
+            }
         }
+        missionsCache.check(missions, missions.size) {
+            for ((key, value) in missions) {
+                require(key == value.missionId) { "missions chave divergente" }
+            }
+        }
+        knowledgeCache.check(knowledge, knowledge.size) {
+            for ((key, value) in knowledge) {
+                require(key == value.key) { "knowledge chave divergente" }
+            }
+        }
+        shortlistCache.check(shortlist, shortlist.size) {
+            for ((key, value) in shortlist) {
+                require(key == value.key) { "shortlist chave divergente" }
+            }
+        }
+        reportsCache.check(reports, reports.size) {
+            requireDistinctBy(reports, { "ScoutingState relatório duplicado" }) {
+                it.reportId
+            }
+        }
+    }
+
+    private companion object {
+        val scoutsCache = ValidationCache()
+        val missionsCache = ValidationCache()
+        val knowledgeCache = ValidationCache()
+        val shortlistCache = ValidationCache()
+        val reportsCache = ValidationCache()
     }
 }
 
@@ -393,23 +425,41 @@ data class DevelopmentState(
     val recentWeekMinutes: List<Map<PlayerId, Int>> = emptyList(),
 ) {
     init {
-        for ((key, value) in trainingPlans) {
-            require(key == value.clubId) { "trainingPlans chave divergente" }
+        plansCache.check(trainingPlans, trainingPlans.size) {
+            for ((key, value) in trainingPlans) {
+                require(key == value.clubId) { "trainingPlans chave divergente" }
+            }
         }
-        for ((key, value) in clubs) {
-            require(key == value.clubId) { "DevelopmentState.clubs chave divergente" }
+        clubsCache.check(clubs, clubs.size) {
+            for ((key, value) in clubs) {
+                require(key == value.clubId) { "DevelopmentState.clubs chave divergente" }
+            }
         }
-        require(
-            trainingReports.map { "${it.clubId.value}:${it.weekStartEpochDay}" }
-                .distinct().size == trainingReports.size,
-        ) { "DevelopmentState relatório de treino duplicado" }
+        reportsCache.check(trainingReports, trainingReports.size) {
+            requireDistinctBy(
+                trainingReports,
+                { "DevelopmentState relatório de treino duplicado" },
+            ) { "${it.clubId.value}:${it.weekStartEpochDay}" }
+        }
         require(recentWeekMinutes.size <= 3) {
             "DevelopmentState.recentWeekMinutes acima de 3 semanas"
         }
-        for (minutes in listOf(currentWeekMinutes) + recentWeekMinutes) {
-            require(minutes.values.all { it in 0..600 }) {
-                "DevelopmentState minutos semanais fora de 0..600"
+        minutesCache.check2(
+            currentWeekMinutes, currentWeekMinutes.size,
+            recentWeekMinutes, recentWeekMinutes.size,
+        ) {
+            for (minutes in listOf(currentWeekMinutes) + recentWeekMinutes) {
+                require(minutes.values.all { it in 0..600 }) {
+                    "DevelopmentState minutos semanais fora de 0..600"
+                }
             }
         }
+    }
+
+    private companion object {
+        val plansCache = ValidationCache()
+        val clubsCache = ValidationCache()
+        val reportsCache = ValidationCache()
+        val minutesCache = ValidationCache()
     }
 }

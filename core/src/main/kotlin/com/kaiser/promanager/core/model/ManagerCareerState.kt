@@ -481,24 +481,31 @@ data class ManagerMarketState(
 ) {
     init {
         require(userManagerId.isNotBlank()) { "ManagerMarketState.userManagerId vazio" }
-        require(clubs.map { it.clubId }.distinct().size == clubs.size) {
-            "ManagerMarketState com clube duplicado"
+        requireDistinctBy(clubs, { "ManagerMarketState com clube duplicado" }) {
+            it.clubId
         }
-        require(cpuManagers.map { it.managerId }.distinct().size == cpuManagers.size) {
-            "ManagerMarketState com treinador da CPU duplicado"
-        }
+        requireDistinctBy(
+            cpuManagers,
+            { "ManagerMarketState com treinador da CPU duplicado" },
+        ) { it.managerId }
         require(cpuManagers.none { it.managerId == userManagerId }) {
             "ManagerMarketState: usuário também está no pool da CPU"
         }
         val clubById = clubs.associateBy { it.clubId }
-        val managerIdsInClubs = clubs.mapNotNull { it.managerId }
-        require(managerIdsInClubs.distinct().size == managerIdsInClubs.size) {
-            "ManagerMarketState: treinador em dois clubes"
+        // Índices uma vez só: as conferências cruzadas abaixo eram
+        // varreduras O(clubes x treinadores) a cada copy().
+        val clubByManagerId = HashMap<String, ClubEmploymentState>(clubs.size * 2)
+        for (club in clubs) {
+            val managerId = club.managerId ?: continue
+            require(clubByManagerId.put(managerId, club) == null) {
+                "ManagerMarketState: treinador em dois clubes"
+            }
         }
+        val cpuById = cpuManagers.associateBy { it.managerId }
         for (cpu in cpuManagers) {
             val club = cpu.currentClubId?.let { clubById[it] }
             if (cpu.currentClubId == null) {
-                require(clubs.none { it.managerId == cpu.managerId }) {
+                require(cpu.managerId !in clubByManagerId) {
                     "ManagerMarketState: CPU desempregada apontada por clube (${cpu.managerId})"
                 }
             } else {
@@ -511,7 +518,7 @@ data class ManagerMarketState(
             val managerId = club.managerId ?: continue
             require(
                 managerId == userManagerId ||
-                    cpuManagers.any { it.managerId == managerId && it.currentClubId == club.clubId },
+                    cpuById[managerId]?.currentClubId == club.clubId,
             ) {
                 "ManagerMarketState: clube com treinador desconhecido (id=${club.clubId.value})"
             }
@@ -528,9 +535,10 @@ data class ManagerMarketState(
                 "ManagerMarketState: clube do usuário não aponta para ele"
             }
         }
-        require(userOffers.map { it.id }.distinct().size == userOffers.size) {
-            "ManagerMarketState com proposta duplicada"
-        }
+        requireDistinctBy(
+            userOffers,
+            { "ManagerMarketState com proposta duplicada" },
+        ) { it.id }
         val pendingByClub = userOffers.filter { it.isPending }.groupBy { it.clubId }
         for ((clubId, offers) in pendingByClub) {
             require(offers.size == 1) {

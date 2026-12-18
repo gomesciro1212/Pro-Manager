@@ -118,18 +118,29 @@ data class RetirementState(
                 "RetirementState.announcements chave divergente: ${key.value}"
             }
         }
-        require(exits.map { it.playerId }.distinct().size == exits.size) {
-            "RetirementState.exits com jogador duplicado"
+        exitsCache.check(exits, exits.size) {
+            requireDistinctBy(
+                exits,
+                { "RetirementState.exits com jogador duplicado" },
+            ) { it.playerId }
         }
-        require(processedAnnouncementKeys.none { it.isBlank() }) {
-            "RetirementState chave de anúncio em branco"
-        }
-        require(processedExitKeys.none { it.isBlank() }) {
-            "RetirementState chave de saída em branco"
+        processedKeysCache.check2(
+            processedAnnouncementKeys, processedAnnouncementKeys.size,
+            processedExitKeys, processedExitKeys.size,
+        ) {
+            require(processedAnnouncementKeys.none { it.isBlank() }) {
+                "RetirementState chave de anúncio em branco"
+            }
+            require(processedExitKeys.none { it.isBlank() }) {
+                "RetirementState chave de saída em branco"
+            }
         }
     }
 
     companion object {
+        private val exitsCache = ValidationCache()
+        private val processedKeysCache = ValidationCache()
+
         /**
          * Teto do arquivo de saídas no save. ~170 clubes geram da ordem
          * de 600–900 saídas/temporada; 4.000 registros cobrem ~5

@@ -1,5 +1,8 @@
 package com.kaiser.promanager.core.season
 
+import com.kaiser.promanager.core.model.ValidationCache
+import com.kaiser.promanager.core.model.requireDistinctBy
+
 import com.kaiser.promanager.core.competition.GameDate
 import com.kaiser.promanager.core.model.CareerState
 import com.kaiser.promanager.core.model.ClubId
@@ -162,21 +165,47 @@ data class CompetitionSeasonState(
     val totalPrizePaidEur: Long = 0L,
 ) {
     init {
-        require(clubIds.size == clubIds.distinct().size) {
-            "CompetitionSeasonState: clubes duplicados (competição ${competitionId.value})"
+        clubIdsCache.check(clubIds, clubIds.size) {
+            requireDistinctBy(
+                clubIds,
+                {
+                    "CompetitionSeasonState: clubes duplicados " +
+                        "(competição ${competitionId.value})"
+                },
+            ) { it }
         }
-        require(matches.all { it.competitionId == competitionId && it.seasonYear == seasonYear }) {
-            "CompetitionSeasonState: jogo de outra competição/temporada"
-        }
-        require(matches.map { it.id }.distinct().size == matches.size) {
-            "CompetitionSeasonState: IDs de jogo duplicados"
+        matchesCache.checkAux(
+            matches, matches.size, competitionId.value, seasonYear.toLong(),
+        ) {
+            require(
+                matches.all {
+                    it.competitionId == competitionId && it.seasonYear == seasonYear
+                },
+            ) {
+                "CompetitionSeasonState: jogo de outra competição/temporada"
+            }
+            requireDistinctBy(
+                matches,
+                { "CompetitionSeasonState: IDs de jogo duplicados" },
+            ) { it.id }
         }
         if (divisionClubIds.isNotEmpty()) {
-            require(divisionClubIds.flatten().toSet() == clubIds.toSet()) {
-                "CompetitionSeasonState: divisões não fecham os clubes da competição"
+            divisionsCache.check2(
+                divisionClubIds, divisionClubIds.size, clubIds, clubIds.size,
+            ) {
+                require(divisionClubIds.flatten().toSet() == clubIds.toSet()) {
+                    "CompetitionSeasonState: divisões não fecham os clubes da competição"
+                }
             }
         }
         require(totalPrizePaidEur >= 0L) { "CompetitionSeasonState: prêmio negativo" }
+    }
+
+    private companion object {
+        // Várias competições copiam intercaladas no mesmo dia.
+        val matchesCache = ValidationCache(capacity = 24)
+        val clubIdsCache = ValidationCache(capacity = 24)
+        val divisionsCache = ValidationCache(capacity = 24)
     }
 
     /** Chave única da temporada: "<competitionId>:<seasonYear>". */
@@ -255,22 +284,40 @@ data class SeasonWorldState(
     val movementSeasonYears: Set<Int> = emptySet(),
 ) {
     init {
-        for ((key, value) in competitions) {
-            require(key == value.competitionId) {
-                "SeasonWorldState.competitions: chave != competitionId"
+        competitionsCache.check(competitions, competitions.size) {
+            for ((key, value) in competitions) {
+                require(key == value.competitionId) {
+                    "SeasonWorldState.competitions: chave != competitionId"
+                }
             }
         }
-        require(eventLedger.map { it.key }.distinct().size == eventLedger.size) {
-            "SeasonWorldState: chaves de evento duplicadas no ledger"
-        }
-        require(processedEventKeys.containsAll(eventLedger.map { it.key })) {
-            "SeasonWorldState: ledger com evento fora de processedEventKeys"
-        }
-        for ((playerId, age) in playerAges) {
-            require(age in 14..70) {
-                "SeasonWorldState.playerAges fora de 14..70: $age (id=${playerId.value})"
+        ledgerCache.check2(
+            eventLedger, eventLedger.size,
+            processedEventKeys, processedEventKeys.size,
+        ) {
+            requireDistinctBy(
+                eventLedger,
+                { "SeasonWorldState: chaves de evento duplicadas no ledger" },
+            ) { it.key }
+            for (event in eventLedger) {
+                require(event.key in processedEventKeys) {
+                    "SeasonWorldState: ledger com evento fora de processedEventKeys"
+                }
             }
         }
+        playerAgesCache.check(playerAges, playerAges.size) {
+            for ((playerId, age) in playerAges) {
+                require(age in 14..70) {
+                    "SeasonWorldState.playerAges fora de 14..70: $age (id=${playerId.value})"
+                }
+            }
+        }
+    }
+
+    private companion object {
+        val competitionsCache = ValidationCache()
+        val ledgerCache = ValidationCache()
+        val playerAgesCache = ValidationCache()
     }
 }
 

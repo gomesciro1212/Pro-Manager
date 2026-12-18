@@ -557,18 +557,39 @@ data class BoardState(
         require(ambition in 0..100) { "BoardState.ambition fora de 0..100: $ambition (id=${clubId.value})" }
         require(fanSupport in 0..100) { "BoardState.fanSupport fora de 0..100: $fanSupport (id=${clubId.value})" }
         require(seasonYear in 2000..2100) { "BoardState.seasonYear fora de 2000..2100: $seasonYear" }
-        require(objectives.map { it.id }.distinct().size == objectives.size) {
-            "BoardState.objectives com id duplicado (id=${clubId.value})"
+        requireDistinctBy(
+            objectives,
+            { "BoardState.objectives com id duplicado (id=${clubId.value})" },
+        ) { it.id }
+        historyCache.check(confidenceHistory, confidenceHistory.size) {
+            requireDistinctBy(
+                confidenceHistory,
+                {
+                    "BoardState.confidenceHistory com chave duplicada " +
+                        "(id=${clubId.value})"
+                },
+            ) { it.key }
         }
-        require(confidenceHistory.map { it.key }.distinct().size == confidenceHistory.size) {
-            "BoardState.confidenceHistory com chave duplicada (id=${clubId.value})"
+        processedKeysCache.check(
+            processedEvaluationKeys, processedEvaluationKeys.size,
+        ) {
+            requireDistinctBy(
+                processedEvaluationKeys,
+                {
+                    "BoardState.processedEvaluationKeys com chave duplicada " +
+                        "(id=${clubId.value})"
+                },
+            ) { it }
+            require(processedEvaluationKeys.none { it.isBlank() }) {
+                "BoardState.processedEvaluationKeys com chave vazia (id=${clubId.value})"
+            }
         }
-        require(processedEvaluationKeys.distinct().size == processedEvaluationKeys.size) {
-            "BoardState.processedEvaluationKeys com chave duplicada (id=${clubId.value})"
-        }
-        require(processedEvaluationKeys.none { it.isBlank() }) {
-            "BoardState.processedEvaluationKeys com chave vazia (id=${clubId.value})"
-        }
+    }
+
+    private companion object {
+        // Uma diretoria por clube: anel cobre as cópias intercaladas.
+        val historyCache = ValidationCache(capacity = 32)
+        val processedKeysCache = ValidationCache(capacity = 32)
     }
 
     /** Objetivo vigente/resolvido por ID, se existir. */

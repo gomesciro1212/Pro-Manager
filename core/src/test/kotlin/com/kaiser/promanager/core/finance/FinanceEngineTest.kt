@@ -272,12 +272,29 @@ class FinanceEngineTest {
     }
 
     @Test
-    fun `crise recebe aporte uma vez por temporada e recupera com o caixa`() {
+    fun `administracao recebe aporte uma vez por temporada e recupera com o caixa`() {
         val (club, _) = TestWorld.club(1L, balanceEur = -100_000L, boardConfidence = 60)
         val (squad, _) = TestWorld.squad(1L, firstId = 100L, count = 20, weeklyWageEur = 10_000L)
         val career = TestWorld.career(listOf(club), squad)
 
-        val rescued = FinanceEngine.applyHealthConsequences(career, date, TestWorld.SEASON_YEAR)
+        // Caixa só negativo é CRISIS: dívida visível, confiança cai,
+        // mas diretoria não aporta — resgate é só em administração.
+        val crisis = FinanceEngine.applyHealthConsequences(career, date, TestWorld.SEASON_YEAR)
+        val crisisClub = crisis.clubs.getValue(ClubId(1L))
+        assertEquals(FinancialHealth.CRISIS, crisisClub.finance.health)
+        assertEquals(-100_000L, crisisClub.balanceEur)
+        assertTrue(crisisClub.boardConfidence < 60)
+        assertEquals(
+            0,
+            crisis.financeLedger.count { it.type == FinanceEntryType.BOARD_INJECTION },
+        )
+
+        // Afundou além de metade dos compromissos (queima 200 mil/semana,
+        // referência 1,6M): ADMINISTRATION recebe o aporte.
+        val sunk = crisis.copy(
+            clubs = crisis.clubs + (ClubId(1L) to crisisClub.copy(balanceEur = -900_000L)),
+        )
+        val rescued = FinanceEngine.applyHealthConsequences(sunk, date, TestWorld.SEASON_YEAR)
         val rescuedClub = rescued.clubs.getValue(ClubId(1L))
         // Aporte cobre o déficit e dá fôlego; confiança caiu pela crise.
         assertTrue(rescuedClub.balanceEur > 0L)
@@ -288,9 +305,9 @@ class FinanceEngineTest {
         )
         assertTrue(rescuedClub.finance.health != FinancialHealth.CRISIS)
 
-        // Recaída na mesma temporada não gera segundo aporte.
+        // Recaída em administração na mesma temporada não gera segundo aporte.
         val relapsed = rescued.copy(
-            clubs = rescued.clubs + (ClubId(1L) to rescuedClub.copy(balanceEur = -100_000L)),
+            clubs = rescued.clubs + (ClubId(1L) to rescuedClub.copy(balanceEur = -900_000L)),
         )
         val secondTry = FinanceEngine.applyHealthConsequences(
             relapsed, date.plusDays(7), TestWorld.SEASON_YEAR,
@@ -299,7 +316,7 @@ class FinanceEngineTest {
             1,
             secondTry.financeLedger.count { it.type == FinanceEntryType.BOARD_INJECTION },
         )
-        assertEquals(-100_000L, secondTry.clubs.getValue(ClubId(1L)).balanceEur)
+        assertEquals(-900_000L, secondTry.clubs.getValue(ClubId(1L)).balanceEur)
 
         // Temporada seguinte, novo aporte é permitido.
         val nextSeason = FinanceEngine.applyHealthConsequences(

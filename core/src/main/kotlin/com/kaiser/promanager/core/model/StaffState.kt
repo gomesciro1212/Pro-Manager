@@ -401,23 +401,32 @@ data class StaffState(
     init {
         require(nextStaffSequence >= 1L) { "StaffState.nextStaffSequence inválida" }
         require(nextEffectSequence >= 1L) { "StaffState.nextEffectSequence inválida" }
-        for ((key, value) in members) {
-            require(key == value.id) {
-                "StaffState.members chave $key != id ${value.id}"
+        membersCache.check(members, members.size) {
+            for ((key, value) in members) {
+                require(key == value.id) {
+                    "StaffState.members chave $key != id ${value.id}"
+                }
+            }
+            val byClubRole = members.values.groupBy { it.clubId to it.role }
+            for ((clubRole, group) in byClubRole) {
+                require(group.size <= clubRole.second.maxPerClub) {
+                    "StaffState: clube ${clubRole.first.value} com ${group.size} " +
+                        "em ${clubRole.second} (teto ${clubRole.second.maxPerClub})"
+                }
             }
         }
-        val byClubRole = members.values.groupBy { it.clubId to it.role }
-        for ((clubRole, group) in byClubRole) {
-            require(group.size <= clubRole.second.maxPerClub) {
-                "StaffState: clube ${clubRole.first.value} com ${group.size} " +
-                    "em ${clubRole.second} (teto ${clubRole.second.maxPerClub})"
+        clubMemoryCache.check(clubMemory, clubMemory.size) {
+            for ((key, value) in clubMemory) {
+                require(key == value.clubId) {
+                    "StaffState.clubMemory chave ${key.value} != clubId ${value.clubId.value}"
+                }
             }
         }
-        for ((key, value) in clubMemory) {
-            require(key == value.clubId) {
-                "StaffState.clubMemory chave ${key.value} != clubId ${value.clubId.value}"
-            }
-        }
+    }
+
+    private companion object {
+        val membersCache = ValidationCache()
+        val clubMemoryCache = ValidationCache()
     }
 
     /** Membros do clube em ordem estável: papel, depois ID. */

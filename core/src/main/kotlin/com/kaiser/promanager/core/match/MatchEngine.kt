@@ -782,10 +782,16 @@ object MatchEngine {
             teamStrength.transition * 0.15
         val defenceIndex = opponentStrength.defence * 0.62 +
             opponentStrength.goalkeeping * 0.38
+        // Bases +6,8% sobre 1,325/1,48/1,17 (harness de 1 temporada,
+        // 2026-12-18: 2,41 gols/jogo e xG 2,42, abaixo do piso de 2,50;
+        // mando 43,7% e empate 26,8% dentro da faixa). Escala proporcional
+        // nos dois lados preserva a razão mando/visitante — sobe criação
+        // total sem mexer no equilíbrio do confronto. Projeção: gols
+        // ≈2,57 e xG ≈2,58, longe do teto de xG (2,90).
         val base = when {
-            context.neutralVenue -> 1.325
-            isHome -> 1.48
-            else -> 1.17
+            context.neutralVenue -> 1.415
+            isHome -> 1.58
+            else -> 1.25
         }
         val p = team.preset.parameters
         val o = opponent.preset.parameters

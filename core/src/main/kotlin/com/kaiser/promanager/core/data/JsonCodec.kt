@@ -85,6 +85,18 @@ internal object JsonCodec {
 
     private fun writeString(text: String, out: StringBuilder) {
         out.append('"')
+        var needsEscape = false
+        for (ch in text) {
+            if (ch == '"' || ch == '\\' || ch < ' ') {
+                needsEscape = true
+                break
+            }
+        }
+        if (!needsEscape) {
+            out.append(text)
+            out.append('"')
+            return
+        }
         for (ch in text) {
             when (ch) {
                 '"' -> out.append("\\\"")
@@ -207,6 +219,24 @@ internal object JsonCodec {
         private fun parseString(): String {
             // position aponta para a aspa inicial.
             position++
+            // Caminho rápido: string sem escape/controle vira substring
+            // direto; qualquer caso especial cai no laço completo abaixo,
+            // com os mesmos erros e posições.
+            var scan = position
+            while (scan < text.length) {
+                val ch = text[scan]
+                if (ch == '"') {
+                    val value = text.substring(position, scan)
+                    position = scan + 1
+                    return value
+                }
+                if (ch == '\\' || ch < ' ') break
+                scan++
+                if (scan - position > MAX_STRING_CHARS) {
+                    position = scan
+                    fail("string maior que o limite")
+                }
+            }
             val out = StringBuilder()
             while (true) {
                 if (atEnd()) fail("string não terminada")

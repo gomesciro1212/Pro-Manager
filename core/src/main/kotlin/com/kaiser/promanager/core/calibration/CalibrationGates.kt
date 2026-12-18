@@ -152,8 +152,9 @@ object CalibrationGates {
             "fornada de 4–8/clube; só parte chega ao profissional"),
         gate("potential_inside_range", "Potencial dentro da faixa estimada", "%", 70.0, 100.0,
             "faixa larga da base precisa conter a verdade na maioria"),
-        gate("generated_overall_gap", "|overall médio gerado - ponto médio estimado|", "overall", 0.0, 8.0,
-            "estimativa da base sem viés grande contra o realizado"),
+        gate("generated_potential_gap", "|potencial médio gerado - ponto médio estimado|", "overall", 0.0, 8.0,
+            "a faixa estimada da base é de potencial (overall é exato e visível); " +
+                "estimativa sem viés grande contra o potencial realizado"),
         gate("scout_error_ratio", "Erro do olheiro N5 / N1", "razão", 0.0, 0.85,
             "olheiro melhor estima melhor no agregado (réplica ~0,62)"),
         gate("scout_error_level5", "Erro médio do olheiro nível 5", "overall", 0.0, 4.0,
@@ -292,9 +293,13 @@ object CalibrationGates {
             }
             metrics["potential_inside_range"] =
                 development.generatedPotentialInsideRangePercent
-            metrics["generated_overall_gap"] = abs(
-                development.generatedAverageOverall -
-                    development.generatedAverageEstimatedMidpoint,
+            // Potencial contra faixa de potencial. Overall é exato e
+            // visível, sem faixa estimada: compará-lo com o ponto médio
+            // da faixa de potencial media a distância overall→potencial
+            // dos jovens (~16,6), não erro de estimativa.
+            metrics["generated_potential_gap"] = abs(
+                development.generatedAveragePotential -
+                    development.generatedAverageEstimatedPotentialMidpoint,
             )
         }
         if (scoutError1 != null && scoutError5 != null && scoutError1 > 0.0) {
