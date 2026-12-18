@@ -27,19 +27,6 @@ data class InjuryState(
     /** Dia (epochDay) em que a lesão aconteceu; -1 = desconhecido (migração). */
     val occurredEpochDay: Long = -1L,
 ) {
-    /** Construtor de conveniência a partir de semanas (motor/migração). */
-    constructor(
-        type: String,
-        weeksRemaining: Int,
-        cause: String = "",
-        occurredEpochDay: Long = -1L,
-    ) : this(
-        type = type,
-        daysRemaining = weeksRemaining * 7,
-        cause = cause,
-        occurredEpochDay = occurredEpochDay,
-    )
-
     init {
         require(type.isNotBlank()) { "InjuryState.type vazio" }
         require(daysRemaining >= 0) { "InjuryState.daysRemaining negativo: $daysRemaining" }

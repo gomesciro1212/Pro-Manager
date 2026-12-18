@@ -199,7 +199,7 @@ object FixtureGenerator {
         // A ordem dos clubes de cada divisão segue a mesma permutação de
         // posições do template, para o mando de divisão também ser estável.
         val divisionRounds = mutableListOf<MutableList<Pair<ClubId, ClubId>>>()
-        repeat(10) { divisionRounds += mutableListOf() }
+        repeat(10) { divisionRounds.add(mutableListOf()) }
         for (templateDivision in 0 until 5) {
             val realDivision = divisionPermutation[templateDivision]
             val orderedClubs = (0 until 6).map { templatePosition ->

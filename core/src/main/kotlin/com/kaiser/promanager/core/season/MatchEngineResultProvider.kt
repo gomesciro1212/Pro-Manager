@@ -10,7 +10,7 @@ import com.kaiser.promanager.core.match.MatchResultDetail
 import com.kaiser.promanager.core.match.MatchSide
 import com.kaiser.promanager.core.match.PlayerMatchInput
 import com.kaiser.promanager.core.match.TeamMatchInput
-import CareerState
+import com.kaiser.promanager.core.model.CareerState
 import com.kaiser.promanager.core.model.ClubId
 import com.kaiser.promanager.core.model.PlayerBase
 import com.kaiser.promanager.core.model.Position

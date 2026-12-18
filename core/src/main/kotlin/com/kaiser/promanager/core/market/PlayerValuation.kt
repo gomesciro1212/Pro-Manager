@@ -140,7 +140,7 @@ object PlayerValuation {
             if (stats.appearances >= 15) performanceFactor += 0.03
             performanceFactor = performanceFactor.coerceIn(0.80, 1.25)
             value *= performanceFactor
-            explanation += "Desempenho: nota média ${oneDecimal(rating)} em " +
+            explanation += "Desempenho: nota média ${PtBrFormat.decimal1(rating)} em " +
                 "${stats.appearances} jogos (${percent(performanceFactor)})."
         } else {
             explanation += "Desempenho: amostra pequena na temporada " +
@@ -206,7 +206,7 @@ object PlayerValuation {
             }
             value *= levelFactor
             explanation += "Nível do comprador (força média do elenco " +
-                "${oneDecimal(buyerLevel)}): ${percent(levelFactor)}."
+                "${PtBrFormat.decimal1(buyerLevel)}): ${percent(levelFactor)}."
         }
 
         // 7) Finanças e postura do vendedor -> desconto no valor e preço pedido.

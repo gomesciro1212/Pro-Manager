@@ -21,6 +21,7 @@ import com.kaiser.promanager.core.model.BoardEffects
 import com.kaiser.promanager.core.model.BoardInterviewContext
 import com.kaiser.promanager.core.model.BoardInterviewQuestion
 import com.kaiser.promanager.core.model.BoardInterviewStatus
+import com.kaiser.promanager.core.model.BoardObjective
 import com.kaiser.promanager.core.model.BoardObjectiveKind
 import com.kaiser.promanager.core.model.BoardObjectiveMetric
 import com.kaiser.promanager.core.model.BoardObjectiveStatus

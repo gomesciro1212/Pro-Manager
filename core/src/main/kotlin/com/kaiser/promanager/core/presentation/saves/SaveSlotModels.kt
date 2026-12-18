@@ -279,7 +279,7 @@ sealed interface SaveExportError {
     data class MissingHeaderField(val field: String) : SaveExportError {
         override val messagePtBr: String
             get() = "Arquivo de exportação incompleto: falta o campo " +
-                "\"$field\" no cabeçalho. Nada foi importado."
+                "\"${this.field}\" no cabeçalho. Nada foi importado."
     }
 
     /**

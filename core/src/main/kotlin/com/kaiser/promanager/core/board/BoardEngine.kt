@@ -616,18 +616,18 @@ object BoardEngine {
         }
         if (stretch >= target) stretch = target - 25L
         val title = if (wageRatioPermille > 650L) {
-            "Reduzir a folha para até ${PtBrFormat.percentPermille(target)} da receita"
+            "Reduzir a folha para até ${PtBrFormat.percentPermille(target.toInt())} da receita"
         } else {
-            "Manter a folha até ${PtBrFormat.percentPermille(target)} da receita"
+            "Manter a folha até ${PtBrFormat.percentPermille(target.toInt())} da receita"
         }
         return BoardObjective(
             id = objectiveId(context, BoardObjectiveKind.FINANCE),
             kind = BoardObjectiveKind.FINANCE,
             metric = BoardObjectiveMetric.WAGE_TO_REVENUE_PERMILLE,
             title = title,
-            description = "Folha atual em ${PtBrFormat.percentPermille(wageRatioPermille)} da receita semanal. " +
-                "Cumpre em ${PtBrFormat.percentPermille(target)} ou menos; " +
-                "supera em ${PtBrFormat.percentPermille(stretch)} ou menos.",
+            description = "Folha atual em ${PtBrFormat.percentPermille(wageRatioPermille.toInt())} da receita semanal. " +
+                "Cumpre em ${PtBrFormat.percentPermille(target.toInt())} ou menos; " +
+                "supera em ${PtBrFormat.percentPermille(stretch.toInt())} ou menos.",
             targetValue = target,
             stretchValue = stretch,
             weight = 20,

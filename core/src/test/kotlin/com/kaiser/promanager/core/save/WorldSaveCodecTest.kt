@@ -57,7 +57,7 @@ class WorldSaveCodecTest {
                     fitness = 92,
                     morale = 71,
                     form = 66,
-                    injury = InjuryState(type = "lesão muscular", weeksRemaining = 3),
+                    injury = InjuryState(type = "lesão muscular", daysRemaining = 21),
                     contract = ContractState(
                         untilSeasonYear = 2029,
                         weeklyWageEur = 120_000L,

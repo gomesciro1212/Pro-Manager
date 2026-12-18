@@ -173,7 +173,7 @@ class ModelInvariantTest {
         assertRejected {
             ClubCareerState(clubId = ClubId(1L), balanceEur = 0L, boardConfidence = -1)
         }
-        assertRejected { InjuryState(type = "muscular", weeksRemaining = -1) }
+        assertRejected { InjuryState(type = "muscular", daysRemaining = -7) }
         assertRejected { SeasonStats(goals = -1) }
     }
 
