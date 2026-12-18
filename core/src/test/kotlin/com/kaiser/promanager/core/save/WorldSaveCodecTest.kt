@@ -422,11 +422,17 @@ class WorldSaveCodecTest {
             is SaveDecodeResult.Failure -> result.error
         }
 
-    /** Recalcula o checksum depois de adulterar o payload (save "válido" por fora). */
+    /**
+     * Recalcula o checksum depois de adulterar o payload lógico (save
+     * "válido" por fora): expande a camada compacta v10, adultera as
+     * linhas lógicas e recompacta.
+     */
     private fun withPayload(original: String, transform: (String) -> String): String {
         val headerLines = original.lines().take(5)
-        val payload = original.lines().drop(6).joinToString("\n")
-        val newPayload = transform(payload)
+        val logical = SaveCodec.expandCompactPayload(original.lines().drop(6))
+        val newPayload = SaveCodec.compactLogicalPayload(
+            transform(logical.joinToString("\n")).split("\n"),
+        ).joinToString("\n")
         return (headerLines + "checksum=${SaveCodec.checksumHex(newPayload)}")
             .joinToString("\n") + "\n" + newPayload
     }
@@ -435,13 +441,13 @@ class WorldSaveCodecTest {
     fun `round trip preserva o mundo completo`() {
         val world = sampleWorld()
         val encoded = SaveCodec.encodeWorld(world)
-        assertTrue(encoded.contains("schemaVersion=9"))
+        assertTrue(encoded.contains("schemaVersion=10"))
         assertTrue(encoded.contains("engineVersion=5"))
         assertTrue(encoded.contains("save.kind=world"))
 
         val decoded = decodeSuccess(encoded)
         assertNull(decoded.migratedFromSchemaVersion)
-        assertEquals(9, decoded.versions.schemaVersion)
+        assertEquals(10, decoded.versions.schemaVersion)
         assertEquals(5, decoded.versions.engineVersion)
         assertEquals(world.career, decoded.state)
         assertEquals(world, decoded.world)
@@ -546,7 +552,7 @@ class WorldSaveCodecTest {
 
         // Depois de migrado, salvar de novo já é o schema atual e faz round-trip sem mundo.
         val reEncoded = SaveCodec.encode(decoded.state)
-        assertTrue(reEncoded.contains("schemaVersion=9"))
+        assertTrue(reEncoded.contains("schemaVersion=10"))
         val roundTrip = decodeSuccess(reEncoded)
         assertNull(roundTrip.migratedFromSchemaVersion)
         assertNull(roundTrip.world)

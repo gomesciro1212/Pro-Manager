@@ -58,7 +58,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Save atual (v9): estado de gestão inteiro (diretoria, comissão, caixa de
+ * Save atual (v10): estado de gestão inteiro (diretoria, comissão, caixa de
  * entrada, histórico e mercado do treinador) em round-trip de carreira
  * e de mundo, migração v4 sem fabricar gestão e erros tipados para
  * seção ausente/truncada, checksum e enum desconhecido.
@@ -846,15 +846,18 @@ class ManagementSaveCodecTest {
         }
 
     /**
-     * Reescreve o payload e recalcula o checksum: o save fica "válido
-     * por fora" e só o conteúdo adulterado pode fazê-lo falhar.
+     * Reescreve o payload lógico e recalcula o checksum: o save fica
+     * "válido por fora" e só o conteúdo adulterado pode fazê-lo falhar.
+     * Expande a camada compacta v10, adultera e recompacta.
      */
     private fun withPayload(
         original: String,
         transform: (List<String>) -> List<String>,
     ): String {
         val lines = original.lines()
-        val payload = transform(lines.drop(6)).joinToString("\n")
+        val logical = SaveCodec.expandCompactPayload(lines.drop(6))
+        val payload = SaveCodec.compactLogicalPayload(transform(logical))
+            .joinToString("\n")
         return (lines.take(5) + "checksum=${SaveCodec.checksumHex(payload)}")
             .joinToString("\n") + "\n" + payload
     }
@@ -863,12 +866,12 @@ class ManagementSaveCodecTest {
     fun `round trip atual preserva gestao populada em todos os campos`() {
         val state = careerWithManagement()
         val encoded = SaveCodec.encode(state)
-        assertTrue(encoded.contains("schemaVersion=9"))
+        assertTrue(encoded.contains("schemaVersion=10"))
         assertTrue(encoded.contains("engineVersion=5"))
 
         val decoded = decodeSuccess(encoded)
         assertNull(decoded.migratedFromSchemaVersion)
-        assertEquals(9, decoded.versions.schemaVersion)
+        assertEquals(10, decoded.versions.schemaVersion)
         assertEquals(5, decoded.versions.engineVersion)
         assertEquals(state, decoded.state)
         assertEquals(state.management, decoded.state.management)
@@ -905,7 +908,7 @@ class ManagementSaveCodecTest {
             annualRolloverYears = setOf(2026),
         )
         val encoded = SaveCodec.encodeWorld(world)
-        assertTrue(encoded.contains("schemaVersion=9"))
+        assertTrue(encoded.contains("schemaVersion=10"))
         assertTrue(encoded.contains("save.kind=world"))
 
         val decoded = decodeSuccess(encoded)
@@ -971,13 +974,13 @@ class ManagementSaveCodecTest {
     @Test
     fun `save v4 migra sem fabricar gestao`() {
         // Rebaixamento controlado e documentado: o payload v4 é o payload
-        // atual sem tudo que v5..v9 acrescentaram (gestão, avatar/tema,
+        // atual sem tudo que v5..v10 acrescentaram (gestão, avatar/tema,
         // táticas, aposentadoria e resíduo de moral), com header
         // schema/engine 4 e checksum recalculado. É exatamente o texto
         // que o codec v4 gravava.
         val state = careerWithManagement()
         val encoded = SaveCodec.encode(state)
-        val payload = encoded.lines().drop(6)
+        val payload = SaveCodec.expandCompactPayload(encoded.lines().drop(6))
             .filterNot { line ->
                 line.startsWith("management.") ||
                     line.startsWith("tactics.") ||
@@ -1000,7 +1003,7 @@ class ManagementSaveCodecTest {
         val decoded = decodeSuccess(v4Text)
         assertEquals(4, decoded.migratedFromSchemaVersion)
         // versions é o schema pós-migração (atual); a origem é o campo acima.
-        assertEquals(9, decoded.versions.schemaVersion)
+        assertEquals(10, decoded.versions.schemaVersion)
         assertEquals(ManagementState(), decoded.state.management)
         assertTrue(decoded.state.management.boards.isEmpty())
         assertTrue(decoded.state.management.staff.members.isEmpty())

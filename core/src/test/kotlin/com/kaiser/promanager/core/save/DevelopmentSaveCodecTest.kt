@@ -229,7 +229,7 @@ class DevelopmentSaveCodecTest {
     fun `round trip atual preserva base treino scout e jogador gerado`() {
         val state = stateWithDevelopment()
         val encoded = SaveCodec.encode(state)
-        assertTrue(encoded.contains("schemaVersion=9"))
+        assertTrue(encoded.contains("schemaVersion=10"))
         val decoded = decodeSuccess(encoded)
         assertEquals(state, decoded.state)
         assertNull(decoded.migratedFromSchemaVersion)
@@ -239,10 +239,11 @@ class DevelopmentSaveCodecTest {
     fun `save v3 migra sem fabricar desenvolvimento`() {
         val encoded = SaveCodec.encode(stateWithDevelopment())
         val lines = encoded.lines()
-        // Payload v3 de verdade: sem tudo que v4..v9 acrescentaram
+        // Payload v3 de verdade: sem tudo que v4..v10 acrescentaram
         // (desenvolvimento/gerados, gestão, avatar/tema, táticas,
         // aposentadoria e resíduo de moral), não só sem desenvolvimento.
-        val payload = lines.drop(6).filterNot { line ->
+        val payload = SaveCodec.expandCompactPayload(lines.drop(6))
+            .filterNot { line ->
             line.startsWith("development.") ||
                 line.startsWith("generatedPlayer.") ||
                 line.startsWith("management.") ||

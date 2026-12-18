@@ -146,6 +146,23 @@ object ScoutingEngine {
     /** Relatórios retidos; os mais antigos saem (save não cresce sem fim). */
     private const val MAX_REPORTS: Int = 1000
 
+    /**
+     * Teto de conhecimento retido por clube, igual para jogador e CPU.
+     * Medido no mundo real: knowledge era o maior motor de crescimento
+     * do save (633 entradas no dia 7, 2.507 no dia 14, ~290 bytes por
+     * entrada já no formato compacto v10) e sem teto acumula por anos,
+     * porque o decaimento leva centenas de dias para zerar uma entrada.
+     * 80 por clube retém mais de uma rodada completa de missões da CPU
+     * (máx. 4 olheiros × 12 alvos = 48) e limita a seção a
+     * 80 × 170 clubes no mundo inteiro. Shortlist e alvo de missão
+     * ativa nunca são despejados (podem passar do teto); o resto sai
+     * pelo menor conhecimento, desempate determinístico em
+     * [pruneHistory]. Despejar não vaza verdade: a entrada some inteira
+     * e observar de novo recomeça do prior público, como jogador nunca
+     * observado.
+     */
+    const val MAX_KNOWLEDGE_PER_CLUB: Int = 80
+
     /** Salário semanal base por nível 1..5, em euros. */
     private val LEVEL_WAGE_EUR = longArrayOf(600L, 1_200L, 2_200L, 3_600L, 5_500L)
 
@@ -767,18 +784,32 @@ object ScoutingEngine {
     /**
      * Retenção para carreiras longas: missão concluída há mais de 8
      * semanas e conhecimento zerado sem observação há 180 dias (fora da
-     * shortlist) saem do estado — o save não cresce sem fim.
+     * shortlist) saem do estado, e cada clube retém no máximo
+     * [MAX_KNOWLEDGE_PER_CLUB] entradas de conhecimento — o save não
+     * cresce sem fim. No teto, shortlist e alvo de missão ativa são
+     * protegidos; entre os demais ficam os de maior conhecimento
+     * (desempate: observação mais recente, mais observações, menor
+     * playerId), regra determinística e igual para todos os clubes.
      */
     private fun pruneHistory(career: CareerState, date: GameDate): CareerState {
         val scouting = career.development.scouting
         val missions = scouting.missions.filterValues { mission ->
             !mission.completed || mission.endsEpochDay >= date.epochDay - 56L
         }
-        val knowledge = scouting.knowledge.filter { (key, entry) ->
+        val retained = scouting.knowledge.filter { (key, entry) ->
             entry.knowledgeMilli > 0 ||
                 entry.lastObservedEpochDay >= date.epochDay - 180L ||
                 key in scouting.shortlist
         }
+        val protectedKeys = mutableSetOf<String>()
+        protectedKeys += scouting.shortlist.keys
+        for (mission in missions.values) {
+            if (mission.completed) continue
+            for (targetId in mission.targetPlayerIds) {
+                protectedKeys += "${mission.clubId.value}:${targetId.value}"
+            }
+        }
+        val knowledge = capKnowledgePerClub(retained, protectedKeys)
         if (missions.size == scouting.missions.size &&
             knowledge.size == scouting.knowledge.size
         ) {
@@ -787,6 +818,47 @@ object ScoutingEngine {
         return updateScouting(career) {
             it.copy(missions = missions, knowledge = knowledge)
         }
+    }
+
+    /**
+     * Aplica [MAX_KNOWLEDGE_PER_CLUB] por clube sobre [knowledge],
+     * preservando a ordem de inserção das entradas retidas. Clube
+     * dentro do teto (contando protegidos) não muda; acima dele,
+     * protegidos ficam sempre e as vagas restantes vão para os de
+     * maior conhecimento, com desempate determinístico.
+     */
+    private fun capKnowledgePerClub(
+        knowledge: Map<String, PlayerKnowledgeState>,
+        protectedKeys: Set<String>,
+    ): Map<String, PlayerKnowledgeState> {
+        val byClub = knowledge.values.groupBy { it.clubId }
+        if (byClub.values.all { it.size <= MAX_KNOWLEDGE_PER_CLUB }) {
+            return knowledge
+        }
+        val keepKeys = mutableSetOf<String>()
+        for ((_, entries) in byClub) {
+            if (entries.size <= MAX_KNOWLEDGE_PER_CLUB) {
+                entries.forEach { keepKeys += it.key }
+                continue
+            }
+            val protected = entries.filter { it.key in protectedKeys }
+            protected.forEach { keepKeys += it.key }
+            val room = MAX_KNOWLEDGE_PER_CLUB - protected.size
+            if (room > 0) {
+                entries
+                    .filter { it.key !in protectedKeys }
+                    .sortedWith(
+                        compareByDescending<PlayerKnowledgeState> {
+                            it.knowledgeMilli
+                        }.thenByDescending { it.lastObservedEpochDay }
+                            .thenByDescending { it.observations }
+                            .thenBy { it.playerId.value },
+                    )
+                    .take(room)
+                    .forEach { keepKeys += it.key }
+            }
+        }
+        return knowledge.filterKeys { it in keepKeys }
     }
 
     /**
@@ -1260,6 +1332,9 @@ object ScoutingEngine {
         minScore: Int = 55,
     ): List<ClubInterest> {
         val interests = mutableListOf<ClubInterest>()
+        // Cache da média da linha por clube: lineNeed varria todos os
+        // jogadores a cada entrada de conhecimento (mesma aritmética).
+        val lineAverageCache = mutableMapOf<ClubId, Map<PositionLine, Int?>>()
         val entries = career.development.scouting.knowledge.values
             .sortedWith(compareBy({ it.clubId.value }, { it.playerId.value }))
         for (knowledge in entries) {
@@ -1270,10 +1345,11 @@ object ScoutingEngine {
             val base = playerBases[knowledge.playerId] ?: continue
             val estimate = estimateFor(career, knowledge.clubId, knowledge.playerId, playerBases)
                 ?: continue
-            val need = lineNeed(
-                career, playerBases, knowledge.clubId,
-                base.primaryPosition.line, player.currentOverall,
-            )
+            val line = base.primaryPosition.line
+            val average = lineAverageCache.getOrPut(knowledge.clubId) {
+                lineAveragesForClub(career, playerBases, knowledge.clubId)
+            }[line]
+            val need = lineNeedFromAverage(average, player.currentOverall)
             val potentialMidMilli =
                 (estimate.estimatedPotential.low + estimate.estimatedPotential.high) * 500
             val potentialScore = ((potentialMidMilli - 45_000) / 500).coerceIn(0, 100)
@@ -1809,6 +1885,10 @@ object ScoutingEngine {
     ): List<PlayerId> {
         if (limit <= 0) return emptyList()
         val already = mission.targetPlayerIds.toSet()
+        // Média da linha do clube não depende do candidato: pré-computar
+        // uma vez por linha em vez de varrer todos os jogadores por alvo
+        // (mesma aritmética de lineNeed, resultado idêntico).
+        val lineAverages = lineAveragesForClub(career, playerBases, mission.clubId)
         val scored = mutableListOf<Pair<Int, PlayerId>>()
         for ((playerId, player) in career.players) {
             if (playerId in already) continue
@@ -1835,9 +1915,9 @@ object ScoutingEngine {
             } else {
                 0
             }
-            val need = lineNeed(
-                career, playerBases, mission.clubId,
-                base.primaryPosition.line, player.currentOverall,
+            val need = lineNeedFromAverage(
+                lineAverages[base.primaryPosition.line],
+                player.currentOverall,
             )
             val jitter = Math.floorMod(
                 stableHash("${mission.missionId}:${playerId.value}"), 41L,
@@ -1932,15 +2012,64 @@ object ScoutingEngine {
         clubId: ClubId,
         line: PositionLine,
         targetOverall: Int,
-    ): Int {
+    ): Int = lineNeedFromAverage(
+        lineAverage(career, playerBases, clubId, line),
+        targetOverall,
+    )
+
+    /**
+     * Média dos melhores da linha no elenco (goleiro: o melhor);
+     * `null` = linha vazia. Depende só de clube+linha, nunca do alvo:
+     * quem avalia muitos candidatos pré-computa/cacheia este valor.
+     */
+    private fun lineAverage(
+        career: CareerState,
+        playerBases: Map<PlayerId, PlayerBase>,
+        clubId: ClubId,
+        line: PositionLine,
+    ): Int? {
         val lineOveralls = career.players.values
             .filter { it.clubId == clubId }
             .filter { playerBases[it.playerId]?.primaryPosition?.line == line }
             .map { it.currentOverall }
             .sortedDescending()
-        if (lineOveralls.isEmpty()) return 90
+        if (lineOveralls.isEmpty()) return null
         val sample = lineOveralls.take(if (line == PositionLine.GOALKEEPER) 1 else 4)
-        val average = sample.sum() / sample.size
+        return sample.sum() / sample.size
+    }
+
+    /**
+     * Médias das 4 linhas do clube numa varredura só dos jogadores
+     * (mesma amostra/aritmética de [lineAverage] por linha).
+     */
+    private fun lineAveragesForClub(
+        career: CareerState,
+        playerBases: Map<PlayerId, PlayerBase>,
+        clubId: ClubId,
+    ): Map<PositionLine, Int?> {
+        val byLine = mutableMapOf<PositionLine, MutableList<Int>>()
+        for (player in career.players.values) {
+            if (player.clubId != clubId) continue
+            val line = playerBases[player.playerId]?.primaryPosition?.line
+                ?: continue
+            byLine.getOrPut(line) { mutableListOf() } += player.currentOverall
+        }
+        return PositionLine.entries.associateWith { line ->
+            val overalls = byLine[line]?.sortedDescending()
+            if (overalls.isNullOrEmpty()) {
+                null
+            } else {
+                val sample = overalls.take(
+                    if (line == PositionLine.GOALKEEPER) 1 else 4,
+                )
+                sample.sum() / sample.size
+            }
+        }
+    }
+
+    /** Necessidade a partir da média pré-computada; linha vazia = 90. */
+    private fun lineNeedFromAverage(average: Int?, targetOverall: Int): Int {
+        if (average == null) return 90
         return (50 + (targetOverall - average) * 4).coerceIn(0, 100)
     }
 

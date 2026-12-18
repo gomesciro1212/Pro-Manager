@@ -302,7 +302,8 @@ data class PlayerKnowledgeState(
         }
     }
 
-    val key: String get() = "${clubId.value}:${playerId.value}"
+    /** Chave estável, computada uma vez (validação de cópia lê sempre). */
+    val key: String = "${clubId.value}:${playerId.value}"
 }
 
 enum class ScoutRecommendation { MONITOR, SHORTLIST, SIGN, AVOID }
@@ -343,7 +344,8 @@ data class ShortlistEntryState(
         require(priority in 1..5) { "ShortlistEntryState.priority fora de 1..5" }
     }
 
-    val key: String get() = "${clubId.value}:${playerId.value}"
+    /** Chave estável, computada uma vez (validação de cópia lê sempre). */
+    val key: String = "${clubId.value}:${playerId.value}"
 }
 
 data class ScoutingState(

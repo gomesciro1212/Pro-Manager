@@ -105,8 +105,8 @@ class SaveExportImportTest {
 
         val envelope = SaveSlotTestFixture.exportedEnvelope(service)
         val corrupted = envelope.replace(
-            "career.currentDayIndex=300",
-            "career.currentDayIndex=301",
+            "currentDayIndex=300",
+            "currentDayIndex=301",
         )
         assertTrue(corrupted != envelope)
         val error = importFailure(
@@ -380,8 +380,8 @@ class SaveExportImportTest {
             (decoded as SaveDecodeResult.Success)
                 .versions
         val tamperedInner = innerText.replace(
-            "career.currentDayIndex=300",
-            "career.currentDayIndex=301",
+            "currentDayIndex=300",
+            "currentDayIndex=301",
         )
         assertTrue(tamperedInner != innerText)
         val envelope = SaveExportEnvelope.encode(tamperedInner, versions)

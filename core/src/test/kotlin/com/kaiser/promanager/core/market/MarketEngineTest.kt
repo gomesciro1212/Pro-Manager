@@ -15,6 +15,7 @@ import com.kaiser.promanager.core.model.PlayerBase
 import com.kaiser.promanager.core.model.PlayerCareerState
 import com.kaiser.promanager.core.model.PlayerId
 import com.kaiser.promanager.core.model.Position
+import com.kaiser.promanager.core.model.RetirementState
 import com.kaiser.promanager.core.model.SeasonStats
 import com.kaiser.promanager.core.model.SquadRole
 import com.kaiser.promanager.core.rng.DeterministicRng
@@ -444,6 +445,47 @@ class MarketEngineTest {
         assertEquals(
             500_000L,
             signed.career.clubs.getValue(ClubId(1L)).finance.seasonTransferSpendEur,
+        )
+    }
+
+    @Test
+    fun `agente livre que assina sai do registro de tempo sem clube`() {
+        // Regressão: o registro de agente livre (aposentadoria) mantido
+        // após a assinatura violava a invariante da carreira e derrubava
+        // o avanço do mundo real na primeira contratação de agente livre.
+        val freeAgent = TestWorld.playerState(
+            997L, clubId = null, overall = 75, withContract = false,
+        )
+        val freeBase = TestWorld.playerBase(
+            997L, clubId = null, overall = 75, weeklyWageEur = 20_000L,
+        )
+        val w = world(extraPlayers = listOf(freeAgent to freeBase))
+        val career = w.career.copy(
+            retirement = RetirementState(
+                freeAgentSinceEpochDay = mapOf(
+                    PlayerId(997L) to GameDate(2026, 7, 1).epochDay,
+                ),
+            ),
+        )
+        val signed = success(
+            MarketEngine.openNegotiation(
+                career, GameDate(2026, 10, 15), seasonYear,
+                NegotiationKind.FREE_AGENT,
+                PlayerId(997L), ClubId(1L),
+                NegotiationTerms(
+                    weeklyWageEur = 30_000L,
+                    contractYears = 3,
+                    signingBonusEur = 500_000L,
+                ),
+                w.playerBases, w.clubBases,
+            ),
+        )
+        assertEquals(
+            ClubId(1L),
+            signed.career.players.getValue(PlayerId(997L)).clubId,
+        )
+        assertTrue(
+            signed.career.retirement.freeAgentSinceEpochDay.isEmpty(),
         )
     }
 

@@ -271,7 +271,7 @@ class PeopleMarketFinanceIntegrationTest {
 
         // Save v3: mundo inteiro (pessoas, mercado, ledger) round-trip.
         val encoded = SaveCodec.encodeWorld(advanced)
-        assertTrue(encoded.contains("schemaVersion=9"))
+        assertTrue(encoded.contains("schemaVersion=10"))
         val decoded = SaveCodec.decode(encoded)
         assertTrue(decoded is SaveDecodeResult.Success)
         decoded as SaveDecodeResult.Success
@@ -304,7 +304,7 @@ class PeopleMarketFinanceIntegrationTest {
         val encoded = SaveCodec.encode(full.world.career)
         val lines = encoded.lines()
         val checksumIndex = lines.indexOfFirst { it.startsWith("checksum=") }
-        // Payload v2 de verdade: sem tudo que v3..v9 acrescentaram
+        // Payload v2 de verdade: sem tudo que v3..v10 acrescentaram
         // (pessoas/mercado/finanças, desenvolvimento/gerados, gestão,
         // avatar/tema, táticas, aposentadoria e resíduo de moral).
         val v3OnlyPrefixes = listOf(
@@ -322,7 +322,9 @@ class PeopleMarketFinanceIntegrationTest {
             ".chronicLoadMilli", ".developmentProgressMilli",
             ".lastTrainingEpochDay", ".moraleProgressMilli",
         )
-        val payload = lines.drop(checksumIndex + 1)
+        val payload = SaveCodec.expandCompactPayload(
+            lines.drop(checksumIndex + 1),
+        )
             .filter { line ->
                 val key = line.substringBefore("=")
                 v3OnlyPrefixes.none { key.startsWith(it) } &&

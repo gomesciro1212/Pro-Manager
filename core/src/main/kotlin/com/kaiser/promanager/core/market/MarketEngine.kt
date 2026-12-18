@@ -1864,7 +1864,20 @@ object MarketEngine {
                 )
             }
         }
-        result = result.copy(players = result.players + (player.playerId to updatedPlayer))
+        // Quem assina deixa de ser agente livre no mesmo passo: manter o
+        // registro com clube novo viola a invariante da carreira antes de
+        // o rastreio diário (trackFreeAgents) ter chance de limpar.
+        result = result.copy(
+            players = result.players + (player.playerId to updatedPlayer),
+            retirement = if (updatedPlayer.clubId != null) {
+                result.retirement.copy(
+                    freeAgentSinceEpochDay =
+                        result.retirement.freeAgentSinceEpochDay - player.playerId,
+                )
+            } else {
+                result.retirement
+            },
+        )
 
         // Histórico, conclusão e liberação da reserva.
         result = result.copy(

@@ -87,11 +87,17 @@ class SaveCodecTest {
             is SaveDecodeResult.Failure -> result.error
         }
 
-    /** Recalcula o checksum depois de adulterar o payload (save "válido" por fora). */
+    /**
+     * Recalcula o checksum depois de adulterar o payload lógico (save
+     * "válido" por fora): expande a camada compacta v10, adultera as
+     * linhas lógicas e recompacta.
+     */
     private fun withPayload(original: String, transform: (String) -> String): String {
         val headerLines = original.lines().take(5)
-        val payload = original.lines().drop(6).joinToString("\n")
-        val newPayload = transform(payload)
+        val logical = SaveCodec.expandCompactPayload(original.lines().drop(6))
+        val newPayload = SaveCodec.compactLogicalPayload(
+            transform(logical.joinToString("\n")).split("\n"),
+        ).joinToString("\n")
         return (headerLines + "checksum=${SaveCodec.checksumHex(newPayload)}")
             .joinToString("\n") + "\n" + newPayload
     }
@@ -134,8 +140,9 @@ class SaveCodecTest {
     @Test
     fun `checksum corrompido e rejeitado`() {
         val encoded = SaveCodec.encode(sampleState())
-        // Adultera um dígito do payload sem tocar no checksum.
-        val corrupted = encoded.replace("career.currentDayIndex=123", "career.currentDayIndex=124")
+        // Adultera um dígito do payload sem tocar no checksum. No v10 a
+        // linha vai com delta de prefixo (`1:currentDayIndex=123`).
+        val corrupted = encoded.replace("currentDayIndex=123", "currentDayIndex=124")
         assertTrue(corrupted != encoded)
         val error = decodeFailure(corrupted)
         assertTrue("erro=$error", error is SaveError.CorruptedChecksum)

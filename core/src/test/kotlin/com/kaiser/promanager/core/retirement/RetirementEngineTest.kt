@@ -468,7 +468,7 @@ class RetirementEngineTest {
         )
 
         val encoded = SaveCodec.encode(career)
-        assertTrue(encoded.contains("schemaVersion=9"))
+        assertTrue(encoded.contains("schemaVersion=10"))
         val decoded = SaveCodec.decode(encoded)
         assertTrue(decoded is SaveDecodeResult.Success)
         decoded as SaveDecodeResult.Success
@@ -477,7 +477,7 @@ class RetirementEngineTest {
 
         // Save v7: sem aposentadoria (v8) nem resíduo de moral (v9),
         // migra com aposentadoria vazia e resíduo zero.
-        val payload = encoded.lines().drop(6)
+        val payload = SaveCodec.expandCompactPayload(encoded.lines().drop(6))
             .filterNot { line ->
                 line.startsWith("retirement.") ||
                     line.contains(".moraleProgressMilli=")

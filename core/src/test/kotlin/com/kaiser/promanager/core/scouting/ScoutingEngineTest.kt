@@ -8,8 +8,12 @@ import com.kaiser.promanager.core.model.EstimateRange
 import com.kaiser.promanager.core.model.FinanceEntryType
 import com.kaiser.promanager.core.model.NegotiationTerms
 import com.kaiser.promanager.core.model.PlayerId
+import com.kaiser.promanager.core.model.PlayerKnowledgeState
 import com.kaiser.promanager.core.model.Position
+import com.kaiser.promanager.core.model.ScoutMissionState
 import com.kaiser.promanager.core.model.ScoutSpecialty
+import com.kaiser.promanager.core.model.ScoutingState
+import com.kaiser.promanager.core.model.ShortlistEntryState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -986,6 +990,79 @@ class ScoutingEngineTest {
             success.career.market.negotiations.any {
                 it.buyerClubId == ClubId(2L) && it.playerId == PlayerId(901L)
             },
+        )
+    }
+
+    @Test
+    fun `teto de knowledge por clube despeja menor conhecimento e protege shortlist e missao`() {
+        val world = ScoutingTestWorld.world()
+        val cap = ScoutingEngine.MAX_KNOWLEDGE_PER_CLUB
+        // Clube 1 com cap+20 entradas: conhecimento cresce com o índice,
+        // então os 20 menores sairiam sem proteção. O menor de todos está
+        // na shortlist e o segundo menor é alvo de missão ativa (futura):
+        // os dois ficam, e o despejo pega os próximos menores.
+        val knowledge = (1..cap + 20).associate { index ->
+            val entry = PlayerKnowledgeState(
+                clubId = ClubId(1L),
+                playerId = PlayerId(1_000L + index),
+                knowledgeMilli = index * 5,
+                observations = 1,
+                lastObservedEpochDay = monday.epochDay,
+                estimatedPotential = EstimateRange(70, 90),
+                confidence = 50,
+            )
+            entry.key to entry
+        }
+        val mission = ScoutMissionState(
+            missionId = "mission-futura",
+            clubId = ClubId(1L),
+            scoutId = "scout-1",
+            startedEpochDay = monday.epochDay + 7,
+            endsEpochDay = monday.epochDay + 21,
+            targetPlayerIds = listOf(PlayerId(1_002L)),
+        )
+        val shortlistEntry = ShortlistEntryState(
+            clubId = ClubId(1L),
+            playerId = PlayerId(1_001L),
+            addedEpochDay = monday.epochDay,
+        )
+        val career = world.career.copy(
+            development = world.career.development.copy(
+                scouting = ScoutingState(
+                    missions = mapOf(mission.missionId to mission),
+                    knowledge = knowledge,
+                    shortlist = mapOf(shortlistEntry.key to shortlistEntry),
+                ),
+            ),
+        )
+        val result = ScoutingEngine.processDay(
+            career, monday, world.playerBases, world.clubBases,
+            ScoutingTestWorld.leagueBases,
+        )
+        val retained = result.development.scouting.knowledge.values
+            .filter { it.clubId == ClubId(1L) }
+        assertEquals(cap, retained.size)
+        val retainedIds = retained.map { it.playerId.value }.toSet()
+        // Protegidos ficam mesmo com o menor conhecimento.
+        assertTrue(1_001L in retainedIds)
+        assertTrue(1_002L in retainedIds)
+        // Despejados: índices 3..22 (os 20 menores sem proteção).
+        for (index in 3..22) {
+            assertFalse("${1_000L + index} deveria sair", 1_000L + index in retainedIds)
+        }
+        // Retidos sem proteção: do índice 23 ao fim.
+        for (index in 23..cap + 20) {
+            assertTrue("${1_000L + index} deveria ficar", 1_000L + index in retainedIds)
+        }
+        // Determinístico: processar de novo do mesmo estado dá o mesmo conjunto.
+        val again = ScoutingEngine.processDay(
+            career, monday, world.playerBases, world.clubBases,
+            ScoutingTestWorld.leagueBases,
+        )
+        assertEquals(
+            retainedIds,
+            again.development.scouting.knowledge.values
+                .map { it.playerId.value }.toSet(),
         )
     }
 }

@@ -338,7 +338,7 @@ class DevelopmentIntegrationTest {
 
         // Save v5 preserva base/treino/scout e o mundo inteiro.
         val encoded = SaveCodec.encodeWorld(report.world)
-        assertTrue(encoded.contains("schemaVersion=9"))
+        assertTrue(encoded.contains("schemaVersion=10"))
         val decoded = SaveCodec.decode(encoded)
         assertTrue(decoded is SaveDecodeResult.Success)
         decoded as SaveDecodeResult.Success

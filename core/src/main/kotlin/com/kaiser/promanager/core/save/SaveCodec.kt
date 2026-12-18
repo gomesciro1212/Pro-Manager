@@ -128,18 +128,47 @@ import com.kaiser.promanager.core.season.SeasonWorldState
  * Save versionado: codec de texto determinístico, sem dependência externa
  * de serialização.
  *
- * Formato (v9):
+ * Formato (v10):
  * ```
  * PM-SAVE
- * schemaVersion=9
+ * schemaVersion=10
  * contentVersion=1
  * engineVersion=5
  * rngVersion=1
- * checksum=<16 hex, FNV-1a 64 do payload em UTF-8>
- * save.kind=career|world
- * <payload: linhas chave=valor, ordem fixa, mapas ordenados por
- *  ID/nome, listas na ordem do estado, strings em hex UTF-8>
+ * checksum=<16 hex, FNV-1a 64 do payload gravado em UTF-8>
+ * <payload compacto: ver abaixo>
  * ```
+ * O payload lógico é o mesmo do v9 (linhas chave=valor, ordem fixa,
+ * mapas ordenados por ID/nome, listas na ordem do estado, strings em
+ * hex UTF-8, primeira linha `save.kind=career|world`). O v10 grava esse
+ * payload numa camada compacta reversível, sem perder informação:
+ * - dicionário de IDs longos (segmento numérico de chave com 9+ dígitos:
+ *   jogador/clube gerado ou hash do pacote) nas linhas iniciais
+ *   `ids.<n>=id,id,...` (100 por linha, ordem numérica crescente); no
+ *   resto do payload o ID vira o token `#<índice>` (segmento de chave ou
+ *   token de valor delimitado por `,;:+`);
+ * - delta de prefixo de chave: linha `<c>:<resto>=valor` repete os `c`
+ *   primeiros segmentos da chave anterior e grava só o resto (a maioria
+ *   das linhas é campo seguinte da mesma entidade); chave sem prefixo
+ *   comum vai inteira;
+ * - dicionário de tokens frequentes (segmento de chave ou token de
+ *   valor com 6+ caracteres e 8+ ocorrências gravadas, até 512, maior
+ *   economia primeiro) nas linhas `tok.<n>=token,token,...` (50 por
+ *   linha); o token vira `@<índice>`. É o que corta nome de campo,
+ *   nome de atributo estimado, enum e texto-modelo repetidos;
+ * - texto hex longo (8+ dígitos hex com alguma letra a-f) fora do
+ *   dicionário vira `!<base64url sem padding dos mesmos bytes>`.
+ * Medido no mundo real (pacote v1, Middlesbrough): v9 tinha 13,7 MB no
+ * dia 0, 16,9 MB no dia 7 e 20,8 MB no dia 14, com jogadores em
+ * 39-57% e o crescimento vindo de knowledge de scout, relatórios de
+ * treino e ledger — quase tudo prefixo de chave, ID de 19 dígitos e
+ * token repetido por linha. A camada corta o payload gravado para
+ * ~28-29% do v9 no mesmo estado (3,9/6,0 MB nos dias 0/14), mantendo
+ * o save em texto inspecionável (dicionários no topo resolvem ID e
+ * token) e os leitores de seção intactos: o decode expande para as
+ * linhas lógicas e valida como antes, inclusive chave
+ * desconhecida/duplicada. `#`, `@` e `!` não existem no payload lógico
+ * (hex/enum/número/data), então os marcadores são inequívocos.
  * Determinístico: o mesmo estado sempre gera o mesmo texto, byte a byte —
  * é o que permite testar round-trip e comparar saves por hash. A ordem de
  * inserção dos mapas (competições, memberships, idades, políticas,
@@ -224,6 +253,10 @@ import com.kaiser.promanager.core.season.SeasonWorldState
  * - schema v8 -> v9. O v9 grava `player.<id>.moraleProgressMilli`, o
  *   resíduo fracionário da moral. Save anterior migra com resíduo zero,
  *   sem inventar fração.
+ * - schema v9 -> v10. Só a camada compacta do payload (dicionário de
+ *   IDs, delta de prefixo, hex em base64url): o payload lógico é
+ *   idêntico ao v9, nenhuma informação de gameplay muda e save v9 (e
+ *   anteriores) decodifica pelo caminho antigo; regravar já sai v10.
  *
  * O mundo completo ([SeasonWorldState]) grava: data atual, carreira
  * inteira (incl. RNG/streams), cada competição com fase, clubes, divisões,
@@ -326,7 +359,7 @@ data class AtomicWritePlan(
 )
 
 object SaveCodec {
-    const val CURRENT_SCHEMA_VERSION: Int = 9
+    const val CURRENT_SCHEMA_VERSION: Int = 10
 
     /**
      * Versão do pacote de dados embutido de fábrica. Não é teto de leitura:
@@ -360,7 +393,7 @@ object SaveCodec {
 
     // ---------------------------------------------------------------- encode
 
-    /** Serializa só a carreira no formato v9 atual, de forma determinística. */
+    /** Serializa só a carreira no formato v10 atual, de forma determinística. */
     fun encode(
         state: CareerState,
         contentVersion: Int = CURRENT_CONTENT_VERSION,
@@ -369,12 +402,12 @@ object SaveCodec {
         val lines = LineSink(estimatedCapacity(state))
         lines += "save.kind=$KIND_CAREER"
         buildCareerLines(state, lines)
-        return wrapPayload(lines, contentVersion, engineVersion)
+        return wrapPayload(compactPayload(lines.builder), contentVersion, engineVersion)
     }
 
     /**
      * Serializa o mundo completo (carreira + calendário + competições) no
-     * formato v9 atual, de forma determinística. Competição sem definição
+     * formato v10 atual, de forma determinística. Competição sem definição
      * em [CompetitionDefinitions] é erro de programação e lança
      * [IllegalArgumentException] — sem formato conhecido não há tabela
      * derivada para gravar/validar.
@@ -388,10 +421,10 @@ object SaveCodec {
         lines += "save.kind=$KIND_WORLD"
         buildCareerLines(world.career, lines)
         buildWorldLines(world, lines)
-        return wrapPayload(lines, contentVersion, engineVersion)
+        return wrapPayload(compactPayload(lines.builder), contentVersion, engineVersion)
     }
 
-    private fun wrapPayload(payload: LineSink, contentVersion: Int, engineVersion: Int): String {
+    private fun wrapPayload(payload: StringBuilder, contentVersion: Int, engineVersion: Int): String {
         require(contentVersion >= 1) { "encode: contentVersion < 1" }
         require(engineVersion >= 1) { "encode: engineVersion < 1" }
         // Cabeçalho inserido no próprio buffer do payload: sem segunda
@@ -402,10 +435,10 @@ object SaveCodec {
             appendLine("contentVersion=$contentVersion")
             appendLine("engineVersion=$engineVersion")
             appendLine("rngVersion=${DeterministicRng.RNG_VERSION}")
-            appendLine("checksum=${checksumHex(payload.builder)}")
+            appendLine("checksum=${checksumHex(payload)}")
         }
-        payload.builder.insert(0, header)
-        return payload.builder.toString()
+        payload.insert(0, header)
+        return payload.toString()
     }
 
     /** Estimativa de tamanho do payload para o buffer não dobrar. */
@@ -434,6 +467,553 @@ object SaveCodec {
             first = false
             builder.append(line)
         }
+    }
+
+    // ------------------------------------------------- payload compacto v10
+
+    /** IDs por linha `ids.<n>=...` do dicionário v10. */
+    private const val IDS_PER_LINE: Int = 100
+
+    /** Segmento numérico de chave com este tamanho ou mais vira dicionário. */
+    private const val MIN_DICTIONARY_ID_DIGITS: Int = 9
+
+    /** Teto de IDs do dicionário na leitura (legítimo: milhares). */
+    private const val MAX_DICTIONARY_IDS: Int = 100_000
+
+    /** Tokens por linha `tok.<n>=...` do dicionário v10. */
+    private const val TOKENS_PER_LINE: Int = 50
+
+    /** Teto de tokens frequentes do dicionário (maior economia primeiro). */
+    private const val MAX_DICTIONARY_TOKENS: Int = 512
+
+    /** Token só entra no dicionário com este tamanho e ocorrências. */
+    private const val MIN_TOKEN_LENGTH: Int = 6
+    private const val MIN_TOKEN_OCCURRENCES: Int = 8
+
+    /**
+     * Teto do payload lógico expandido na leitura v10: a expansão é
+     * limitada por construção, mas arquivo de fora não pode virar
+     * centenas de MB em memória antes da validação.
+     */
+    private const val MAX_EXPANDED_CHARS: Int = 128 * 1024 * 1024
+
+    private fun isLongNumericId(segment: String): Boolean =
+        segment.length >= MIN_DICTIONARY_ID_DIGITS &&
+            segment.all { it in '0'..'9' }
+
+    /**
+     * Dicionários determinísticos do v10 numa varredura só: IDs longos
+     * das chaves (ordem numérica crescente) e tokens frequentes —
+     * segmento de chave que sobrevive ao delta de prefixo e token de
+     * valor (delimitado por `,;:+`), com [MIN_TOKEN_LENGTH]+ caracteres
+     * e [MIN_TOKEN_OCCURRENCES]+ ocorrências gravadas, ordenados pela
+     * economia estimada (desempate pelo próprio token) e cortados em
+     * [MAX_DICTIONARY_TOKENS]. ID longo não entra no dicionário de
+     * tokens (já tem o dele).
+     */
+    private fun buildDictionaries(
+        logicalLines: Sequence<String>,
+    ): Pair<List<String>, List<String>> {
+        val ids = sortedSetOf(compareBy<String> { it.length }.thenBy { it })
+        val counts = HashMap<String, Int>()
+        fun count(token: String) {
+            if (token.length >= MIN_TOKEN_LENGTH && !isLongNumericId(token) &&
+                token.none { it in "@#!= \t" }
+            ) {
+                counts[token] = (counts[token] ?: 0) + 1
+            }
+        }
+        var previousSegments: List<String> = emptyList()
+        for (line in logicalLines) {
+            val eq = line.indexOf('=')
+            if (eq <= 0) continue
+            val segments = line.substring(0, eq).split('.')
+            for (segment in segments) {
+                if (isLongNumericId(segment)) ids += segment
+            }
+            var common = 0
+            while (common < previousSegments.size &&
+                common < segments.size &&
+                previousSegments[common] == segments[common]
+            ) {
+                common++
+            }
+            // Só conta segmento que o delta realmente grava.
+            for (i in common until segments.size) count(segments[i])
+            previousSegments = segments
+            var tokenStart = eq + 1
+            for (i in eq + 1..line.length) {
+                if (i == line.length || line[i] in ",;:+") {
+                    count(line.substring(tokenStart, i))
+                    tokenStart = i + 1
+                }
+            }
+        }
+        val tokens = counts.entries
+            .filter { it.value >= MIN_TOKEN_OCCURRENCES }
+            .map { (token, occurrences) ->
+                // Economia bruta menos o custo de gravar o token uma vez;
+                // código `@<índice>` estimado em 4 caracteres.
+                val savings = (token.length - 4) * occurrences - (token.length + 1)
+                Triple(savings, token, occurrences)
+            }
+            .filter { it.first > 0 }
+            .sortedWith(
+                compareByDescending<Triple<Int, String, Int>> { it.first }
+                    .thenBy { it.second },
+            )
+            .take(MAX_DICTIONARY_TOKENS)
+            .map { it.second }
+        return ids.toList() to tokens
+    }
+
+    /**
+     * Compacta o payload lógico (buffer de linhas chave=valor) para o
+     * payload gravado v10, varrendo o buffer linha a linha sem reter a
+     * lista de linhas (pico de memória do encode, ver [LineSink]).
+     */
+    private fun compactPayload(logical: CharSequence): StringBuilder {
+        fun lines(): Sequence<String> = sequence {
+            var start = 0
+            while (start < logical.length) {
+                var end = start
+                while (end < logical.length && logical[end] != '\n') end++
+                yield(logical.substring(start, end))
+                start = end + 1
+            }
+        }
+        val (ids, tokens) = buildDictionaries(lines())
+        val stored = StringBuilder(logical.length / 3 + 1024)
+        appendDictionaryLines(ids, tokens, stored)
+        val compactor = PayloadCompactor(ids, tokens)
+        var first = stored.isEmpty()
+        for (line in lines()) {
+            if (!first) stored.append('\n')
+            first = false
+            stored.append(compactor.compactLine(line))
+        }
+        return stored
+    }
+
+    private fun appendDictionaryLines(
+        ids: List<String>,
+        tokens: List<String>,
+        stored: StringBuilder,
+    ) {
+        fun appendChunks(prefix: String, entries: List<String>, perLine: Int) {
+            var chunkIndex = 0
+            var from = 0
+            while (from < entries.size) {
+                if (stored.isNotEmpty()) stored.append('\n')
+                val to = minOf(from + perLine, entries.size)
+                stored.append(prefix).append(chunkIndex).append('=')
+                for (i in from until to) {
+                    if (i > from) stored.append(',')
+                    stored.append(entries[i])
+                }
+                chunkIndex++
+                from = to
+            }
+        }
+        appendChunks("ids.", ids, IDS_PER_LINE)
+        appendChunks("tok.", tokens, TOKENS_PER_LINE)
+    }
+
+    /** Compacta linhas lógicas (testes de adulteração/migração). */
+    internal fun compactLogicalPayload(logicalLines: List<String>): List<String> {
+        val (ids, tokens) = buildDictionaries(logicalLines.asSequence())
+        val stored = mutableListOf<String>()
+        val dictionary = StringBuilder()
+        appendDictionaryLines(ids, tokens, dictionary)
+        if (dictionary.isNotEmpty()) stored += dictionary.toString().split('\n')
+        val compactor = PayloadCompactor(ids, tokens)
+        for (line in logicalLines) stored += compactor.compactLine(line)
+        return stored
+    }
+
+    /**
+     * Expande o payload gravado v10 de volta às linhas lógicas chave=valor
+     * (testes de adulteração/migração). Entrada inválida lança a falha
+     * interna de decode; o [decode] usa o mesmo expansor e a converte
+     * para erro tipado.
+     */
+    internal fun expandCompactPayload(storedLines: List<String>): List<String> {
+        val (ids, tokens, firstPayloadLine) = readDictionaries(storedLines)
+        val expander = PayloadExpander(ids, tokens)
+        val logical = mutableListOf<String>()
+        var expandedChars = 0L
+        for (i in firstPayloadLine until storedLines.size) {
+            val (key, value) = expander.expandLine(storedLines[i])
+            expandedChars += key.length + value.length + 1L
+            if (expandedChars > MAX_EXPANDED_CHARS) {
+                fail(SaveError.Malformed("payload expandido acima do teto"))
+            }
+            logical += "$key=$value"
+        }
+        return logical
+    }
+
+    /**
+     * Lê os dicionários do início do payload v10 (`ids.<n>=...` e depois
+     * `tok.<n>=...`) e devolve IDs, tokens e o índice da primeira linha
+     * de payload. Dicionário malformado, fora de ordem, duplicado ou
+     * grande demais é erro tipado.
+     */
+    private fun readDictionaries(
+        storedLines: List<String>,
+    ): Triple<List<String>, List<String>, Int> {
+        var index = 0
+        fun readChunks(
+            prefix: String,
+            perLine: Int,
+            maxEntries: Int,
+            validate: (String) -> Boolean,
+            kind: String,
+        ): List<String> {
+            val entries = mutableListOf<String>()
+            val seen = mutableSetOf<String>()
+            var chunkIndex = 0
+            while (index < storedLines.size) {
+                val line = storedLines[index]
+                if (!line.startsWith(prefix)) break
+                val eq = line.indexOf('=')
+                if (eq <= 0) {
+                    fail(SaveError.Malformed("linha de dicionário sem '=': '$line'"))
+                }
+                val chunk = line.substring(prefix.length, eq).toIntOrNull()
+                    ?: fail(
+                        SaveError.Malformed(
+                            "dicionário v10: índice ilegível em '$line'",
+                        ),
+                    )
+                if (chunk != chunkIndex) {
+                    fail(
+                        SaveError.Malformed(
+                            "dicionário v10: chunk $prefix$chunk fora de ordem",
+                        ),
+                    )
+                }
+                val chunkEntries = line.substring(eq + 1).split(',')
+                if (chunkEntries.size > perLine) {
+                    fail(
+                        SaveError.Malformed(
+                            "dicionário v10: chunk $prefix$chunk com " +
+                                "${chunkEntries.size} entradas",
+                        ),
+                    )
+                }
+                for (entry in chunkEntries) {
+                    if (!validate(entry)) {
+                        fail(
+                            SaveError.Malformed(
+                                "dicionário v10: $kind inválido '$entry'",
+                            ),
+                        )
+                    }
+                    if (!seen.add(entry)) {
+                        fail(
+                            SaveError.Malformed(
+                                "dicionário v10: $kind duplicado '$entry'",
+                            ),
+                        )
+                    }
+                    entries += entry
+                }
+                if (entries.size > maxEntries) {
+                    fail(SaveError.Malformed("dicionário v10 acima do teto"))
+                }
+                chunkIndex++
+                index++
+            }
+            return entries
+        }
+        val ids = readChunks("ids.", IDS_PER_LINE, MAX_DICTIONARY_IDS, { entry ->
+            isLongNumericId(entry) && entry.length <= 19
+        }, "ID")
+        val tokens = readChunks(
+            "tok.", TOKENS_PER_LINE, MAX_DICTIONARY_TOKENS, { entry ->
+                entry.length >= MIN_TOKEN_LENGTH &&
+                    entry.none { it in ",;:+@#!= \t" }
+            }, "token",
+        )
+        return Triple(ids, tokens, index)
+    }
+
+    /** Estado da compactação linha a linha (prefixo da chave anterior). */
+    private class PayloadCompactor(ids: List<String>, tokens: List<String>) {
+        private val indexById: Map<String, Int> =
+            ids.withIndex().associate { (index, id) -> id to index }
+        private val indexByToken: Map<String, Int> =
+            tokens.withIndex().associate { (index, token) -> token to index }
+        private var previousSegments: List<String> = emptyList()
+
+        fun compactLine(line: String): String {
+            require('#' !in line && '!' !in line && '@' !in line) {
+                "payload lógico com marcador reservado do v10: '$line'"
+            }
+            val eq = line.indexOf('=')
+            require(eq > 0) { "payload lógico sem '=': '$line'" }
+            val segments = line.substring(0, eq).split('.').map { segment ->
+                require(
+                    segment.isNotEmpty() && segment.all {
+                        it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9'
+                    },
+                ) {
+                    "segmento de chave fora do formato v10: '$segment' em '$line'"
+                }
+                indexById[segment]?.let { "#$it" }
+                    ?: indexByToken[segment]?.let { "@$it" }
+                    ?: segment
+            }
+            var common = 0
+            while (common < previousSegments.size &&
+                common < segments.size &&
+                previousSegments[common] == segments[common]
+            ) {
+                common++
+            }
+            val fullKey = segments.joinToString(".")
+            val key = if (common > 0) {
+                val delta = "$common:" + segments.drop(common).joinToString(".")
+                if (delta.length < fullKey.length) delta else fullKey
+            } else {
+                fullKey
+            }
+            previousSegments = segments
+            return key + "=" + compactValue(line.substring(eq + 1))
+        }
+
+        private fun compactValue(value: String): String {
+            val out = StringBuilder(value.length)
+            var tokenStart = 0
+            fun flush(end: Int) {
+                val token = value.substring(tokenStart, end)
+                val idIndex = indexById[token]
+                val tokenIndex = indexByToken[token]
+                when {
+                    tokenIndex != null -> out.append('@').append(tokenIndex)
+                    idIndex != null -> out.append('#').append(idIndex)
+                    isHexTextToken(token) -> out.append('!')
+                        .append(base64UrlEncode(hexToBytes(token)))
+                    else -> out.append(token)
+                }
+            }
+            for (i in value.indices) {
+                if (value[i] in ",;:+") {
+                    flush(i)
+                    out.append(value[i])
+                    tokenStart = i + 1
+                }
+            }
+            flush(value.length)
+            return out.toString()
+        }
+    }
+
+    /** Estado da expansão linha a linha (prefixo da chave anterior). */
+    private class PayloadExpander(
+        private val ids: List<String>,
+        private val tokens: List<String>,
+    ) {
+        private var previousSegments: List<String> = emptyList()
+
+        /** Expande uma linha gravada para (chave lógica, valor lógico). */
+        fun expandLine(line: String): Pair<String, String> {
+            val eq = line.indexOf('=')
+            if (eq <= 0) fail(SaveError.Malformed("linha de payload sem '=': '$line'"))
+            val storedKey = line.substring(0, eq)
+            val segments = expandKeySegments(storedKey, line)
+            previousSegments = segments
+            val key = segments.joinToString(".") { segment ->
+                when {
+                    segment.startsWith('#') -> ids[segment.substring(1).toInt()]
+                    segment.startsWith('@') -> tokens[segment.substring(1).toInt()]
+                    else -> segment
+                }
+            }
+            return key to expandValue(line.substring(eq + 1), line)
+        }
+
+        private fun expandKeySegments(storedKey: String, line: String): List<String> {
+            val colon = storedKey.indexOf(':')
+            val segments: List<String> = if (colon > 0 &&
+                storedKey.substring(0, colon).all { it in '0'..'9' }
+            ) {
+                val common = storedKey.substring(0, colon).toIntOrNull()
+                    ?: fail(SaveError.Malformed("delta de prefixo ilegível: '$line'"))
+                if (common < 1 || common > previousSegments.size) {
+                    fail(
+                        SaveError.Malformed(
+                            "delta de prefixo $common sem chave anterior compatível: '$line'",
+                        ),
+                    )
+                }
+                val rest = storedKey.substring(colon + 1)
+                previousSegments.take(common) +
+                    if (rest.isEmpty()) emptyList() else rest.split('.')
+            } else {
+                storedKey.split('.')
+            }
+            if (segments.isEmpty() || segments.any { it.isEmpty() }) {
+                fail(SaveError.Malformed("chave de payload malformada: '$line'"))
+            }
+            for (segment in segments) {
+                if (segment.startsWith('#') || segment.startsWith('@')) {
+                    val dictionary = if (segment.startsWith('#')) ids else tokens
+                    val index = segment.substring(1).toIntOrNull()
+                    if (index == null || index !in dictionary.indices ||
+                        segment != "${segment[0]}$index"
+                    ) {
+                        fail(
+                            SaveError.Malformed(
+                                "token de dicionário inválido '$segment' em '$line'",
+                            ),
+                        )
+                    }
+                } else if (!segment.all {
+                        it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9'
+                    }
+                ) {
+                    fail(SaveError.Malformed("segmento de chave inválido em '$line'"))
+                }
+            }
+            return segments
+        }
+
+        private fun expandValue(value: String, line: String): String {
+            if ('#' !in value && '!' !in value && '@' !in value) return value
+            val out = StringBuilder(value.length)
+            var tokenStart = 0
+            fun flush(end: Int) {
+                val token = value.substring(tokenStart, end)
+                when {
+                    token.startsWith('#') || token.startsWith('@') -> {
+                        val dictionary = if (token.startsWith('#')) ids else tokens
+                        val index = token.substring(1).toIntOrNull()
+                        if (index == null || index !in dictionary.indices ||
+                            token != "${token[0]}$index"
+                        ) {
+                            fail(
+                                SaveError.Malformed(
+                                    "token de dicionário inválido '$token' em '$line'",
+                                ),
+                            )
+                        }
+                        out.append(dictionary[index])
+                    }
+                    token.startsWith('!') -> {
+                        val bytes = base64UrlDecode(token.substring(1))
+                            ?: fail(
+                                SaveError.Malformed(
+                                    "token base64 inválido '$token' em '$line'",
+                                ),
+                            )
+                        // Canônico: regravar o mesmo token, sem padding
+                        // nem bits sobrando aceitos em silêncio.
+                        if (base64UrlEncode(bytes) != token.substring(1)) {
+                            fail(
+                                SaveError.Malformed(
+                                    "token base64 não canônico '$token' em '$line'",
+                                ),
+                            )
+                        }
+                        out.append(bytesToHex(bytes))
+                    }
+                    '#' in token || '!' in token || '@' in token -> fail(
+                        SaveError.Malformed("marcador v10 fora de token em '$line'"),
+                    )
+                    else -> out.append(token)
+                }
+            }
+            for (i in value.indices) {
+                if (value[i] in ",;:+") {
+                    flush(i)
+                    out.append(value[i])
+                    tokenStart = i + 1
+                }
+            }
+            flush(value.length)
+            return out.toString()
+        }
+    }
+
+    /** Token de texto hex do payload lógico (8+ hex, alguma letra a-f). */
+    private fun isHexTextToken(token: String): Boolean =
+        token.length >= 8 && token.length % 2 == 0 &&
+            token.all { it in '0'..'9' || it in 'a'..'f' } &&
+            token.any { it in 'a'..'f' }
+
+    private fun hexToBytes(hex: String): ByteArray {
+        val bytes = ByteArray(hex.length / 2)
+        var i = 0
+        while (i < hex.length) {
+            bytes[i / 2] = hex.substring(i, i + 2).toInt(16).toByte()
+            i += 2
+        }
+        return bytes
+    }
+
+    private fun bytesToHex(bytes: ByteArray): String =
+        bytes.joinToString("") { byte ->
+            (byte.toInt() and 0xFF).toString(16).padStart(2, '0')
+        }
+
+    private const val BASE64_URL_ALPHABET: String =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+    /** Base64url sem padding, determinístico, sem dependência externa. */
+    private fun base64UrlEncode(bytes: ByteArray): String {
+        val out = StringBuilder((bytes.size + 2) / 3 * 4)
+        var i = 0
+        while (i + 3 <= bytes.size) {
+            val n = (bytes[i].toInt() and 0xFF shl 16) or
+                (bytes[i + 1].toInt() and 0xFF shl 8) or
+                (bytes[i + 2].toInt() and 0xFF)
+            out.append(BASE64_URL_ALPHABET[n shr 18 and 63])
+            out.append(BASE64_URL_ALPHABET[n shr 12 and 63])
+            out.append(BASE64_URL_ALPHABET[n shr 6 and 63])
+            out.append(BASE64_URL_ALPHABET[n and 63])
+            i += 3
+        }
+        when (bytes.size - i) {
+            1 -> {
+                val n = bytes[i].toInt() and 0xFF shl 16
+                out.append(BASE64_URL_ALPHABET[n shr 18 and 63])
+                out.append(BASE64_URL_ALPHABET[n shr 12 and 63])
+            }
+            2 -> {
+                val n = (bytes[i].toInt() and 0xFF shl 16) or
+                    (bytes[i + 1].toInt() and 0xFF shl 8)
+                out.append(BASE64_URL_ALPHABET[n shr 18 and 63])
+                out.append(BASE64_URL_ALPHABET[n shr 12 and 63])
+                out.append(BASE64_URL_ALPHABET[n shr 6 and 63])
+            }
+        }
+        return out.toString()
+    }
+
+    /** Decodifica base64url sem padding; `null` se malformado. */
+    private fun base64UrlDecode(text: String): ByteArray? {
+        if (text.isEmpty() || text.length % 4 == 1) return null
+        val values = IntArray(text.length)
+        for (i in text.indices) {
+            val value = BASE64_URL_ALPHABET.indexOf(text[i])
+            if (value < 0) return null
+            values[i] = value
+        }
+        val out = ByteArray(text.length * 6 / 8)
+        var buffer = 0
+        var bits = 0
+        var pos = 0
+        for (value in values) {
+            buffer = buffer shl 6 or value
+            bits += 6
+            if (bits >= 8) {
+                bits -= 8
+                out[pos++] = (buffer shr bits and 0xFF).toByte()
+            }
+        }
+        return out
     }
 
     private fun buildCareerLines(state: CareerState, lines: LineSink) {
@@ -921,7 +1501,7 @@ object SaveCodec {
     // ---------------------------------------------------------------- decode
 
     /**
-     * Lê um save (v0-v8 migrados, v9 carreira apenas ou v9 mundo completo).
+     * Lê um save (v0-v9 migrados, v10 carreira apenas ou v10 mundo completo).
      * Qualquer entrada ruim vira [SaveDecodeResult.Failure] tipado — esta
      * função não lança por dado.
      *
@@ -1059,7 +1639,14 @@ object SaveCodec {
             fail(SaveError.CorruptedChecksum(expected = declaredChecksum, actual = actualChecksum))
         }
 
-        val fields = parsePayload(payloadLines)
+        // v10: expande a camada compacta direto para o mapa de campos
+        // lógicos (sem materializar as linhas lógicas); v0..v9 já gravam
+        // as linhas lógicas. Daqui em diante os leitores são os mesmos.
+        val fields = if (schemaVersion >= 10) {
+            parseCompactPayload(payloadLines)
+        } else {
+            parsePayload(payloadLines)
+        }
         val consumed = mutableSetOf<String>()
 
         // v0/v1 não tinham save.kind: eram sempre carreira apenas. Do v2
@@ -1107,6 +1694,32 @@ object SaveCodec {
             if (eq <= 0) fail(SaveError.Malformed("linha de payload sem '=': '$line'"))
             val key = line.substring(0, eq)
             val value = line.substring(eq + 1)
+            if (fields.put(key, value) != null) {
+                fail(SaveError.Malformed("chave duplicada no payload: $key"))
+            }
+        }
+        return fields
+    }
+
+    /**
+     * Payload v10: dicionário de IDs + linhas compactas expandidas para o
+     * mesmo mapa de campos lógicos do [parsePayload], com a mesma
+     * estriteza (duplicada é erro) e teto de expansão.
+     */
+    private fun parseCompactPayload(payloadLines: List<String>): Map<String, String> {
+        val (ids, tokens, firstPayloadLine) = readDictionaries(payloadLines)
+        if (firstPayloadLine >= payloadLines.size) {
+            fail(SaveError.Malformed("payload v10 só com dicionário"))
+        }
+        val expander = PayloadExpander(ids, tokens)
+        val fields = LinkedHashMap<String, String>()
+        var expandedChars = 0L
+        for (i in firstPayloadLine until payloadLines.size) {
+            val (key, value) = expander.expandLine(payloadLines[i])
+            expandedChars += key.length + value.length + 1L
+            if (expandedChars > MAX_EXPANDED_CHARS) {
+                fail(SaveError.Malformed("payload expandido acima do teto"))
+            }
             if (fields.put(key, value) != null) {
                 fail(SaveError.Malformed("chave duplicada no payload: $key"))
             }

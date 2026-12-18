@@ -595,7 +595,7 @@ class TacticsEngineTest {
         val (career, bases) = career()
         val withLineup = delegated(career, bases)
         val encoded = SaveCodec.encode(withLineup)
-        assertTrue(encoded.contains("schemaVersion=9"))
+        assertTrue(encoded.contains("schemaVersion=10"))
         val decoded = SaveCodec.decode(encoded)
         assertTrue(decoded is SaveDecodeResult.Success)
         val state = (decoded as SaveDecodeResult.Success).state

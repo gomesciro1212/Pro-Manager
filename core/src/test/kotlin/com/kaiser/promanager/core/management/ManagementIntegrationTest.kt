@@ -430,7 +430,7 @@ class ManagementIntegrationTest {
         val decoded = SaveCodec.decode(SaveCodec.encode(career))
         assertTrue(decoded is SaveDecodeResult.Success)
         decoded as SaveDecodeResult.Success
-        assertEquals(9, decoded.versions.schemaVersion)
+        assertEquals(10, decoded.versions.schemaVersion)
         assertEquals(career.management, decoded.state.management)
         assertEquals(career.currentClubId, decoded.state.currentClubId)
     }
