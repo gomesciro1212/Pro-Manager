@@ -124,14 +124,16 @@ internal object CareerCreationFixture {
             }
             leagueClubs[definition.id] = clubs
         }
-        englishClub = leagueClubs
+        val english = leagueClubs
             .getValue(CompetitionDefinitions.CHAMPIONSHIP.id)[7]
+        englishClub = english
         // Clube inglês forte e conhecido: força-base 74, reputação 78.
-        clubStrength[englishClub] = 74
+        clubStrength[english] = 74
         val brazilianClubs = leagueClubs
             .getValue(CompetitionDefinitions.BRASILEIRAO.id)
-        brazilianClub = brazilianClubs.first()
-        clubStrength[brazilianClub] = 78
+        val brazilian = brazilianClubs.first()
+        brazilianClub = brazilian
+        clubStrength[brazilian] = 78
 
         val lowerClubs = (0 until 28).map {
             val clubId = ClubId(nextClubId++)
@@ -247,7 +249,7 @@ internal object CareerCreationFixture {
                 .chunked(6),
             contractUntilSeasonYearByPlayer = contracts,
             initialFinanceByClub = mapOf(
-                englishClub to ClubFinanceState(
+                requireNotNull(englishClub) to ClubFinanceState(
                     transferBudgetEur = 12_000_000L,
                     wageBudgetWeeklyEur = 400_000L,
                     sponsorWeeklyIncomeEur = 300_000L,
