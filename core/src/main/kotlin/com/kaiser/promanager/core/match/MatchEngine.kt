@@ -788,10 +788,14 @@ object MatchEngine {
         // nos dois lados preserva a razão mando/visitante — sobe criação
         // total sem mexer no equilíbrio do confronto. Projeção: gols
         // ≈2,57 e xG ≈2,58, longe do teto de xG (2,90).
+        // Ajuste 2026-12-18 (harness 2 temporadas pós-correções: mando
+        // 41,94%, piso 42; gols 2,70): razão mando/visitante sobe
+        // (1,63/1,22) com soma quase igual (2,85 vs 2,83) — transfere
+        // criação ao mandante sem inflar o total.
         val base = when {
             context.neutralVenue -> 1.415
-            isHome -> 1.58
-            else -> 1.25
+            isHome -> 1.63
+            else -> 1.22
         }
         val p = team.preset.parameters
         val o = opponent.preset.parameters

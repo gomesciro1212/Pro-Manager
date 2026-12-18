@@ -16,6 +16,7 @@ import com.kaiser.promanager.core.season.ScheduledMatch
 import com.kaiser.promanager.core.staff.StaffEngine
 import com.kaiser.promanager.core.text.PtBrFormat
 import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Finanças do núcleo: ledger único, folha, orçamentos, bilheteria e a
@@ -70,16 +71,36 @@ object FinanceEngine {
     private const val DEFAULT_STADIUM_CAPACITY: Int = 12_000
 
     /**
-     * Dias de livro-caixa detalhado. Lançamento recorrente mais velho que
-     * isso é compactado por clube/tipo/ano em [compactLedger]: sem isso
-     * são dezenas de milhares de lançamentos por temporada (folha,
-     * patrocínio, operação, bilheteria e comissão de ~198 clubes) e o
-     * save estoura o portão de crescimento. 400 dias cobre a temporada
-     * corrente e a janela de idempotência de qualquer reprocessamento
-     * (chave antiga carrega data/semana passada, que a progressão
-     * monotônica nunca regenera).
+     * Dias de livro-caixa detalhado de clube da CPU. Lançamento
+     * recorrente mais velho que isso é compactado por clube/tipo/ano
+     * em [compactLedger]: sem isso são dezenas de milhares de
+     * lançamentos por temporada (folha, patrocínio, operação,
+     * bilheteria e comissão de ~198 clubes). Medido em regime: o
+     * ledger era o maior motor de crescimento do save, +1,55 MB por
+     * temporada com detalhe de 400 dias para todos; ninguém lê o
+     * detalhe recorrente antigo da CPU, e 180 dias cobre a janela de
+     * idempotência de qualquer reprocessamento (chave antiga carrega
+     * data/semana passada, que a progressão monotônica nunca regenera).
      */
-    const val LEDGER_DETAIL_RETENTION_DAYS: Long = 400L
+    const val CPU_LEDGER_DETAIL_RETENTION_DAYS: Long = 180L
+
+    /**
+     * Dias de livro-caixa detalhado do clube do usuário
+     * (`CareerState.currentClubId`): a tela de finanças lê o ledger
+     * dele, então o detalhe recorrente fica por 400 dias (temporada
+     * corrente e a anterior) antes de virar resumo anual.
+     */
+    const val USER_LEDGER_DETAIL_RETENTION_DAYS: Long = 400L
+
+    /**
+     * Dias de detalhe de lançamento raro (prêmio, transferência,
+     * parcela, bônus...) de clube da CPU antes de compactar por
+     * clube/tipo/ano. [FinanceEntryType.BOARD_INJECTION] nunca
+     * compacta: é a auditoria de aporte da diretoria (contagem de
+     * aportes lê o ledger). Lançamento raro do clube do usuário
+     * também nunca compacta.
+     */
+    const val CPU_RARE_LEDGER_RETENTION_DAYS: Long = 800L
 
     /** Tipos recorrentes de alto volume que a compactação resume. */
     private val COMPACTABLE_TYPES: Set<FinanceEntryType> = setOf(
@@ -307,16 +328,26 @@ object FinanceEngine {
     /**
      * Orçamento de transferência ainda livre: pote da temporada, menos o já
      * comprometido, mais o já recebido, menos o reservado em negociações
-     * ativas. Pode ficar negativo se o estado foi montado à mão fora das
-     * validações — é leitura honesta, não clamp.
+     * ativas — **com lastro de caixa**: nunca mais que o saldo acima de
+     * oito semanas de queima líquida (a mesma referência de compromissos
+     * da saúde financeira). Pote sem caixa por trás era a causa medida dos
+     * aportes da 2ª temporada (13 → 27, teto 17): a CPU gastava o pote
+     * inteiro com o prêmio ainda por entrar e afundava no meio do ano.
+     * Pode ficar negativo se o já comprometido passou do pote — é leitura
+     * honesta, não clamp; o teto de caixa só limita o lado positivo.
      */
     fun availableTransferBudgetEur(career: CareerState, clubId: ClubId): Long {
         val club = career.clubs[clubId] ?: return 0L
         val finance = club.finance
-        return finance.transferBudgetEur -
+        val budget = finance.transferBudgetEur -
             finance.seasonTransferSpendEur +
             finance.seasonTransferIncomeEur -
             reservedTransferEur(career, clubId)
+        val cashBacking = max(
+            0L,
+            club.balanceEur - 8L * weeklyNetBurnEur(career, clubId),
+        )
+        return min(budget, cashBacking)
     }
 
     // ------------------------------------------------------------------
@@ -459,36 +490,80 @@ object FinanceEngine {
     }
 
     /**
-     * Retenção do livro-caixa: lançamento recorrente com mais de
-     * [LEDGER_DETAIL_RETENTION_DAYS] vira um resumo por clube, tipo e
+     * Retenção do livro-caixa (medido em regime: +1,55 MB por
+     * temporada no save, maior item isolado). Três janelas de detalhe:
+     *
+     * - recorrente de clube da CPU: [CPU_LEDGER_DETAIL_RETENTION_DAYS]
+     *   dias; do clube do usuário (`CareerState.currentClubId`),
+     *   [USER_LEDGER_DETAIL_RETENTION_DAYS] dias — a tela de finanças
+     *   lê o detalhe dele;
+     * - raro (prêmio, transferência, parcela, bônus...) de clube da
+     *   CPU: [CPU_RARE_LEDGER_RETENTION_DAYS] dias, exceto
+     *   [FinanceEntryType.BOARD_INJECTION], que nunca compacta
+     *   (auditoria de aporte); raro do usuário também nunca compacta.
+     *
+     * O que envelhece além da janela vira um resumo por clube, tipo e
      * ano civil, com soma de valor e de reserva preservadas e saldo
-     * após o último lançamento do grupo. Lançamento raro e auditável
-     * (prêmio, aporte, transferência, parcela, bônus) nunca é
-     * compactado. Compactar de novo é idempotente: resumo já existente
-     * absorve lançamentos que envelheceram depois, somando a contagem.
-     * O saldo corrente dos clubes não muda — compactação é só leitura
-     * histórica, nenhum euro entra ou sai.
+     * após o último lançamento do grupo. Resumo de ano anterior ao
+     * ano civil passado funde no arquivo rolante do clube/tipo (um
+     * lançamento só, sem ano), preservando soma, contagem e saldo —
+     * sem isso cada ano deixaria ~9 resumos por clube para sempre.
+     * Lançamento que já nasce além do ano passado (ex.: detalhe do
+     * usuário de 450 dias) entra direto no arquivo, para compactar
+     * duas vezes ser idempotente: resumo existente absorve o que
+     * envelheceu depois, somando a contagem. O saldo corrente dos
+     * clubes não muda — compactação é só leitura histórica, nenhum
+     * euro entra ou sai.
      */
     fun compactLedger(career: CareerState, currentDate: GameDate): CareerState {
-        val cutoff = currentDate.epochDay - LEDGER_DETAIL_RETENTION_DAYS
+        val userClubId = career.currentClubId
+        // Anos anteriores ao ano civil passado moram no arquivo rolante.
+        val archiveBeforeYear = currentDate.year - 1
+        fun detailRetentionDays(entry: FinanceLedgerEntry): Long? = when {
+            entry.type in COMPACTABLE_TYPES ->
+                if (entry.clubId == userClubId) {
+                    USER_LEDGER_DETAIL_RETENTION_DAYS
+                } else {
+                    CPU_LEDGER_DETAIL_RETENTION_DAYS
+                }
+            entry.clubId != userClubId &&
+                entry.type != FinanceEntryType.BOARD_INJECTION ->
+                CPU_RARE_LEDGER_RETENTION_DAYS
+            else -> null
+        }
         val (old, recent) = career.financeLedger.partition { entry ->
-            entry.epochDay < cutoff && entry.type in COMPACTABLE_TYPES
+            if (entry.key.startsWith(COMPACTED_KEY_PREFIX)) {
+                // Todo resumo reentra: detalhe que envelheceu depois no
+                // mesmo clube/tipo/ano precisa fundir no resumo anual
+                // existente — se o resumo ficasse nos recentes, a
+                // compactação geraria uma segunda entrada com a mesma
+                // chave. Sozinho, o resumo regenera idêntico e a trava
+                // de idempotência abaixo devolve o estado intacto.
+                true
+            } else {
+                val retention = detailRetentionDays(entry)
+                retention != null &&
+                    entry.epochDay < currentDate.epochDay - retention
+            }
         }
         if (old.isEmpty()) return career
         val summaries = old
             .groupBy { entry ->
+                val year = GameDate.fromEpochDay(entry.epochDay).year
+                // Ano null = arquivo rolante do clube/tipo.
                 Triple(
                     entry.clubId,
                     entry.type,
-                    GameDate.fromEpochDay(entry.epochDay).year,
+                    if (year < archiveBeforeYear) null else year,
                 )
             }
             .map { (group, entries) ->
                 val (clubId, type, year) = group
-                val last = entries.maxWithOrNull(
-                    compareBy<FinanceLedgerEntry> { it.epochDay }
-                        .thenBy { entries.indexOf(it) },
-                ) ?: entries.last()
+                val last = entries.withIndex().maxWithOrNull(
+                    compareBy<IndexedValue<FinanceLedgerEntry>> {
+                        it.value.epochDay
+                    }.thenBy { it.index },
+                )?.value ?: entries.last()
                 val count = entries.sumOf { entry ->
                     if (entry.key.startsWith(COMPACTED_KEY_PREFIX)) {
                         entry.detail.substringAfter("Resumo de ")
@@ -498,22 +573,33 @@ object FinanceEngine {
                         1
                     }
                 }
+                val recurring = if (type in COMPACTABLE_TYPES) {
+                    "recorrentes "
+                } else {
+                    ""
+                }
                 FinanceLedgerEntry(
                     key = COMPACTED_KEY_PREFIX + type.name.lowercase() +
-                        ":" + clubId.value + ":" + year,
+                        ":" + clubId.value + ":" +
+                        (year?.toString() ?: COMPACTED_ARCHIVE_NAME),
                     epochDay = last.epochDay,
                     clubId = clubId,
                     type = type,
                     amountEur = entries.sumOf { it.amountEur },
                     balanceAfterEur = last.balanceAfterEur,
                     reservedEur = entries.sumOf { it.reservedEur },
-                    detail = "Resumo de $count lançamentos recorrentes " +
-                        "de $year (compactado para retenção; soma preservada)",
+                    detail = if (year != null) {
+                        "Resumo de $count lançamentos ${recurring}de $year " +
+                            "(compactado para retenção; soma preservada)"
+                    } else {
+                        "Resumo de $count lançamentos ${recurring}em " +
+                            "arquivo rolante até " +
+                            "${GameDate.fromEpochDay(last.epochDay).year} " +
+                            "(compactado para retenção; soma preservada)"
+                    },
                 )
             }
-        if (summaries.size == old.size &&
-            summaries.all { summary -> old.any { it.key == summary.key } }
-        ) {
+        if (summaries.size == old.size && summaries.toSet() == old.toSet()) {
             return career
         }
         // Resumos (velhos) antes, recentes na ordem original de
@@ -526,6 +612,10 @@ object FinanceEngine {
     }
 
     private const val COMPACTED_KEY_PREFIX: String = "compactado:"
+
+    /** Nome do arquivo rolante na chave do resumo sem ano. */
+    private const val COMPACTED_ARCHIVE_NAME: String = "arquivo"
+
 
     /**
      * Bilheteria do mandante num jogo: capacidade do estádio × ocupação ×
@@ -695,8 +785,11 @@ object FinanceEngine {
      *   transição de `ClubFinanceState.health` e a entrega ao
      *   `BoardEngine`; nível de saúde e aporte continuam daqui.
      * - **Aporte da diretoria só em administração**, uma vez por temporada
-     *   por clube: cobre o déficit mais quatro semanas de queima líquida
-     *   (mínimo de €250 mil de fôlego), registrado no ledger como
+     *   por clube: cobre o déficit mais doze semanas de queima líquida
+     *   (mínimo de €750 mil de fôlego — colchão curto de 4 semanas/€250 mil
+     *   fazia o resgatado recair e pedir de novo na temporada seguinte;
+     *   aportes medidos 13 → 27 na 2ª temporada, teto 17), registrado no
+     *   ledger como
      *   [FinanceEntryType.BOARD_INJECTION]. É aporte, não empréstimo — não
      *   gera parcela de devolução; a recuperação é o clube voltar a subir a
      *   escada. Se queimar o aporte e recair na mesma temporada, não há
@@ -749,7 +842,7 @@ object FinanceEngine {
                 club.finance.lastBoardInjectionSeasonYear != seasonYear
             ) {
                 val burn = weeklyNetBurnEur(result, clubId)
-                val injection = -club.balanceEur + max(burn * 4L, 250_000L)
+                val injection = -club.balanceEur + max(burn * 12L, 750_000L)
                 result = post(
                     result, "board-injection:${clubId.value}:$seasonYear", date, clubId,
                     FinanceEntryType.BOARD_INJECTION, injection,

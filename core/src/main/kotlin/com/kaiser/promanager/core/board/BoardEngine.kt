@@ -338,11 +338,22 @@ sealed interface BoardEvaluationResult {
 
 object BoardEngine {
 
-    /** Retenção do histórico em carreiras longas (eventos mais recentes). */
-    const val MAX_HISTORY_EVENTS: Int = 240
+    /**
+     * Retenção do histórico de confiança (eventos mais recentes).
+     * Medido em regime: o histórico das diretorias crescia +0,91 MB
+     * por temporada no save (maior item depois do ledger) com o teto
+     * antigo de 240 por clube; a UI lê só os 8 eventos mais recentes,
+     * então 32 guarda 4× a janela exibida sem pagar o resto.
+     */
+    const val MAX_HISTORY_EVENTS: Int = 32
 
-    /** Retenção das chaves de avaliação processadas (mais recentes). */
-    const val MAX_PROCESSED_KEYS: Int = 480
+    /**
+     * Retenção das chaves de avaliação processadas (mais recentes).
+     * Avaliação é periódica (28 dias) e monotônica: 24 chaves cobrem
+     * ~2 temporadas de idempotência, muito além de qualquer
+     * reprocessamento plausível; as 480 antigas só pesavam no save.
+     */
+    const val MAX_PROCESSED_KEYS: Int = 24
 
     /** Prazo padrão do ultimato, em dias. */
     const val ULTIMATUM_DAYS: Long = 45L
@@ -1541,12 +1552,16 @@ object BoardEngine {
         // inteira e um a mais de autonomia restrita antes da demissão.
         // Réplica analítica da escada: ≈−18% de demissões (37 → ≈30,
         // trocas ≈61 = 0,36/clube), sem tornar demissão inalcançável.
-        val warningThreshold = 63 - patience / 4
+        // Ajuste 2026-12-18 (harness de 2 temporadas: trocas 0,46/clube,
+        // teto 0,40): limiar 62 − paciência/4 e último degrau 22 levou
+        // a 0,43 — insuficiente. Limiar 60 e último degrau 24: mais
+        // dois pontos de paciência na escada inteira.
+        val warningThreshold = 60 - patience / 4
         val desiredLevel = when {
             confidence >= warningThreshold -> BoardPressureLevel.STABLE
             confidence >= warningThreshold - 7 -> BoardPressureLevel.WARNING
             confidence >= warningThreshold - 13 -> BoardPressureLevel.ULTIMATUM
-            confidence >= warningThreshold - 20 -> BoardPressureLevel.RESTRICTED_AUTONOMY
+            confidence >= warningThreshold - 24 -> BoardPressureLevel.RESTRICTED_AUTONOMY
             else -> BoardPressureLevel.DISMISSAL_RECOMMENDED
         }
         val ultimatumExpired = pressureBefore.level == BoardPressureLevel.ULTIMATUM &&

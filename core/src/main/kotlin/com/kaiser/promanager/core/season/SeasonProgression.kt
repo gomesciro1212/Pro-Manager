@@ -159,9 +159,12 @@ object SeasonProgression {
      * importam no longo prazo vivem fora do ledger: anos de rollover,
      * anos de acesso/rebaixamento, resumos de temporada concluída e o
      * resultado gravado em cada jogo. A progressão é monotônica, então
-     * chave velha podada nunca é regenerada.
+     * chave velha podada nunca é regenerada. 180 dias (antes 400):
+     * medido em regime, os eventos do mundo cresciam +0,10 MB por
+     * temporada no save, e meia temporada cobre qualquer
+     * reprocessamento da temporada corrente.
      */
-    const val EVENT_LEDGER_RETENTION_DAYS: Long = 400L
+    const val EVENT_LEDGER_RETENTION_DAYS: Long = 180L
 
     /**
      * Cria o mundo e agenda a próxima ocorrência de cada competição
@@ -1259,13 +1262,18 @@ object SeasonProgression {
                     options.aiMarketEnabled,
                 )
             }
+            // Planejamento de scout da CPU é diário: o próprio motor
+            // distribui contratações/missões por slot semanal de cada
+            // olheiro/clube e teto diário de ações — chamar só na
+            // segunda concentrava ~4.800 relatórios num dia só.
+            // Interesses e sincronia de empréstimo seguem semanais.
+            if (options.developmentEnabled && options.aiScoutingEnabled) {
+                careerState = ScoutingEngine.planAiScouting(
+                    careerState, date, bases, options.clubBases,
+                    options.leagueBases,
+                )
+            }
             if (date.dayOfWeek == 1 && options.developmentEnabled) {
-                if (options.aiScoutingEnabled) {
-                    careerState = ScoutingEngine.planAiScouting(
-                        careerState, date, bases, options.clubBases,
-                        options.leagueBases,
-                    )
-                }
                 processScoutInterests(date)
                 careerState = AcademyEngine.syncLoanStatus(careerState)
             }
@@ -1873,7 +1881,26 @@ object SeasonProgression {
             }
 
             // Prêmio exatamente uma vez: a chave do evento é a trava.
+            // Metade do prêmio-base já pode ter entrado como adiantamento
+            // no rollover de 1º de julho (ver payPrizeAdvances): aqui só
+            // entra o restante, e o total da temporada continua sendo o
+            // prêmio integral da posição. O adiantamento é lido do
+            // ledger financeiro (chave prize-advance:...) e não do ledger
+            // de eventos, cuja retenção de 180 dias já o teria podado
+            // quando a Europa encerra ~10 meses depois; lançamento raro
+            // de prêmio fica 800 dias no caixa. Sem adiantamento no
+            // ledger (primeira temporada, Estadual, clube que não estava
+            // na competição em julho, competição sem prêmio-base), o
+            // prêmio entra inteiro aqui, como antes.
             val policy = prizePolicies[definition.id] ?: CompetitionPrizePolicy()
+            val advancePrefix = "prize-advance:${definition.id.value}:${state.seasonYear}:"
+            val advancesByClub = HashMap<ClubId, Long>()
+            for (entry in careerState.financeLedger) {
+                if (entry.key.startsWith(advancePrefix)) {
+                    advancesByClub[entry.clubId] =
+                        (advancesByClub[entry.clubId] ?: 0L) + entry.amountEur
+                }
+            }
             var totalPrize = 0L
             for (row in standings) {
                 val prize = policy.prizeFor(
@@ -1881,7 +1908,11 @@ object SeasonProgression {
                     clubCount = standings.size,
                     isChampion = row.clubId == champion,
                 )
-                if (prize == 0L) continue
+                val advance = advancesByClub[row.clubId] ?: 0L
+                if (prize == 0L && advance == 0L) continue
+                // Política trocada entre adiantamento e fim não gera
+                // cobrança de volta: restante nunca negativo.
+                val remainder = maxOf(0L, prize - advance)
                 val recorded = recordEvent(
                     SeasonEvent(
                         key = "prize:${definition.id.value}:${state.seasonYear}:${row.clubId.value}",
@@ -1889,8 +1920,13 @@ object SeasonProgression {
                         type = SeasonEventType.PRIZE_PAID,
                         competitionId = definition.id,
                         clubId = row.clubId,
-                        amountEur = prize,
-                        detail = "${definition.name}: prêmio da posição ${row.position}",
+                        amountEur = remainder,
+                        detail = "${definition.name}: prêmio da posição ${row.position}" +
+                            if (advance > 0L) {
+                                " (restante após adiantamento de julho)"
+                            } else {
+                                ""
+                            },
                     ),
                 )
                 if (recorded) {
@@ -1902,10 +1938,16 @@ object SeasonProgression {
                         date = date,
                         clubId = row.clubId,
                         type = FinanceEntryType.PRIZE_INCOME,
-                        amountEur = prize,
-                        detail = "${definition.name}: prêmio da posição ${row.position}",
+                        amountEur = remainder,
+                        detail = "${definition.name}: prêmio da posição ${row.position}" +
+                            if (advance > 0L) {
+                                " (restante após adiantamento de julho)"
+                            } else {
+                                ""
+                            },
                     )
-                    totalPrize += prize
+                    // Total pago da temporada = adiantamento + restante.
+                    totalPrize += advance + remainder
                 }
             }
 
@@ -2178,6 +2220,56 @@ object SeasonProgression {
                 val nextSeasonYear = year + 1
                 if (state == null || (state.isCompleted && state.seasonYear < nextSeasonYear)) {
                     scheduleCompetition(definition, nextSeasonYear)
+                }
+            }
+
+            payPrizeAdvances(date)
+        }
+
+        /**
+         * Adiantamento de prêmio em 1º de julho: 50% do prêmio-base de
+         * cada competição em curso ou recém-agendada, por clube dela,
+         * como [FinanceEntryType.PRIZE_INCOME] no ledger único (chave
+         * `prize-advance:{competição}:{temporada}:{clube}`). Prêmio
+         * concentrado só no fim da temporada deixava o caixa sem lastro
+         * no meio do ano — aportes da diretoria medidos 13 → 27 na 2ª
+         * temporada (teto 17), sobretudo Brasileirão (jan–dez, prêmio só
+         * em dezembro). Europa/MLS recebem pela temporada que começa
+         * (composição já movimentada: promovido entra, rebaixado sai
+         * para a divisão dele), o Brasileirão no meio do campeonato
+         * dele. Estadual já encerrou antes de julho e não recebe
+         * adiantamento — o prêmio dele entra inteiro no fim, no início
+         * do ano. Competição sem prêmio-base não adianta nada. No fim
+         * da competição, [completeCompetition] paga só o restante:
+         * o total da temporada não muda, só o calendário do caixa.
+         *
+         * Idempotência em duas travas: o rollover anual roda uma vez
+         * por ano (annualRolloverYears) e a chave do lançamento no
+         * ledger faz [FinanceEngine.post] recusar repetição mesmo em
+         * replay do mesmo dia. Clube da competição fora da carreira
+         * (menor de Estadual ainda não materializado) é pulado, como
+         * na bilheteria — sem lançamento, sem desconto no fim.
+         */
+        private fun payPrizeAdvances(date: GameDate) {
+            for (definition in CompetitionDefinitions.ALL) {
+                val state = competitions[definition.id] ?: continue
+                if (state.isCompleted || state.endProcessed) continue
+                val policy = prizePolicies[definition.id] ?: continue
+                val advance = policy.basePrizeEur / 2L
+                if (advance <= 0L) continue
+                for (clubId in state.clubIds) {
+                    if (clubId !in careerState.clubs) continue
+                    careerState = FinanceEngine.post(
+                        careerState,
+                        key = "prize-advance:${definition.id.value}:" +
+                            "${state.seasonYear}:${clubId.value}",
+                        date = date,
+                        clubId = clubId,
+                        type = FinanceEntryType.PRIZE_INCOME,
+                        amountEur = advance,
+                        detail = "${definition.name}: adiantamento de 50% " +
+                            "do prêmio-base da temporada ${state.seasonYear}",
+                    )
                 }
             }
         }

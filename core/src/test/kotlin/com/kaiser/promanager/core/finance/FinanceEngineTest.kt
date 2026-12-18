@@ -343,6 +343,92 @@ class FinanceEngineTest {
     }
 
     @Test
+    fun `orcamento disponivel tem teto de caixa acima de oito semanas de queima`() {
+        // Queima de 200 mil/semana (20 x 10 mil, sem patrocínio/operação):
+        // lastro = saldo - 1,6M. Pote de 60M sem caixa não é gastável.
+        val (club, _) = TestWorld.club(
+            1L, balanceEur = 10_000_000L, transferBudgetEur = 60_000_000L,
+        )
+        val (squad, _) = TestWorld.squad(
+            1L, firstId = 100L, count = 20, weeklyWageEur = 10_000L,
+        )
+        val career = TestWorld.career(listOf(club), squad)
+        assertEquals(
+            8_400_000L,
+            FinanceEngine.availableTransferBudgetEur(career, ClubId(1L)),
+        )
+
+        // Caixa abaixo das oito semanas de queima: nada gastável.
+        val dry = career.copy(
+            clubs = career.clubs + (ClubId(1L) to club.copy(balanceEur = 1_000_000L)),
+        )
+        assertEquals(
+            0L,
+            FinanceEngine.availableTransferBudgetEur(dry, ClubId(1L)),
+        )
+
+        // Caixa de sobra: vale o pote, como antes.
+        val rich = career.copy(
+            clubs = career.clubs + (ClubId(1L) to club.copy(balanceEur = 100_000_000L)),
+        )
+        assertEquals(
+            60_000_000L,
+            FinanceEngine.availableTransferBudgetEur(rich, ClubId(1L)),
+        )
+
+        // Já comprometido além do pote continua negativo (leitura honesta):
+        // o teto de caixa limita o positivo, não esconde o estouro.
+        val overspent = rich.copy(
+            clubs = rich.clubs + (
+                ClubId(1L) to club.copy(
+                    balanceEur = 100_000_000L,
+                    finance = club.finance.copy(
+                        transferBudgetEur = 1_000_000L,
+                        seasonTransferSpendEur = 2_000_000L,
+                    ),
+                )
+                ),
+        )
+        assertEquals(
+            -1_000_000L,
+            FinanceEngine.availableTransferBudgetEur(overspent, ClubId(1L)),
+        )
+    }
+
+    @Test
+    fun `aporte cobre deficit mais doze semanas de queima com piso de 750 mil`() {
+        // Queima de 200 mil/semana: colchão de 12 semanas = 2,4M.
+        val (club, _) = TestWorld.club(1L, balanceEur = -900_000L)
+        val (squad, _) = TestWorld.squad(
+            1L, firstId = 100L, count = 20, weeklyWageEur = 10_000L,
+        )
+        val career = TestWorld.career(listOf(club), squad)
+        val rescued = FinanceEngine.applyHealthConsequences(
+            career, date, TestWorld.SEASON_YEAR,
+        )
+        val injection = rescued.financeLedger.single {
+            it.type == FinanceEntryType.BOARD_INJECTION
+        }
+        assertEquals(900_000L + 2_400_000L, injection.amountEur)
+        assertEquals(2_400_000L, rescued.clubs.getValue(ClubId(1L)).balanceEur)
+
+        // Queima pequena (só operação de 10 mil/semana, sem elenco):
+        // vale o piso de €750 mil de fôlego.
+        val (small, _) = TestWorld.club(
+            2L, balanceEur = -600_000L, operatingCostWeeklyEur = 10_000L,
+        )
+        val smallCareer = TestWorld.career(listOf(small), emptyMap())
+        val smallRescued = FinanceEngine.applyHealthConsequences(
+            smallCareer, date, TestWorld.SEASON_YEAR,
+        )
+        val smallInjection = smallRescued.financeLedger.single {
+            it.type == FinanceEntryType.BOARD_INJECTION
+        }
+        assertEquals(600_000L + 750_000L, smallInjection.amountEur)
+        assertEquals(750_000L, smallRescued.clubs.getValue(ClubId(2L)).balanceEur)
+    }
+
+    @Test
     fun `politicas de premio cobrem as 8 ligas e os estaduais na escala certa`() {
         val policies = PrizePolicies.defaults()
         assertEquals(16, policies.size)

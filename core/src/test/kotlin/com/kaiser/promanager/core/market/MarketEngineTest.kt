@@ -995,13 +995,16 @@ class MarketEngineTest {
         val w = world(extraPlayers = listOf(freeAgent to freeBase))
 
         // Caixa de 100 mil contra folha de 330 mil/semana: RESTRICTED.
+        // A taxa é bloqueada já pelo teto de caixa do orçamento (saldo
+        // abaixo de oito semanas de queima = nada gastável), antes da
+        // trava de saúde — pote sem lastro não compra.
         val restrictedCareer = withBalance(w.career, 1L, 100_000L)
         val blockedFee = MarketEngine.openNegotiation(
             restrictedCareer, summer, seasonYear, NegotiationKind.TRANSFER,
             PlayerId(999L), ClubId(1L), transferTerms(fee = 30_000_000L),
             w.playerBases, w.clubBases,
         )
-        assertTrue(failureReason(blockedFee).contains("Saúde financeira"))
+        assertTrue(failureReason(blockedFee).contains("Orçamento"))
 
         // Sem taxa, agente livre ainda pode aumentar a folha em RESTRICTED.
         val freeSigning = MarketEngine.openNegotiation(

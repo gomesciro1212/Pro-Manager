@@ -37,8 +37,9 @@ import kotlin.math.min
  *    o fim da temporada e sai na virada dela: Europa/MLS em 1º de julho,
  *    Brasil em 1º de janeiro (calendários deslocados, coortes separadas).
  * 2. **Agente livre sem clube por tempo demais sai do mundo.** O prazo
- *    cresce com o overall (jogador bom espera mais): 2 anos na base,
- *    +30 dias por ponto acima de 65, teto de 4 anos.
+ *    cresce com o overall (jogador bom espera mais): 545 dias na base
+ *    (1,5 ano; eram 730 — população media 1,09× em 2 temporadas, teto
+ *    1,08), +30 dias por ponto acima de 65, teto de 3 anos.
  * 3. **Jovem dispensado sem evolução sai mais cedo**: status RELEASED,
  *    sem clube há 1 ano, menos de 450 minutos profissionais e overall
  *    até 68. Quem evoluiu ou achou clube fica.
@@ -65,7 +66,7 @@ object RetirementEngine {
     const val HARD_RETIREMENT_AGE: Int = 45
 
     /** Prazo base de agente livre sem clube antes de sair (dias). */
-    const val FREE_AGENT_EXIT_DAYS: Long = 730L
+    const val FREE_AGENT_EXIT_DAYS: Long = 545L
 
     /** Prazo do jovem dispensado sem evolução (dias sem clube). */
     const val RELEASED_YOUTH_EXIT_DAYS: Long = 365L

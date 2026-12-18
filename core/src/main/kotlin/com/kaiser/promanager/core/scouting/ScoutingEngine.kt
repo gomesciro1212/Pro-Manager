@@ -137,14 +137,31 @@ object ScoutingEngine {
     /** Teto de olheiros por clube, igual para jogador e CPU. */
     const val MAX_SCOUTS_PER_CLUB: Int = 8
 
+    /**
+     * Teto de ações (contratação + início de missão) do planejamento
+     * de scout da CPU por dia. Com slot semanal por olheiro/clube,
+     * 29/dia ≈ 200/semana — o mesmo volume semanal de antes, espalhado
+     * pela semana em vez de concentrado na segunda.
+     */
+    const val MAX_AI_SCOUTING_ACTIONS_PER_DAY: Int = 29
+
     /** Alvos máximos acumulados por missão. */
     const val MAX_MISSION_TARGETS: Int = 12
 
     const val MIN_MISSION_DAYS: Int = 7
     const val MAX_MISSION_DAYS: Int = 56
 
-    /** Relatórios retidos; os mais antigos saem (save não cresce sem fim). */
-    private const val MAX_REPORTS: Int = 1000
+    /**
+     * Relatórios retidos por clube da CPU; os mais antigos do clube
+     * saem. Retenção global antiga (1.000 no mundo) podava em lote
+     * quem concluía missão no dia da enxurrada e deixava clube de ID
+     * alto sem relatório nenhum — teto por clube distribui a retenção
+     * igual para todos (8 × ~170 clubes ≈ o mesmo tamanho de save).
+     */
+    const val MAX_REPORTS_PER_CLUB: Int = 8
+
+    /** Relatórios retidos do clube do treinador: a tela dele lê o histórico. */
+    const val MAX_REPORTS_USER_CLUB: Int = 120
 
     /**
      * Teto de conhecimento retido por clube, igual para jogador e CPU.
@@ -152,16 +169,17 @@ object ScoutingEngine {
      * do save (633 entradas no dia 7, 2.507 no dia 14, ~290 bytes por
      * entrada já no formato compacto v10) e sem teto acumula por anos,
      * porque o decaimento leva centenas de dias para zerar uma entrada.
-     * 80 por clube retém mais de uma rodada completa de missões da CPU
-     * (máx. 4 olheiros × 12 alvos = 48) e limita a seção a
-     * 80 × 170 clubes no mundo inteiro. Shortlist e alvo de missão
-     * ativa nunca são despejados (podem passar do teto); o resto sai
+     * 48 por clube retém exatamente uma rodada completa de missões
+     * da CPU (máx. 4 olheiros × 12 alvos = 48) e limita a seção a
+     * 48 × 170 clubes no mundo inteiro — medido em regime, knowledge
+     * ainda crescia +0,21 MB por temporada com o teto de 80.
+     * Shortlist e alvo de missão ativa nunca são despejados (podem passar do teto); o resto sai
      * pelo menor conhecimento, desempate determinístico em
      * [pruneHistory]. Despejar não vaza verdade: a entrada some inteira
      * e observar de novo recomeça do prior público, como jogador nunca
      * observado.
      */
-    const val MAX_KNOWLEDGE_PER_CLUB: Int = 80
+    const val MAX_KNOWLEDGE_PER_CLUB: Int = 48
 
     /** Salário semanal base por nível 1..5, em euros. */
     private val LEVEL_WAGE_EUR = longArrayOf(600L, 1_200L, 2_200L, 3_600L, 5_500L)
@@ -1129,8 +1147,10 @@ object ScoutingEngine {
             result.development.scouting.nextReportSequence
         fun flushReports() {
             if (pendingReports.isEmpty()) return
-            val merged = (result.development.scouting.reports +
-                pendingReports).takeLast(MAX_REPORTS)
+            val merged = retainReports(
+                result.development.scouting.reports + pendingReports,
+                result.currentClubId,
+            )
             val sequence = nextReportSequence
             pendingReports.clear()
             result = updateScouting(result) {
@@ -1648,19 +1668,64 @@ object ScoutingEngine {
     }
 
     /**
+     * Dia da semana (0=domingo..6=sábado) em que o olheiro da CPU pode
+     * começar missão: slot semanal determinístico por clube/olheiro,
+     * sem RNG — o mesmo olheiro cai sempre no mesmo dia, e os ~400
+     * olheiros do mundo se espalham pelos 7 dias.
+     */
+    internal fun aiScoutSlotDay(clubId: ClubId, scoutId: String): Int =
+        Math.floorMod(stableHash("${clubId.value}:$scoutId"), 7L).toInt()
+
+    /** Dia da semana em que o clube da CPU pode contratar olheiro. */
+    internal fun aiClubSlotDay(clubId: ClubId): Int =
+        Math.floorMod(stableHash("${clubId.value}"), 7L).toInt()
+
+    /**
+     * Duração da missão da CPU que começa em [date]: 12–16 dias por
+     * hash determinístico de clube/olheiro/semana. Duração fixa de 14
+     * fazia todas as missões da semana concluírem no mesmo dia
+     * (~4.800 relatórios de uma vez); variando a duração, as
+     * conclusões — e os relatórios — se espalham pela semana.
+     */
+    internal fun aiMissionDurationDays(
+        clubId: ClubId,
+        scoutId: String,
+        date: GameDate,
+    ): Int {
+        val week = Math.floorDiv(date.epochDay, 7L)
+        return 12 + Math.floorMod(
+            stableHash("${clubId.value}:$scoutId:$week"), 5L,
+        ).toInt()
+    }
+
+    /**
      * Gestão de scout dos clubes da CPU (todos exceto o do treinador):
      * contrata até o alvo por reputação (1..4 olheiros, no máximo um por
-     * chamada e por clube) e põe olheiro livre em missão de 14 dias na
-     * região dele, mirando a linha mais fraca do elenco quando a
+     * chamada e por clube) e põe olheiro livre em missão de 12–16 dias
+     * na região dele, mirando a linha mais fraca do elenco quando a
      * especialidade é geral. Tudo passa pelos mesmos comandos validados
      * do jogador — mesmo teto, mesmo salário no ledger, mesma missão.
      * Com a gestão inicializada, a contratação da CPU também passa pelo
      * modelo único de staff (via [hireScout], com orçamento/margem do
      * clube): nenhum olheiro nasce fora da comissão, e clube sem margem
      * simplesmente não contrata nesta rodada.
-     * Determinístico: ordem de clube/olheiro estável, sem sorteio.
-     * A integração chama periodicamente (ex.: semanal); o conhecimento da
-     * IA acumula no [processDay] como o de qualquer clube.
+     *
+     * **Distribuição semanal** (a integração chama todo dia): missão só
+     * começa no slot semanal do olheiro ([aiScoutSlotDay]) e
+     * contratação só no slot do clube ([aiClubSlotDay]), com teto de
+     * [MAX_AI_SCOUTING_ACTIONS_PER_DAY] ações por dia. Antes era tudo
+     * na segunda, duração fixa de 14 dias e iteração por ClubId
+     * crescente com teto semanal de 200: conclusões e relatórios
+     * concentrados num dia só e clube de ID alto faminto atrás do
+     * teto. Agora os candidatos do dia formam uma fila por tempo de
+     * espera — `waitingSince` = maior `endsEpochDay` de missão
+     * concluída do olheiro (sem missão = [Long.MIN_VALUE], espera
+     * máxima; contratação idem), desempate por hash semanal de
+     * clube/olheiro e pelos IDs — atendida em rodízio de uma ação por
+     * clube por passada. Quem ficou atrás do teto hoje volta na semana
+     * seguinte com espera maior e hash de desempate novo: ninguém fica
+     * faminto por ID. Sem campo novo no estado: espera e slots derivam
+     * das missões/IDs que já existem. Determinístico, sem RNG.
      */
     fun planAiScouting(
         career: CareerState,
@@ -1668,8 +1733,11 @@ object ScoutingEngine {
         playerBases: Map<PlayerId, PlayerBase>,
         clubBases: Map<ClubId, ClubBase>,
         leagueBases: Map<LeagueId, LeagueBase> = emptyMap(),
-        maxActions: Int = 200,
+        maxActions: Int = MAX_AI_SCOUTING_ACTIONS_PER_DAY,
     ): CareerState {
+        // O teto diário vale mesmo se o chamador pedir mais.
+        val actionCap = minOf(maxActions, MAX_AI_SCOUTING_ACTIONS_PER_DAY)
+        if (actionCap <= 0) return career
         var result = career
         var actions = 0
         val specialties = listOf(
@@ -1678,93 +1746,184 @@ object ScoutingEngine {
             ScoutSpecialty.TACTICAL_FIT,
         )
         // Índices locais da rodada: filtrar olheiros/missões do mundo
-        // inteiro por clube (170x) era o custo da chamada semanal.
-        // Contratação/missão bem-sucedidas atualizam os índices na
-        // mesma ordem em que o estado mudaria.
+        // inteiro por clube (170x) era o custo da chamada. Contratação/
+        // missão bem-sucedidas atualizam os índices na mesma ordem em
+        // que o estado mudaria.
         val scoutsByClub = HashMap<ClubId, MutableList<ScoutState>>()
         for (scout in career.development.scouting.scouts.values) {
             scoutsByClub.getOrPut(scout.clubId) { mutableListOf() } += scout
         }
         val activeScoutIds = HashSet<String>()
+        // Espera de cada olheiro: fim da missão concluída mais recente.
+        val waitingSinceByScout = HashMap<String, Long>()
         for (mission in career.development.scouting.missions.values) {
-            if (!mission.completed) activeScoutIds += mission.scoutId
+            if (!mission.completed) {
+                activeScoutIds += mission.scoutId
+            } else {
+                val previous = waitingSinceByScout[mission.scoutId]
+                if (previous == null || mission.endsEpochDay > previous) {
+                    waitingSinceByScout[mission.scoutId] = mission.endsEpochDay
+                }
+            }
         }
         // Jogadores/bases não mudam durante o planejamento: linha
         // mais fraca por clube é calculada uma vez.
         val weakestByClub = HashMap<ClubId, ScoutSpecialty>()
-        for (clubId in career.clubs.keys.sortedBy { it.value }) {
-            if (actions >= maxActions) break
-            if (clubId == career.currentClubId) continue
+        val week = Math.floorDiv(date.epochDay, 7L)
+
+        // Candidato do dia: contratação (scoutId null) ou missão de
+        // olheiro livre no slot dele.
+        data class Candidate(
+            val clubId: ClubId,
+            val scoutId: String?,
+            val waitingSince: Long,
+            val weeklyHash: Long,
+        )
+        val candidateOrder = compareBy<Candidate> { it.waitingSince }
+            .thenBy { it.weeklyHash }
+            .thenBy { it.clubId.value }
+            .thenBy { it.scoutId ?: "" }
+        fun targetScoutsFor(clubId: ClubId): Int {
             val reputation = clubBases[clubId]?.reputation ?: 50
-            val targetScouts = when {
+            return when {
                 reputation >= 85 -> 4
                 reputation >= 70 -> 3
                 reputation >= 55 -> 2
                 else -> 1
             }
+        }
+        val remaining = mutableListOf<Candidate>()
+        for (clubId in career.clubs.keys) {
+            if (clubId == career.currentClubId) continue
             val clubScouts = scoutsByClub[clubId] ?: emptyList()
-            if (clubScouts.size < targetScouts) {
-                val level = when {
-                    reputation >= 85 -> 4
-                    reputation >= 70 -> 3
-                    reputation >= 55 -> 2
-                    else -> 1
-                }
-                val specialty = specialties[
-                    ((clubId.value % specialties.size).toInt() + clubScouts.size) %
-                        specialties.size
-                ]
-                val region = leagueCountryOf(clubId, clubBases, leagueBases) ?: "WORLD"
-                val hired = hireScout(
-                    career = result,
-                    date = date,
+            if (clubScouts.size < targetScoutsFor(clubId) &&
+                aiClubSlotDay(clubId) == date.dayOfWeek
+            ) {
+                remaining += Candidate(
                     clubId = clubId,
-                    name = "Olheiro ${clubId.value}-${clubScouts.size + 1}",
-                    level = level,
-                    specialty = specialty,
-                    regionCode = region,
-                    contractYears = 2,
+                    scoutId = null,
+                    waitingSince = Long.MIN_VALUE,
+                    weeklyHash = stableHash("${clubId.value}:hire:$week"),
                 )
-                if (hired is ScoutingResult.Success) {
-                    result = hired.career
-                    actions++
-                    val newScout = hired.scoutId?.let { scoutId ->
-                        result.development.scouting.scouts[scoutId]
-                    }
-                    if (newScout != null) {
-                        scoutsByClub.getOrPut(clubId) { mutableListOf() } +=
-                            newScout
-                    }
-                }
             }
-            val idleScouts = (scoutsByClub[clubId] ?: emptyList())
-                .filter { it.scoutId !in activeScoutIds }
-                .sortedBy { it.scoutId }
-            for (scout in idleScouts) {
-                if (actions >= maxActions) break
-                val specialty = if (scout.specialty == ScoutSpecialty.GENERAL) {
-                    weakestByClub.getOrPut(clubId) {
-                        weakestLineSpecialty(result, playerBases, clubId)
-                    }
-                } else {
-                    scout.specialty
+            for (scout in clubScouts) {
+                if (scout.scoutId in activeScoutIds) continue
+                if (aiScoutSlotDay(clubId, scout.scoutId) != date.dayOfWeek) {
+                    continue
                 }
-                val started = startMission(
-                    career = result,
-                    date = date,
+                remaining += Candidate(
                     clubId = clubId,
                     scoutId = scout.scoutId,
-                    regionCode = scout.regionCode,
-                    position = null,
-                    specialty = specialty,
-                    durationDays = 14,
+                    waitingSince = waitingSinceByScout[scout.scoutId]
+                        ?: Long.MIN_VALUE,
+                    weeklyHash = stableHash(
+                        "${clubId.value}:${scout.scoutId}:$week",
+                    ),
                 )
-                if (started is ScoutingResult.Success) {
-                    result = started.career
-                    actions++
-                    activeScoutIds += scout.scoutId
+            }
+        }
+        remaining.sortWith(candidateOrder)
+
+        // Rodízio: cada passada atende no máximo uma ação por clube,
+        // na ordem da fila; candidato tentado sai da fila mesmo se o
+        // comando validar contra (sem margem, contrato vencido...) —
+        // ele volta no slot da semana seguinte, com espera maior.
+        while (actions < actionCap && remaining.isNotEmpty()) {
+            val servedClubs = HashSet<ClubId>()
+            var attempted = false
+            for (candidate in remaining.toList()) {
+                if (actions >= actionCap) break
+                if (candidate.clubId in servedClubs) continue
+                if (!remaining.remove(candidate)) continue
+                servedClubs += candidate.clubId
+                attempted = true
+                val clubId = candidate.clubId
+                if (candidate.scoutId == null) {
+                    val clubScouts = scoutsByClub[clubId] ?: emptyList()
+                    if (clubScouts.size >= targetScoutsFor(clubId)) continue
+                    val reputation = clubBases[clubId]?.reputation ?: 50
+                    val level = when {
+                        reputation >= 85 -> 4
+                        reputation >= 70 -> 3
+                        reputation >= 55 -> 2
+                        else -> 1
+                    }
+                    val specialty = specialties[
+                        ((clubId.value % specialties.size).toInt() +
+                            clubScouts.size) % specialties.size
+                    ]
+                    val region = leagueCountryOf(clubId, clubBases, leagueBases)
+                        ?: "WORLD"
+                    val hired = hireScout(
+                        career = result,
+                        date = date,
+                        clubId = clubId,
+                        name = "Olheiro ${clubId.value}-${clubScouts.size + 1}",
+                        level = level,
+                        specialty = specialty,
+                        regionCode = region,
+                        contractYears = 2,
+                    )
+                    if (hired is ScoutingResult.Success) {
+                        result = hired.career
+                        actions++
+                        val newScout = hired.scoutId?.let { scoutId ->
+                            result.development.scouting.scouts[scoutId]
+                        }
+                        if (newScout != null) {
+                            scoutsByClub.getOrPut(clubId) { mutableListOf() } +=
+                                newScout
+                            // Recém-contratado cujo slot é hoje entra na
+                            // fila do dia (próxima passada do rodízio,
+                            // pois o clube já agiu nesta).
+                            if (aiScoutSlotDay(clubId, newScout.scoutId) ==
+                                date.dayOfWeek
+                            ) {
+                                remaining += Candidate(
+                                    clubId = clubId,
+                                    scoutId = newScout.scoutId,
+                                    waitingSince = Long.MIN_VALUE,
+                                    weeklyHash = stableHash(
+                                        "${clubId.value}:${newScout.scoutId}:$week",
+                                    ),
+                                )
+                                remaining.sortWith(candidateOrder)
+                            }
+                        }
+                    }
+                } else {
+                    val scout = result.development.scouting.scouts[
+                        candidate.scoutId
+                    ] ?: continue
+                    if (scout.scoutId in activeScoutIds) continue
+                    val specialty = if (scout.specialty == ScoutSpecialty.GENERAL) {
+                        weakestByClub.getOrPut(clubId) {
+                            weakestLineSpecialty(result, playerBases, clubId)
+                        }
+                    } else {
+                        scout.specialty
+                    }
+                    val started = startMission(
+                        career = result,
+                        date = date,
+                        clubId = clubId,
+                        scoutId = scout.scoutId,
+                        regionCode = scout.regionCode,
+                        position = null,
+                        specialty = specialty,
+                        // 12–16 dias do hash semanal do candidato: o
+                        // mesmo hash(clube:olheiro:semana) do desempate.
+                        durationDays = 12 +
+                            Math.floorMod(candidate.weeklyHash, 5L).toInt(),
+                    )
+                    if (started is ScoutingResult.Success) {
+                        result = started.career
+                        actions++
+                        activeScoutIds += scout.scoutId
+                    }
                 }
             }
+            if (!attempted) break
         }
         return result
     }
@@ -2161,6 +2320,36 @@ object ScoutingEngine {
     }
 
     /**
+     * Poda de retenção dos relatórios: ficam os últimos
+     * [MAX_REPORTS_PER_CLUB] de cada clube da CPU e os últimos
+     * [MAX_REPORTS_USER_CLUB] do clube do treinador ([userClubId]),
+     * preservando a ordem global de criação dos retidos. Único ponto
+     * da regra — conclusão de missão em lote e relatório sob demanda
+     * passam por aqui.
+     */
+    private fun retainReports(
+        reports: List<ScoutReportState>,
+        userClubId: ClubId?,
+    ): List<ScoutReportState> {
+        val keptPerClub = HashMap<ClubId, Int>()
+        val keep = BooleanArray(reports.size)
+        for (index in reports.indices.reversed()) {
+            val clubId = reports[index].clubId
+            val cap = if (clubId == userClubId) {
+                MAX_REPORTS_USER_CLUB
+            } else {
+                MAX_REPORTS_PER_CLUB
+            }
+            val kept = keptPerClub[clubId] ?: 0
+            if (kept < cap) {
+                keep[index] = true
+                keptPerClub[clubId] = kept + 1
+            }
+        }
+        return reports.filterIndexed { index, _ -> keep[index] }
+    }
+
+    /**
      * Gera e anexa relatório a partir do conhecimento atual do clube.
      * Com [pendingReports], o relatório vai para a lista do chamador
      * (lote do dia em runMissions) e a carreira volta intacta: anexar
@@ -2225,7 +2414,7 @@ object ScoutingEngine {
         }
         val updated = updateScouting(career) { state ->
             state.copy(
-                reports = (state.reports + report).takeLast(MAX_REPORTS),
+                reports = retainReports(state.reports + report, career.currentClubId),
                 nextReportSequence = state.nextReportSequence + 1L,
             )
         }

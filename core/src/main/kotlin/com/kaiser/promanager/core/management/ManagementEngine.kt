@@ -144,7 +144,13 @@ object ManagementEngine {
     /** Intervalo das avaliações periódicas da diretoria, em dias. */
     const val BOARD_EVALUATION_INTERVAL_DAYS: Long = 28L
 
-    private const val MAX_PROCESSED_EFFECT_KEYS: Int = 20_000
+    /**
+     * Teto das chaves de efeito já processadas. Medido em regime:
+     * +0,21 MB por temporada no save com o teto antigo de 20.000;
+     * 4.000 cobre com folga a janela de reprocessamento (efeitos
+     * carregam data/temporada passada e a progressão é monotônica).
+     */
+    private const val MAX_PROCESSED_EFFECT_KEYS: Int = 4_000
 
     // ------------------------------------------------------------ leitura
 

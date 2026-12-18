@@ -11,7 +11,10 @@ import com.kaiser.promanager.core.model.PlayerId
 import com.kaiser.promanager.core.model.PlayerKnowledgeState
 import com.kaiser.promanager.core.model.Position
 import com.kaiser.promanager.core.model.ScoutMissionState
+import com.kaiser.promanager.core.model.ScoutRecommendation
+import com.kaiser.promanager.core.model.ScoutReportState
 import com.kaiser.promanager.core.model.ScoutSpecialty
+import com.kaiser.promanager.core.model.ScoutState
 import com.kaiser.promanager.core.model.ScoutingState
 import com.kaiser.promanager.core.model.ShortlistEntryState
 import org.junit.Assert.assertEquals
@@ -893,29 +896,36 @@ class ScoutingEngineTest {
         val world = ScoutingTestWorld.world(
             reputations = mapOf(2L to 90, 3L to 40),
         )
-        val planned = ScoutingEngine.planAiScouting(
-            world.career, monday, world.playerBases, world.clubBases,
-            ScoutingTestWorld.leagueBases,
-        )
+        // Planejamento é diário e cada clube/olheiro age no slot
+        // semanal dele: em 14 dias os dois clubes da CPU contratam
+        // (clube 2, alvo 4, pode contratar na segunda semana também)
+        // e os olheiros entram em missão no slot deles.
+        fun planTwoWeeks(): CareerState {
+            var planned = world.career
+            for (day in 0 until 14) {
+                planned = ScoutingEngine.planAiScouting(
+                    planned, monday.plusDays(day), world.playerBases,
+                    world.clubBases, ScoutingTestWorld.leagueBases,
+                )
+            }
+            return planned
+        }
+        val planned = planTwoWeeks()
         val scouts = planned.development.scouting.scouts.values
-        assertEquals(1, scouts.count { it.clubId == ClubId(2L) })
+        assertTrue(scouts.count { it.clubId == ClubId(2L) } >= 1)
         assertEquals(1, scouts.count { it.clubId == ClubId(3L) })
         assertEquals(0, scouts.count { it.clubId == ClubId(1L) })
         assertTrue(planned.development.scouting.missions.isNotEmpty())
 
         // Determinístico: planejar de novo do mesmo estado dá o mesmo mundo.
-        val replanned = ScoutingEngine.planAiScouting(
-            world.career, monday, world.playerBases, world.clubBases,
-            ScoutingTestWorld.leagueBases,
-        )
-        assertEquals(planned, replanned)
+        assertEquals(planned, planTwoWeeks())
 
         var result = ScoutingEngine.processDay(
             planned, monday, world.playerBases, world.clubBases,
             ScoutingTestWorld.leagueBases,
         )
         result = ScoutingEngine.processDay(
-            result, monday.plusDays(13), world.playerBases, world.clubBases,
+            result, monday.plusDays(27), world.playerBases, world.clubBases,
             ScoutingTestWorld.leagueBases,
         )
         val knowledge = result.development.scouting.knowledge.values
@@ -1063,6 +1073,317 @@ class ScoutingEngineTest {
             retainedIds,
             again.development.scouting.knowledge.values
                 .map { it.playerId.value }.toSet(),
+        )
+    }
+
+    // ------------------------------------------------------------------
+    // Distribuição semanal da IA: slot, fila, teto diário, retenção
+    // ------------------------------------------------------------------
+
+    /** Mundo com [cpuClubs] clubes da CPU (IDs 2..), sem elenco. */
+    private fun manyClubCareer(cpuClubs: Int): Pair<CareerState, Map<ClubId, com.kaiser.promanager.core.model.ClubBase>> {
+        val clubIds = (1L..cpuClubs + 1L).toList()
+        val career = ScoutingTestWorld.career(
+            clubIds.map { ScoutingTestWorld.clubState(it) },
+            emptyMap(),
+        )
+        val clubBases = clubIds.associate {
+            ClubId(it) to ScoutingTestWorld.clubBase(it, reputation = 40)
+        }
+        return career to clubBases
+    }
+
+    private fun cpuScout(clubId: Long, scoutId: String) = ScoutState(
+        scoutId = scoutId,
+        clubId = ClubId(clubId),
+        name = "Olheiro $scoutId",
+        level = 2,
+        specialty = ScoutSpecialty.ATTACKERS,
+        regionCode = "BRA",
+        weeklyWageEur = 1_000L,
+        contractUntilSeasonYear = 2030,
+    )
+
+    private fun withScouting(
+        career: CareerState,
+        scouts: List<ScoutState> = emptyList(),
+        missions: List<ScoutMissionState> = emptyList(),
+        reports: List<ScoutReportState> = emptyList(),
+    ): CareerState = career.copy(
+        development = career.development.copy(
+            scouting = career.development.scouting.copy(
+                scouts = scouts.associateBy { it.scoutId },
+                missions = missions.associateBy { it.missionId },
+                reports = reports,
+            ),
+        ),
+    )
+
+    @Test
+    fun `slots e duracao da IA distribuem pela semana entre 12 e 16 dias`() {
+        val slotDays = (2L..171L).map {
+            ScoutingEngine.aiScoutSlotDay(ClubId(it), "scout-$it")
+        }
+        assertEquals((0..6).toSet(), slotDays.toSet())
+        val clubSlotDays = (2L..171L).map {
+            ScoutingEngine.aiClubSlotDay(ClubId(it))
+        }
+        assertEquals((0..6).toSet(), clubSlotDays.toSet())
+
+        val durations = mutableSetOf<Int>()
+        for (club in 2L..171L) {
+            for (week in 0 until 8) {
+                val duration = ScoutingEngine.aiMissionDurationDays(
+                    ClubId(club), "scout-$club", monday.plusDays(week * 7),
+                )
+                assertTrue("duração $duration fora de 12..16", duration in 12..16)
+                durations += duration
+            }
+        }
+        assertEquals((12..16).toSet(), durations)
+        // Determinístico: mesma entrada, mesma duração/slot.
+        assertEquals(
+            ScoutingEngine.aiMissionDurationDays(ClubId(50L), "scout-50", monday),
+            ScoutingEngine.aiMissionDurationDays(ClubId(50L), "scout-50", monday),
+        )
+    }
+
+    @Test
+    fun `IA contrata e inicia missao so no slot e espalha pela semana`() {
+        val (baseCareer, clubBases) = manyClubCareer(cpuClubs = 60)
+
+        // Contratação: clube novo só aparece no dia do slot do clube.
+        var hiring = baseCareer
+        for (day in 0 until 7) {
+            val date = monday.plusDays(day)
+            val before = hiring.development.scouting.scouts.keys
+            hiring = ScoutingEngine.planAiScouting(
+                hiring, date, emptyMap(), clubBases,
+                ScoutingTestWorld.leagueBases,
+            )
+            val hiredToday = hiring.development.scouting.scouts.values
+                .filter { it.scoutId !in before }
+            for (scout in hiredToday) {
+                assertEquals(
+                    "clube ${scout.clubId.value} contratou fora do slot",
+                    date.dayOfWeek,
+                    ScoutingEngine.aiClubSlotDay(scout.clubId),
+                )
+            }
+        }
+        // Alvo 1 por clube (reputação 40): todos contrataram na semana.
+        assertEquals(
+            60,
+            hiring.development.scouting.scouts.values
+                .map { it.clubId }.distinct().size,
+        )
+
+        // Missão: 60 olheiros livres, um por clube, começam no slot
+        // deles ao longo da semana — não todos na segunda.
+        val scouts = (2L..61L).map { cpuScout(it, "scout-$it") }
+        var planning = withScouting(baseCareer, scouts = scouts)
+        for (day in 0 until 7) {
+            planning = ScoutingEngine.planAiScouting(
+                planning, monday.plusDays(day), emptyMap(), clubBases,
+                ScoutingTestWorld.leagueBases,
+            )
+        }
+        val missions = planning.development.scouting.missions.values.toList()
+        assertEquals(60, missions.size)
+        for (mission in missions) {
+            assertEquals(
+                "missão de ${mission.scoutId} fora do slot",
+                ScoutingEngine.aiScoutSlotDay(mission.clubId, mission.scoutId),
+                GameDate.fromEpochDay(mission.startedEpochDay).dayOfWeek,
+            )
+            val duration = mission.endsEpochDay - mission.startedEpochDay + 1L
+            assertTrue("duração $duration fora de 12..16", duration in 12L..16L)
+        }
+        val startWeekdays = missions
+            .map { GameDate.fromEpochDay(it.startedEpochDay).dayOfWeek }
+            .toSet()
+        assertTrue(
+            "inícios concentrados: $startWeekdays",
+            startWeekdays.size >= 5,
+        )
+    }
+
+    @Test
+    fun `fila por espera nao deixa clube de ID alto faminto atras do teto diario`() {
+        val (baseCareer, clubBases) = manyClubCareer(cpuClubs = 60)
+        // Todos os olheiros caem no slot de segunda: 60 candidatos para
+        // o teto de 29 ações do dia. O clube de maior ID espera há
+        // muito mais (última missão acabou 40 dias atrás); os demais
+        // acabaram ontem. Pela fila de espera ele é atendido no dia —
+        // pela iteração antiga por ClubId crescente, nunca.
+        fun mondayScoutId(clubId: Long): String {
+            var suffix = 0
+            while (true) {
+                val scoutId = "scout-$clubId-$suffix"
+                if (ScoutingEngine.aiScoutSlotDay(ClubId(clubId), scoutId) ==
+                    monday.dayOfWeek
+                ) {
+                    return scoutId
+                }
+                suffix++
+            }
+        }
+        val scouts = (2L..61L).map { cpuScout(it, mondayScoutId(it)) }
+        val completed = scouts.map { scout ->
+            val ends = if (scout.clubId == ClubId(61L)) {
+                monday.epochDay - 40L
+            } else {
+                monday.epochDay - 1L
+            }
+            ScoutMissionState(
+                missionId = "old-${scout.scoutId}",
+                clubId = scout.clubId,
+                scoutId = scout.scoutId,
+                startedEpochDay = ends - 13L,
+                endsEpochDay = ends,
+                completed = true,
+            )
+        }
+        var planning = withScouting(
+            baseCareer, scouts = scouts, missions = completed,
+        )
+        planning = ScoutingEngine.planAiScouting(
+            planning, monday, emptyMap(), clubBases,
+            ScoutingTestWorld.leagueBases,
+        )
+        val startedMonday = planning.development.scouting.missions.values
+            .filter { !it.completed }
+        assertEquals(
+            ScoutingEngine.MAX_AI_SCOUTING_ACTIONS_PER_DAY,
+            startedMonday.size,
+        )
+        assertTrue(
+            "clube 61 (maior ID, maior espera) ficou faminto",
+            startedMonday.any { it.clubId == ClubId(61L) },
+        )
+
+        // Quem ficou atrás do teto volta nas segundas seguintes com a
+        // espera antiga: em mais duas semanas todos foram atendidos.
+        for (week in 1..2) {
+            planning = ScoutingEngine.planAiScouting(
+                planning, monday.plusDays(week * 7), emptyMap(), clubBases,
+                ScoutingTestWorld.leagueBases,
+            )
+        }
+        val servedClubs = planning.development.scouting.missions.values
+            .filter { !it.completed }
+            .map { it.clubId }
+            .toSet()
+        assertEquals((2L..61L).map { ClubId(it) }.toSet(), servedClubs)
+    }
+
+    @Test
+    fun `retencao de relatorios e por clube com historico maior do treinador`() {
+        fun oldReport(index: Int, clubId: Long) = ScoutReportState(
+            reportId = "old-$index",
+            clubId = ClubId(clubId),
+            playerId = PlayerId(901L),
+            scoutId = "scout-old",
+            createdEpochDay = monday.epochDay,
+            overall = 80,
+            estimatedPotential = EstimateRange(80, 90),
+            confidence = 50,
+            presetFit = 50,
+            recommendation = ScoutRecommendation.MONITOR,
+        )
+        // Intercalados na ordem global: 150 do treinador (clube 1),
+        // 20 de cada clube da CPU.
+        val oldReports = mutableListOf<ScoutReportState>()
+        var index = 0
+        repeat(150) { oldReports += oldReport(index++, 1L) }
+        repeat(20) {
+            oldReports += oldReport(index++, 2L)
+            oldReports += oldReport(index++, 3L)
+        }
+
+        // Ponto de poda 1: relatório sob demanda.
+        val world = ScoutingTestWorld.world(extraPlayers = listOf(target(901L)))
+        val (career, scoutId) = hire(world.career, level = 5)
+        var observed = career
+        for (day in 0 until 3) {
+            observed = ScoutingTestWorld.success(
+                ScoutingEngine.observePlayer(
+                    observed, monday.plusDays(day), ClubId(1L), scoutId,
+                    PlayerId(901L), world.playerBases,
+                ),
+            ).career
+        }
+        val loaded = withScouting(
+            observed,
+            scouts = observed.development.scouting.scouts.values.toList(),
+            reports = oldReports,
+        )
+        val reported = ScoutingTestWorld.success(
+            ScoutingEngine.requestReport(
+                loaded, monday.plusDays(3), ClubId(1L), scoutId,
+                PlayerId(901L), world.playerBases,
+            ),
+        ).career
+        val retained = reported.development.scouting.reports
+        assertEquals(
+            ScoutingEngine.MAX_REPORTS_USER_CLUB,
+            retained.count { it.clubId == ClubId(1L) },
+        )
+        assertEquals(
+            ScoutingEngine.MAX_REPORTS_PER_CLUB,
+            retained.count { it.clubId == ClubId(2L) },
+        )
+        assertEquals(
+            ScoutingEngine.MAX_REPORTS_PER_CLUB,
+            retained.count { it.clubId == ClubId(3L) },
+        )
+        // Ficam os mais recentes de cada clube, na ordem global.
+        val retainedOldIds = retained.mapNotNull {
+            it.reportId.removePrefix("old-").toIntOrNull()
+        }
+        assertEquals(retainedOldIds.sorted(), retainedOldIds)
+        assertEquals(
+            (150 - (ScoutingEngine.MAX_REPORTS_USER_CLUB - 1) until 150).toList(),
+            retainedOldIds.filter { it < 150 },
+        )
+        assertTrue(retained.last().clubId == ClubId(1L))
+
+        // Ponto de poda 2: conclusão de missão em lote.
+        val (missionCareer, missionScoutId) = hire(
+            world.career, level = 3, specialty = ScoutSpecialty.ATTACKERS,
+        )
+        val started = ScoutingTestWorld.success(
+            ScoutingEngine.startMission(
+                missionCareer, monday, ClubId(1L), missionScoutId, "BRA",
+                Position.ST, ScoutSpecialty.ATTACKERS, 7,
+            ),
+        ).career
+        val loadedMission = withScouting(
+            started,
+            scouts = started.development.scouting.scouts.values.toList(),
+            missions = started.development.scouting.missions.values.toList(),
+            reports = oldReports,
+        )
+        var processed = ScoutingEngine.processDay(
+            loadedMission, monday, world.playerBases, world.clubBases,
+            ScoutingTestWorld.leagueBases,
+        )
+        processed = ScoutingEngine.processDay(
+            processed, monday.plusDays(6), world.playerBases, world.clubBases,
+            ScoutingTestWorld.leagueBases,
+        )
+        val afterMission = processed.development.scouting.reports
+        assertEquals(
+            ScoutingEngine.MAX_REPORTS_PER_CLUB,
+            afterMission.count { it.clubId == ClubId(2L) },
+        )
+        assertEquals(
+            ScoutingEngine.MAX_REPORTS_PER_CLUB,
+            afterMission.count { it.clubId == ClubId(3L) },
+        )
+        assertTrue(
+            afterMission.count { it.clubId == ClubId(1L) } <=
+                ScoutingEngine.MAX_REPORTS_USER_CLUB,
         )
     }
 }

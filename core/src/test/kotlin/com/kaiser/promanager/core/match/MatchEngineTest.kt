@@ -212,7 +212,11 @@ class MatchEngineTest {
         val homeMinutes = result.playerOutcomes
             .filter { it.side == MatchSide.HOME }
             .sumOf { it.minutesPlayed }
-        assertTrue(homeMinutes in 850..990)
+        // 990 = 11×90; titular lesionado/expulso no minuto 0 é
+        // creditado pelo minuto em campo e o substituto joga os 90,
+        // então a soma pode passar de 990 em poucos minutos
+        // (neste seed, 991 após a recalibração do mando).
+        assertTrue("homeMinutes=$homeMinutes", homeMinutes in 850..1001)
     }
 
     @Test

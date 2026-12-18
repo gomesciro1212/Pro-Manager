@@ -280,22 +280,161 @@ class SeasonProgressionTest {
             .map { it.key }
         assertEquals(prizeKeys.size, prizeKeys.distinct().size)
 
-        // Avançar de novo até a mesma data e além não paga prêmio outra vez.
+        // Avançar de novo até a mesma data não paga prêmio outra vez.
         val balancesBefore = advanced.career.clubs.mapValues { it.value.balanceEur }
         val again = SeasonProgression.advanceTo(advanced, GameDate(2027, 6, 30), provider).world
         assertEquals(advanced.eventLedger.size, again.eventLedger.size)
+        // Além, até 15/07, o rollover de 1º/07 paga o adiantamento de
+        // prêmio da temporada seguinte (e do Brasileirão em curso):
+        // saldo sobe exatamente o adiantamento, sem prêmio duplicado.
         val later = SeasonProgression.advanceTo(advanced, GameDate(2027, 7, 15), provider).world
         val prizeKeysLater = later.eventLedger
             .filter { it.type == SeasonEventType.PRIZE_PAID }
             .map { it.key }
         assertEquals(prizeKeys.toSet(), prizeKeysLater.toSet())
+        val advancesByClub = later.career.financeLedger
+            .filter { it.key.startsWith("prize-advance:") }
+            .groupBy { it.clubId }
+            .mapValues { (_, entries) -> entries.sumOf { it.amountEur } }
+        assertTrue(advancesByClub.isNotEmpty())
         for ((clubId, balance) in balancesBefore) {
             assertEquals(
-                "saldo do clube ${clubId.value} sem prêmio duplicado",
-                balance,
+                "saldo do clube ${clubId.value} só com adiantamento de julho",
+                balance + (advancesByClub[clubId] ?: 0L),
                 later.career.clubs.getValue(clubId).balanceEur,
             )
         }
+    }
+
+    @Test
+    fun `adiantamento de julho paga metade da base e total da temporada nao muda`() {
+        val synthetic = syntheticWorld()
+        val provider = provider(synthetic)
+        // Política sintética: base 1M, passo 100 mil, campeão +5M.
+        // Rollover de 1º/07/2027: Europa/MLS adiantam pela temporada
+        // 2028 que começa, Brasileirão pela 2027 em curso (meio do
+        // campeonato), Estadual encerrado não adianta nada.
+        val rolled = SeasonProgression.advanceTo(
+            synthetic.world, GameDate(2027, 7, 1), provider,
+        ).world
+        val advances = rolled.career.financeLedger
+            .filter { it.key.startsWith("prize-advance:") }
+        assertTrue(advances.isNotEmpty())
+        assertTrue(advances.all { it.amountEur == 500_000L })
+        assertEquals(
+            advances.size,
+            advances.map { it.key }.distinct().size,
+        )
+        for (definition in CompetitionDefinitions.LEAGUES) {
+            val expectedYear =
+                if (definition.id == CompetitionDefinitions.BRASILEIRAO.id) {
+                    2027
+                } else {
+                    2028
+                }
+            val ofCompetition = advances.filter {
+                it.key.startsWith(
+                    "prize-advance:${definition.id.value}:$expectedYear:",
+                )
+            }
+            assertEquals(
+                definition.name,
+                definition.expectedClubCount,
+                ofCompetition.size,
+            )
+            // Clubes adiantados são os da competição agendada/em curso
+            // (promovido entra na divisão nova, rebaixado na dele).
+            assertEquals(
+                definition.name,
+                rolled.competitions.getValue(definition.id).clubIds.toSet(),
+                ofCompetition.map { it.clubId }.toSet(),
+            )
+        }
+        for (definition in CompetitionDefinitions.ESTADUAIS) {
+            assertTrue(
+                definition.name,
+                advances.none {
+                    it.key.startsWith("prize-advance:${definition.id.value}:")
+                },
+            )
+        }
+
+        // Replay do rollover não adianta de novo: mesma data e dias
+        // seguintes mantêm chaves e saldos.
+        val replayed = SeasonProgression.advanceTo(
+            rolled, GameDate(2027, 7, 15), provider,
+        ).world
+        assertEquals(
+            advances.map { it.key }.toSet(),
+            replayed.career.financeLedger
+                .filter { it.key.startsWith("prize-advance:") }
+                .map { it.key }.toSet(),
+        )
+        for ((clubId, club) in rolled.career.clubs) {
+            assertEquals(
+                club.balanceEur,
+                replayed.career.clubs.getValue(clubId).balanceEur,
+            )
+        }
+
+        // Fim da temporada seguinte: adiantamento + restante = prêmio
+        // integral da posição, e o total arquivado é o integral.
+        val finished = SeasonProgression.advanceTo(
+            rolled, GameDate(2028, 6, 30), provider,
+        ).world
+        val policy = CompetitionPrizePolicy(
+            basePrizeEur = 1_000_000L,
+            positionStepEur = 100_000L,
+            championBonusEur = 5_000_000L,
+        )
+        fun assertTotalPreserved(
+            definition: com.kaiser.promanager.core.competition.CompetitionDefinition,
+            seasonYear: Int,
+        ) {
+            val entries = finished.career.financeLedger.filter {
+                it.key.startsWith(
+                    "prize-advance:${definition.id.value}:$seasonYear:",
+                ) || it.key.startsWith(
+                    "prize-ledger:${definition.id.value}:$seasonYear:",
+                )
+            }
+            val expectedTotal = (1..definition.expectedClubCount).sumOf {
+                policy.prizeFor(it, definition.expectedClubCount, it == 1)
+            }
+            assertEquals(
+                definition.name,
+                expectedTotal,
+                entries.sumOf { it.amountEur },
+            )
+            val summary = finished.completedSeasons.single {
+                it.competitionId == definition.id &&
+                    it.seasonYear == seasonYear
+            }
+            assertEquals(definition.name, expectedTotal, summary.totalPrizePaidEur)
+            // Cada clube recebeu adiantamento + restante da posição dele.
+            val standings = finished.completedSeasons.single {
+                it.competitionId == definition.id &&
+                    it.seasonYear == seasonYear
+            }.finalStandings
+            for ((index, clubId) in standings.withIndex()) {
+                val clubTotal = entries
+                    .filter { it.clubId == clubId }
+                    .sumOf { it.amountEur }
+                assertEquals(
+                    "${definition.name} posição ${index + 1}",
+                    policy.prizeFor(
+                        index + 1,
+                        definition.expectedClubCount,
+                        clubId == summary.championClubId,
+                    ),
+                    clubTotal,
+                )
+            }
+        }
+        assertTotalPreserved(CompetitionDefinitions.PREMIER_LEAGUE, 2028)
+        assertTotalPreserved(CompetitionDefinitions.BRASILEIRAO, 2027)
+        // Estadual sem adiantamento: prêmio inteiro no fim, total igual.
+        assertTotalPreserved(CompetitionDefinitions.ESTADUAIS.first(), 2028)
     }
 
     @Test

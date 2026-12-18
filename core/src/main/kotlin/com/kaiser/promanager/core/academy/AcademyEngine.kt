@@ -486,15 +486,17 @@ object AcademyEngine {
         val contracted = career.players.values.count { it.clubId != null }
         val perClub = contracted.toDouble() / clubCount
         val ratio = perClub / TARGET_PLAYERS_PER_CLUB
-        // Freio começa antes do alvo (0,85) porque a fornada da criação
-        // (≈26,2 contratados/clube, ratio 0,82) deve nascer cheia para
-        // montar o pipeline, mas a do rollover (≈27,7/clube, ratio
-        // 0,87) já é reposição e entra a 2/3. No equilíbrio, fator 0,67
-        // gera ≈400 jovens/ano contra ≈330 saídas (mundo cresce devagar
-        // até ratio 0,95) e fator 0,34 gera ≈205 (mundo encolhe) — a
-        // oscilação fica em torno de 30–30,4 contratados/clube.
+        // Freio começa antes do alvo, já em 0,82: a fornada da criação
+        // (≈26,2 contratados/clube, ratio ≈0,82) ainda nasce cheia no
+        // limite para montar o pipeline, mas a do rollover (≈27,7/clube,
+        // ratio 0,87) já é reposição e entra a 2/3 — com o freio só em
+        // 0,85 a população media 1,09× a inicial em 2 temporadas (teto
+        // 1,08). No equilíbrio, fator 0,67 gera ≈400 jovens/ano contra
+        // ≈330 saídas (mundo cresce devagar até ratio 0,95) e fator 0,34
+        // gera ≈205 (mundo encolhe) — a oscilação fica em torno de
+        // 30–30,4 contratados/clube.
         return when {
-            ratio <= 0.85 -> 1.0
+            ratio <= 0.82 -> 1.0
             ratio <= 0.95 -> 0.67
             ratio <= 1.05 -> 0.34
             else -> 0.0

@@ -511,13 +511,18 @@ object MarketEngine {
     }
 
     /**
-     * Retenção do mercado: negociação encerrada (recusada, expirada,
-     * retirada ou concluída) sai do estado depois da janela de memória
-     * — 400 dias se envolve o clube do usuário, 180 dias entre clubes
-     * da CPU — e parcela já paga sai depois de 400 dias. O que fica
-     * para auditoria é o [TransferRecord] em `market.history` e os
-     * lançamentos do livro-caixa, que não são podados aqui. Negociação
-     * ativa nunca é podada, qualquer que seja a idade.
+     * Retenção do mercado (medido em regime: +0,11 MB por temporada
+     * no save): negociação encerrada (recusada, expirada, retirada
+     * ou concluída) sai do estado depois da janela de memória — 400
+     * dias se envolve o clube do usuário, [CPU_NEGOTIATION_RETENTION_DAYS]
+     * entre clubes da CPU —, parcela já paga sai depois de
+     * [PAID_INSTALLMENT_RETENTION_DAYS] dias e registro de renovação
+     * em `market.history` sai depois de [RENEWAL_HISTORY_RETENTION_DAYS]
+     * dias (renovação é o grosso do histórico e ninguém lê a antiga:
+     * a quarentena da IA já ignora RENEWAL e o feed só lê o recente).
+     * Transferência, empréstimo e agente livre ficam no histórico
+     * para auditoria, junto dos lançamentos do livro-caixa.
+     * Negociação ativa nunca é podada, qualquer que seja a idade.
      */
     fun pruneMarketHistory(career: CareerState, date: GameDate): CareerState {
         val userClubId = career.currentClubId
@@ -549,13 +554,20 @@ object MarketEngine {
             return paidDay == null ||
                 paidDay >= date.epochDay - PAID_INSTALLMENT_RETENTION_DAYS
         }
+        fun historyRetained(record: TransferRecord): Boolean =
+            record.kind != NegotiationKind.RENEWAL ||
+                record.epochDay >= date.epochDay - RENEWAL_HISTORY_RETENTION_DAYS
         // Dia comum não poda nada: conferir antes de montar listas
         // novas (a poda roda todo dia sobre o histórico inteiro).
         val pruneNegotiations =
             career.market.negotiations.any { !negotiationRetained(it) }
         val pruneInstallments =
             career.market.installments.any { !installmentRetained(it) }
-        if (!pruneNegotiations && !pruneInstallments) return career
+        val pruneHistory =
+            career.market.history.any { !historyRetained(it) }
+        if (!pruneNegotiations && !pruneInstallments && !pruneHistory) {
+            return career
+        }
         val negotiations = if (pruneNegotiations) {
             career.market.negotiations.filter { negotiationRetained(it) }
                 .also {
@@ -574,10 +586,16 @@ object MarketEngine {
         } else {
             career.market.installments
         }
+        val history = if (pruneHistory) {
+            career.market.history.filter { historyRetained(it) }
+        } else {
+            career.market.history
+        }
         return career.copy(
             market = career.market.copy(
                 negotiations = negotiations,
                 installments = installments,
+                history = history,
             ),
         )
     }
@@ -585,11 +603,20 @@ object MarketEngine {
     /** Memória de negociação encerrada envolvendo o clube do usuário. */
     const val USER_NEGOTIATION_RETENTION_DAYS: Long = 400L
 
-    /** Memória de negociação encerrada só entre clubes da CPU. */
-    const val CPU_NEGOTIATION_RETENTION_DAYS: Long = 180L
+    /**
+     * Memória de negociação encerrada só entre clubes da CPU
+     * (antes 180 dias; ninguém lê negociação CPU encerrada antiga).
+     */
+    const val CPU_NEGOTIATION_RETENTION_DAYS: Long = 90L
 
-    /** Parcela paga continua auditável por este tempo. */
-    const val PAID_INSTALLMENT_RETENTION_DAYS: Long = 400L
+    /**
+     * Parcela paga continua auditável por este tempo (antes 400
+     * dias; o lançamento no livro-caixa é a auditoria de longo prazo).
+     */
+    const val PAID_INSTALLMENT_RETENTION_DAYS: Long = 180L
+
+    /** Registro de renovação no histórico de mercado. */
+    const val RENEWAL_HISTORY_RETENTION_DAYS: Long = 400L
 
     private fun payDueInstallments(career: CareerState, date: GameDate): CareerState {
         var result = career
