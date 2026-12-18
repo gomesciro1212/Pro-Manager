@@ -1,0 +1,202 @@
+# Pro Manager (remaster) — CI em duas etapas.
+#
+# ONDE COLAR: no repo novo criado pelo Kaiser, a partir da RAIZ do repo,
+# criar o arquivo exatamente em  .github/workflows/build-apk.yml
+# (sem ponto no fim do nome; não criar pasta workflows dentro de workflows).
+# O mesmo arquivo precisa existir na main e na branch de trabalho.
+#
+# ESTADO REAL DO REPO (dez/2026): só existe o módulo :core em Kotlin puro.
+# Não há gradlew, não há gradle/libs.versions.toml (version catalog) e não
+# há app Android — scaffold/design system/catalog estão estacionados.
+# Por isso o workflow NÃO assume tarefas do app: ele detecta o que existe
+# e roda só a etapa correspondente, declarando no resumo o que NÃO rodou.
+# Verde sem catalog/wrapper não prova compilação de nada.
+#
+# ETAPA NÚCLEO — quando gradlew + gradle/libs.versions.toml existirem:
+#   ./gradlew :core:test   (primeiro compile e execução dos testes)
+# ETAPA APP — quando app/build.gradle.kts existir:
+#   ./gradlew testDebugUnitTest assembleDebug
+#   APK debug como artifact interno do run, NUNCA Release, assinado com
+#   chave debug do runner: não é build para instalar.
+# RELEASE — só manual (workflow_dispatch com a caixa marcada), só na
+#   entrega completa aprovada, e só com a keystore única via secrets.
+#   Sem app ou sem secrets, o job falha com mensagem explícita.
+#
+# Actions pinadas por versão major abaixo. NA CRIAÇÃO DO REPO, trocar
+# cada "@vN" pelo SHA completo da versão correspondente, mantendo o
+# comentário "# vN" (SHA não foi inventado aqui; conferir na fonte no dia).
+# Permissões mínimas: leitura por padrão; escrita só no job manual de
+# release. CI de push/PR sem secret.
+
+name: Build APK (fundação)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      publicar_release:
+        description: "Publicar Release do APK (SÓ na entrega completa aprovada)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    name: CI por etapa (núcleo / app)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4 # pinar SHA na criação do repo
+
+      - name: Detectar etapa pelo que existe no repo
+        id: etapa
+        run: |
+          nucleo=false
+          app=false
+          if [ -f gradlew ] && [ -f gradle/libs.versions.toml ]; then
+            nucleo=true
+          fi
+          if [ -f app/build.gradle.kts ]; then
+            app=true
+          fi
+          echo "nucleo=$nucleo" >> "$GITHUB_OUTPUT"
+          echo "app=$app" >> "$GITHUB_OUTPUT"
+          echo "Etapa núcleo executável: $nucleo"
+          echo "Etapa app executável: $app"
+          if [ "$nucleo" = "false" ]; then
+            echo "::notice::Etapa núcleo NÃO executada: faltam gradlew e/ou gradle/libs.versions.toml. Nada foi compilado neste run."
+          fi
+          if [ "$app" = "false" ]; then
+            echo "::notice::Etapa app NÃO executada: app/build.gradle.kts ainda não existe (scaffold estacionado)."
+          fi
+
+      - name: JDK 17
+        if: steps.etapa.outputs.nucleo == 'true' || steps.etapa.outputs.app == 'true'
+        uses: actions/setup-java@v4 # pinar SHA na criação do repo
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Gradle (cache)
+        if: steps.etapa.outputs.nucleo == 'true' || steps.etapa.outputs.app == 'true'
+        uses: gradle/actions/setup-gradle@v4 # pinar SHA na criação do repo
+        with:
+          # Repo privado: cache "basic" (o enhanced virou proprietário).
+          cache-provider: basic
+
+      - name: "Etapa núcleo: testes do :core"
+        if: steps.etapa.outputs.nucleo == 'true'
+        run: ./gradlew :core:test --stacktrace
+
+      - name: "Etapa app: testes unitários"
+        if: steps.etapa.outputs.app == 'true'
+        run: ./gradlew testDebugUnitTest --stacktrace
+
+      - name: Relatório de testes (mesmo em falha)
+        if: always() && (steps.etapa.outputs.nucleo == 'true' || steps.etapa.outputs.app == 'true')
+        uses: actions/upload-artifact@v4 # pinar SHA na criação do repo
+        with:
+          name: relatorio-testes
+          path: "**/build/reports/tests/**"
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: "Etapa app: assembleDebug (prova interna de compilação)"
+        if: steps.etapa.outputs.app == 'true'
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: APK debug como artifact do run (não é Release)
+        if: steps.etapa.outputs.app == 'true'
+        uses: actions/upload-artifact@v4 # pinar SHA na criação do repo
+        with:
+          name: apk-debug-interno
+          path: "**/build/outputs/apk/debug/*.apk"
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Resumo honesto do run
+        if: always()
+        run: |
+          {
+            echo "## O que este run provou"
+            echo "- Etapa núcleo (:core:test): ${{ steps.etapa.outputs.nucleo }}"
+            echo "- Etapa app (testDebugUnitTest + assembleDebug): ${{ steps.etapa.outputs.app }}"
+            echo "- false = etapa não executada por ausência de arquivos; verde não prova compilação dessa etapa."
+            echo "- Nenhuma Release de APK é publicada por push/PR."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    name: Release manual do APK (entrega completa)
+    # Só roda por disparo manual com a caixa marcada. Push/PR nunca
+    # publica Release; dois runs nunca disputam a mesma Release.
+    if: github.event_name == 'workflow_dispatch' && inputs.publicar_release
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write # único job com escrita: criar a Release
+    concurrency:
+      group: release-apk
+      cancel-in-progress: false
+    env:
+      # Presença é conferida sem imprimir valor. Os secrets são criados
+      # pelo Kaiser em Settings > Secrets and variables > Actions,
+      # antes do primeiro APK instalável; nunca enviar em chat.
+      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4 # pinar SHA na criação do repo
+
+      - name: Recusar Release sem app ou sem keystore única
+        run: |
+          if [ ! -f app/build.gradle.kts ]; then
+            echo "::error::Sem app Android no repo: Release impossível. Entrega completa ainda não existe."
+            exit 1
+          fi
+          for nome in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!nome}" ]; then
+              echo "::error::Secret $nome ausente. Configurar a keystore única via secrets antes do primeiro APK instalável; APK para instalar nunca sai com chave debug de runner."
+              exit 1
+            fi
+          done
+
+      - name: JDK 17
+        uses: actions/setup-java@v4 # pinar SHA na criação do repo
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Gradle (cache)
+        uses: gradle/actions/setup-gradle@v4 # pinar SHA na criação do repo
+        with:
+          cache-provider: basic
+
+      # O signingConfig de release do app lê a keystore decodificada e as
+      # senhas do ambiente; nenhum segredo é impresso ou versionado.
+      - name: assembleRelease assinado com a keystore única
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/pro-manager.keystore"
+          KEYSTORE_PATH="$RUNNER_TEMP/pro-manager.keystore" ./gradlew assembleRelease --stacktrace
+
+      - name: Publicar Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK=$(find . -path "*/build/outputs/apk/release/*.apk" | head -n 1)
+          test -n "$APK"
+          sha256sum "$APK"
+          gh release create "v${GITHUB_RUN_NUMBER}" "$APK" \
+            --title "Pro Manager — entrega ${GITHUB_RUN_NUMBER}" \
+            --notes "Release manual. Conferir versionCode/versionName e CHANGELOG antes de disparar; nunca sobrescrever Release existente (correção = novo versionCode e nova tag)."
