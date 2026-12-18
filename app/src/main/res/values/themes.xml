@@ -9,5 +9,10 @@
         <item name="android:windowBackground">#090909</item>
         <item name="android:statusBarColor">#090909</item>
         <item name="android:navigationBarColor">#090909</item>
+        <!-- Abertura do sistema (API 31+): mesmo fundo e mesmo sinal do
+             icone, sem piscar branco nem arte emprestada. -->
+        <item name="android:windowSplashScreenBackground">#090909</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="android:windowSplashScreenAnimationDuration">900</item>
     </style>
 </resources>

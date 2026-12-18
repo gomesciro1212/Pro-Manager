@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Pro Manager - fonte editavel do icone (grade 108x108).
+     Campo horizontal deitado, traco 6, bola volt deslocada.
+     Cores Dark Volt: fundo #1F1F23 -> #090909, pitch #172920,
+     pitchLine #FFFFFF 90%, accent #E8FF2A. Sem texto/escudo/clube. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108">
+  <defs>
+    <linearGradient id="fundo" x1="54" y1="0" x2="54" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1F1F23"/>
+      <stop offset="1" stop-color="#090909"/>
+    </linearGradient>
+  </defs>
+  <rect width="108" height="108" fill="url(#fundo)"/>
+  <rect x="14" y="34" width="80" height="40" fill="#172920"/>
+  <g fill="none" stroke="#FFFFFF" stroke-opacity="0.9" stroke-width="6">
+    <rect x="14" y="34" width="80" height="40"/>
+    <line x1="54" y1="34" x2="54" y2="74"/>
+    <circle cx="54" cy="54" r="12"/>
+  </g>
+  <circle cx="68" cy="48" r="5.5" fill="#E8FF2A"/>
+</svg>

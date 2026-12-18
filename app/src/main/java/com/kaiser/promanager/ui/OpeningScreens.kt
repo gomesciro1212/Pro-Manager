@@ -3,6 +3,10 @@ package com.kaiser.promanager.ui
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,6 +28,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +38,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kaiser.promanager.core.model.BoardInterviewQuestion
 import com.kaiser.promanager.core.model.ClubId
@@ -53,6 +66,7 @@ import com.kaiser.promanager.theme.LocalTokens
 import com.kaiser.promanager.theme.PmLayout
 import com.kaiser.promanager.theme.PmType
 import com.kaiser.promanager.theme.toComposeColor
+import kotlinx.coroutines.launch
 
 /**
  * Fora da carreira: menu, slots (jogar/exportar/importar/apagar via SAF)
@@ -66,19 +80,35 @@ fun MenuScreen(holder: AppHolder) {
     Row(
         modifier = Modifier
             .fillMaxSize()
-            .background(tokens.background.toComposeColor())
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        tokens.surfaceElevated.toComposeColor(),
+                        tokens.background.toComposeColor(),
+                    ),
+                ),
+            )
             .padding(PmLayout.edgeInset),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             // Sinal do campo horizontal, mesma geometria do ícone.
             PitchMark()
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(20.dp))
             Text(
                 "Pro Manager",
                 style = PmType.display,
                 color = tokens.textPrimary.toComposeColor(),
             )
+            Spacer(Modifier.height(10.dp))
+            Box(
+                Modifier
+                    .width(56.dp)
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(tokens.accent.toComposeColor()),
+            )
+            Spacer(Modifier.height(10.dp))
             Text(
                 "Manager de futebol horizontal: 8 ligas, presets táticos " +
                     "que pesam na partida, base, treino e scout.",
@@ -116,45 +146,129 @@ fun MenuScreen(holder: AppHolder) {
     }
 }
 
-/** Campo deitado desenhado com tokens pitch/pitchLine e ponto accent. */
+/**
+ * Sinal do campo horizontal em Canvas, mesma geometria do ícone
+ * (campo deitado, linha do meio, círculo central, bola accent
+ * deslocada). [progress] 0..1 desenha as linhas; 1 é o sinal fechado.
+ */
 @Composable
-fun PitchMark() {
+fun PitchMark(width: Dp = 260.dp, progress: Float = 1f) {
     val tokens = LocalTokens.current
+    val pitch = tokens.pitch.toComposeColor()
+    val line = tokens.pitchLine.toComposeColor()
+    val accent = tokens.accent.toComposeColor()
+    val p = progress.coerceIn(0f, 1f)
+    Canvas(
+        modifier = Modifier
+            .width(width)
+            .height(width * 0.44f),
+    ) {
+        val stroke = size.height * 0.045f
+        val inset = stroke / 2f
+        val fieldSize = Size(size.width - stroke, size.height - stroke)
+        val corner = CornerRadius(size.height * 0.09f)
+        drawRoundRect(
+            color = pitch.copy(alpha = p),
+            topLeft = Offset(inset, inset),
+            size = fieldSize,
+            cornerRadius = corner,
+        )
+        drawRoundRect(
+            color = line.copy(alpha = (p * 1.6f).coerceAtMost(1f)),
+            topLeft = Offset(inset, inset),
+            size = fieldSize,
+            cornerRadius = corner,
+            style = Stroke(width = stroke),
+        )
+        // Linha do meio, crescendo do centro.
+        val halfLine = (size.height / 2f - inset) * p
+        drawLine(
+            color = line,
+            start = Offset(size.width / 2f, size.height / 2f - halfLine),
+            end = Offset(size.width / 2f, size.height / 2f + halfLine),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        // Círculo central desenhando-se.
+        val radius = size.height * 0.30f
+        drawArc(
+            color = line,
+            startAngle = -90f,
+            sweepAngle = 360f * p,
+            useCenter = false,
+            topLeft = Offset(size.width / 2f - radius, size.height / 2f - radius),
+            size = Size(radius * 2f, radius * 2f),
+            style = Stroke(width = stroke, cap = StrokeCap.Round),
+        )
+        // Bola accent deslocada, entra no fim do desenho.
+        val ballAlpha = ((p - 0.65f) / 0.35f).coerceIn(0f, 1f)
+        if (ballAlpha > 0f) {
+            drawCircle(
+                color = accent.copy(alpha = ballAlpha),
+                radius = size.height * 0.075f,
+                center = Offset(size.width * 0.675f, size.height * 0.35f),
+            )
+        }
+    }
+}
+
+/**
+ * Abertura premium: o sinal desenha-se em ~900 ms, nome abaixo, sem
+ * slogan. Toque pula a animação; nunca atrasa o carregamento real —
+ * quem decide sair daqui é o fim do boot, não o relógio.
+ */
+@Composable
+fun SplashScreen(busyLabel: String?) {
+    val tokens = LocalTokens.current
+    val progress = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(
+                durationMillis = 900,
+                easing = FastOutSlowInEasing,
+            ),
+        )
+    }
     Box(
         modifier = Modifier
-            .width(220.dp)
-            .height(96.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(tokens.pitch.toComposeColor())
-            .border(2.dp, tokens.pitchLine.toComposeColor(), RoundedCornerShape(8.dp)),
-    ) {
-        Box(
-            Modifier
-                .align(Alignment.Center)
-                .width(2.dp)
-                .fillMaxHeight()
-                .background(tokens.pitchLine.toComposeColor()),
-        )
-        Box(
-            Modifier
-                .align(Alignment.Center)
-                .width(44.dp)
-                .height(44.dp)
-                .border(
-                    2.dp,
-                    tokens.pitchLine.toComposeColor(),
-                    RoundedCornerShape(999.dp),
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        tokens.surfaceElevated.toComposeColor(),
+                        tokens.background.toComposeColor(),
+                    ),
                 ),
-        )
-        Box(
-            Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 52.dp)
-                .width(10.dp)
-                .height(10.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(tokens.accent.toComposeColor()),
-        )
+            )
+            .clickable { scope.launch { progress.snapTo(1f) } },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            PitchMark(width = 340.dp, progress = progress.value)
+            Spacer(Modifier.height(24.dp))
+            Text(
+                "Pro Manager",
+                style = PmType.display,
+                color = tokens.textPrimary.toComposeColor()
+                    .copy(alpha = progress.value),
+            )
+            Spacer(Modifier.height(10.dp))
+            Box(
+                Modifier
+                    .width((56f * progress.value).dp)
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(tokens.accent.toComposeColor()),
+            )
+            Spacer(Modifier.height(14.dp))
+            Text(
+                busyLabel ?: "Carregando…",
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+            )
+        }
     }
 }
 

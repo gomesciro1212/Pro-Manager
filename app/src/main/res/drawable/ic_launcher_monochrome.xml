@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Themed icon (Android 13+): só linhas + bola em um tom, mesma forma. -->
+<!-- Themed icon (Android 13+): mesma forma, um tom so, traco de 6. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
@@ -7,17 +7,17 @@
     android:viewportHeight="108">
     <path
         android:strokeColor="#FFFFFF"
-        android:strokeWidth="4"
+        android:strokeWidth="6"
         android:pathData="M14,34h80v40h-80z" />
     <path
         android:strokeColor="#FFFFFF"
-        android:strokeWidth="4"
+        android:strokeWidth="6"
         android:pathData="M54,34v40" />
     <path
         android:strokeColor="#FFFFFF"
-        android:strokeWidth="4"
+        android:strokeWidth="6"
         android:pathData="M54,42 m-12,12 a12,12 0 1,0 24,0 a12,12 0 1,0 -24,0" />
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M68,48 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0" />
+        android:pathData="M68,48 m-5.5,0 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0" />
 </vector>

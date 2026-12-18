@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Sinal do ícone (especificação de identidade): campo horizontal deitado
-  x=14..94, y=34..74 na grade 108, círculo central e linha do meio em
-  traço grosso, ponto de bola volt deslocado do centro. Cores reais do
-  tema Dark Volt: pitch #172920, pitchLine #FFFFFF, accent #E8FF2A.
-  Sem texto, sem prancheta, sem cor de clube.
+  Sinal final do icone: campo horizontal deitado x=14..94, y=34..74 na
+  grade 108, traco grosso de 6 unidades (minimo da especificacao),
+  circulo central, linha do meio e bola volt deslocada cruzando o
+  circulo - a jogada ja andando. Cores reais Dark Volt: pitch #172920,
+  pitchLine #FFFFFF a 90%, accent #E8FF2A (unico ponto de cor viva).
+  Sem texto, sem prancheta, sem escudo, sem cor de clube: inverso do
+  Pro Manager 27 (forma volt com desenho preto).
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
@@ -17,21 +19,21 @@
         android:pathData="M14,34h80v40h-80z" />
     <!-- Borda do campo -->
     <path
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="3"
+        android:strokeColor="#E6FFFFFF"
+        android:strokeWidth="6"
         android:pathData="M14,34h80v40h-80z" />
     <!-- Linha do meio -->
     <path
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="3"
+        android:strokeColor="#E6FFFFFF"
+        android:strokeWidth="6"
         android:pathData="M54,34v40" />
-    <!-- Círculo central -->
+    <!-- Circulo central -->
     <path
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="3"
+        android:strokeColor="#E6FFFFFF"
+        android:strokeWidth="6"
         android:pathData="M54,42 m-12,12 a12,12 0 1,0 24,0 a12,12 0 1,0 -24,0" />
-    <!-- Bola volt, deslocada do centro: jogada andando -->
+    <!-- Bola volt, deslocada do centro -->
     <path
         android:fillColor="#E8FF2A"
-        android:pathData="M68,48 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0" />
+        android:pathData="M68,48 m-5.5,0 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0" />
 </vector>

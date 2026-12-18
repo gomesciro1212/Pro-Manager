@@ -32,6 +32,7 @@ import com.kaiser.promanager.ui.MatchScreen
 import com.kaiser.promanager.ui.CreationScreen
 import com.kaiser.promanager.ui.MenuScreen
 import com.kaiser.promanager.ui.SecondaryButton
+import com.kaiser.promanager.ui.SplashScreen
 import com.kaiser.promanager.ui.SlotsScreen
 
 /**
@@ -80,10 +81,7 @@ private fun ProManagerApp(holder: AppHolder) {
             // Partida assistida substitui o shell (sem drawer).
             MatchScreen(holder, liveMatch)
         } else when (val phase = holder.phase) {
-            AppPhase.Booting -> CenteredMessage(
-                title = "Pro Manager",
-                body = holder.busyLabel ?: "Carregando…",
-            )
+            AppPhase.Booting -> SplashScreen(holder.busyLabel)
             is AppPhase.PackageError -> CenteredMessage(
                 title = "Pacote de dados indisponível",
                 body = phase.messagePt,
