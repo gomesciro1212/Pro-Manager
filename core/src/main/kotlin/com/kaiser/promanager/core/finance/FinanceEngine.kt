@@ -1,0 +1,567 @@
+package com.kaiser.promanager.core.finance
+
+import com.kaiser.promanager.core.academy.AcademyEngine
+import com.kaiser.promanager.core.competition.GameDate
+import com.kaiser.promanager.core.model.CareerState
+import com.kaiser.promanager.core.model.ClubBase
+import com.kaiser.promanager.core.model.ClubId
+import com.kaiser.promanager.core.model.FinanceEntryType
+import com.kaiser.promanager.core.model.FinanceLedgerEntry
+import com.kaiser.promanager.core.model.FinancialHealth
+import com.kaiser.promanager.core.model.NegotiationKind
+import com.kaiser.promanager.core.model.NegotiationState
+import com.kaiser.promanager.core.model.PlayerCareerState
+import com.kaiser.promanager.core.model.PlayerId
+import com.kaiser.promanager.core.season.ScheduledMatch
+import com.kaiser.promanager.core.staff.StaffEngine
+import com.kaiser.promanager.core.text.PtBrFormat
+import kotlin.math.max
+
+/**
+ * Finanças do núcleo: ledger único, folha, orçamentos, bilheteria e a
+ * escada de saúde financeira.
+ *
+ * Regras que este objeto garante (e que o mercado consome, sem reimplementar):
+ *
+ * - **Ledger único e idempotente.** Todo euro que entra ou sai passa por
+ *   [post] com uma chave única; repetir a mesma chave não lança de novo.
+ *   O saldo em `ClubCareerState.balanceEur` é sempre o saldo anterior mais
+ *   a soma dos lançamentos — caixa negativo é estado legítimo e visível,
+ *   nunca escondido por clamp.
+ * - **Orçamento de transferência é compromisso, não caixa.**
+ *   `ClubFinanceState.transferBudgetEur` é o pote bruto da temporada;
+ *   `seasonTransferSpendEur`/`seasonTransferIncomeEur` acumulam o valor
+ *   *comprometido* (taxa cheia na execução, mesmo parcelada; bônus de
+ *   assinatura e sell-on pago contam como gasto; taxa/sell-on recebidos
+ *   contam como receita). Parcela futura é só caixa: quando vence, sai do
+ *   saldo, mas não consome orçamento de novo. Quem atualiza os contadores
+ *   é a execução do mercado; [post] sozinho não mexe neles.
+ * - **Reserva é a última proposta do comprador.** Enquanto uma negociação
+ *   está ativa, o orçamento do comprador fica comprometido pelo valor da
+ *   última oferta *dele* (taxa + bônus; em agente livre/renovação, só o
+ *   bônus). Contraproposta do vendedor não aumenta a reserva de quem não
+ *   concordou com ela. A reserva também é registrada no ledger com valor 0
+ *   no caixa ([FinanceEntryType.NEGOTIATION_RESERVED] /
+ *   [FinanceEntryType.NEGOTIATION_RESERVATION_RELEASED]) para auditoria;
+ *   a leitura corrente vem das negociações ativas, não da soma do ledger.
+ * - **Folha com empréstimo dividido sem perder euro.** Quem recebe paga
+ *   `salário * percentual / 100` (piso) e o clube de origem paga o resto;
+ *   a soma dos dois lados é sempre o salário integral do contrato.
+ * - **Comissão técnica na mesma folha, uma vez só.** Com a gestão
+ *   inicializada (`CareerState.management.isInitialized`), a margem
+ *   salarial ([wageMarginWeeklyEur]) e a queima líquida semanal já
+ *   descontam a folha de staff ([StaffEngine.weeklyCostEur]) — quem
+ *   monta `StaffBudgetInput` a partir da margem NÃO subtrai a folha de
+ *   novo. A cobrança semanal da folha de staff é do coordenador de
+ *   gestão (lançamento `STAFF_WAGES`); [processWeekly] continua cobrando
+ *   só folha de jogadores, patrocínio e operação, para não duplicar.
+ *   Sem gestão inicializada, nada muda em relação ao comportamento
+ *   anterior.
+ */
+object FinanceEngine {
+
+    /** Piso da referência de compromissos da saúde financeira. */
+    private const val HEALTH_REFERENCE_FLOOR_EUR: Long = 500_000L
+
+    /** Semanas de queima líquida que a referência de saúde considera. */
+    private const val HEALTH_HORIZON_WEEKS: Long = 8L
+
+    /** Capacidade assumida quando a base do clube não traz estádio. */
+    private const val DEFAULT_STADIUM_CAPACITY: Int = 12_000
+
+    /**
+     * Dias de livro-caixa detalhado. Lançamento recorrente mais velho que
+     * isso é compactado por clube/tipo/ano em [compactLedger]: sem isso
+     * são dezenas de milhares de lançamentos por temporada (folha,
+     * patrocínio, operação, bilheteria e comissão de ~198 clubes) e o
+     * save estoura o portão de crescimento. 400 dias cobre a temporada
+     * corrente e a janela de idempotência de qualquer reprocessamento
+     * (chave antiga carrega data/semana passada, que a progressão
+     * monotônica nunca regenera).
+     */
+    const val LEDGER_DETAIL_RETENTION_DAYS: Long = 400L
+
+    /** Tipos recorrentes de alto volume que a compactação resume. */
+    private val COMPACTABLE_TYPES: Set<FinanceEntryType> = setOf(
+        FinanceEntryType.TICKET_INCOME,
+        FinanceEntryType.SPONSOR_INCOME,
+        FinanceEntryType.WAGES_PAID,
+        FinanceEntryType.OPERATING_COSTS,
+        FinanceEntryType.ACADEMY_COSTS,
+        FinanceEntryType.SCOUT_WAGES,
+        FinanceEntryType.STAFF_WAGES,
+        FinanceEntryType.NEGOTIATION_RESERVED,
+        FinanceEntryType.NEGOTIATION_RESERVATION_RELEASED,
+    )
+
+    // ------------------------------------------------------------------
+    // Folha salarial
+    // ------------------------------------------------------------------
+
+    /**
+     * Quanto [clubId] paga por semana pelo contrato de [player]: salário
+     * integral se ele joga lá sem empréstimo, a fatia combinada se está
+     * emprestado *para* o clube, e o restante se está emprestado *pelo*
+     * clube. Zero para quem não tem relação com o clube.
+     */
+    internal fun wageContributionWeeklyEur(player: PlayerCareerState, clubId: ClubId): Long {
+        val wage = player.contract?.weeklyWageEur ?: return 0L
+        val loan = player.loan
+        return when {
+            player.clubId == clubId && loan == null -> wage
+            player.clubId == clubId && loan != null -> wageShareEur(wage, loan.wageSharePercent)
+            loan != null && loan.parentClubId == clubId -> wage - wageShareEur(wage, loan.wageSharePercent)
+            else -> 0L
+        }
+    }
+
+    /** Fatia de [wageEur] correspondente a [sharePercent] (piso). */
+    internal fun wageShareEur(wageEur: Long, sharePercent: Int): Long =
+        wageEur * sharePercent.toLong() / 100L
+
+    /** Folha salarial semanal total do clube, já com divisão de empréstimos. */
+    fun wageBillWeeklyEur(career: CareerState, clubId: ClubId): Long =
+        career.players.values.sumOf { wageContributionWeeklyEur(it, clubId) }
+
+    /**
+     * Folha semanal da comissão técnica do clube. Zero sem gestão
+     * inicializada: antes da comissão existir, os custos legados de
+     * base/scout são cobrados pelos motores deles; depois, quem cobra é
+     * a folha única de staff do coordenador, e esta leitura é o que
+     * margem e queima descontam para o dinheiro não ser contado duas
+     * vezes nem esquecido.
+     */
+    fun staffWageBillWeeklyEur(career: CareerState, clubId: ClubId): Long =
+        if (career.management.isInitialized) {
+            StaffEngine.weeklyCostEur(career.management.staff, clubId)
+        } else {
+            0L
+        }
+
+    /**
+     * Margem semanal da folha: teto menos folha de jogadores e, com a
+     * gestão inicializada, menos a folha de staff (pode ser negativa).
+     * Mercado de jogadores e contratação de staff leem a mesma margem —
+     * é o mesmo teto pagando os dois.
+     */
+    fun wageMarginWeeklyEur(career: CareerState, clubId: ClubId): Long {
+        val club = career.clubs[clubId] ?: return 0L
+        return club.finance.wageBudgetWeeklyEur -
+            wageBillWeeklyEur(career, clubId) -
+            staffWageBillWeeklyEur(career, clubId)
+    }
+
+    // ------------------------------------------------------------------
+    // Orçamento de transferência e reservas
+    // ------------------------------------------------------------------
+
+    /**
+     * Valor reservado por uma negociação ativa: última oferta do comprador
+     * (taxa + bônus em transferência/empréstimo; só bônus em agente livre e
+     * renovação). Negociação encerrada não reserva nada.
+     */
+    internal fun reservedByNegotiationEur(negotiation: NegotiationState): Long {
+        if (!negotiation.status.isActive) return 0L
+        val buyerTerms = negotiation.history
+            .lastOrNull { it.fromClubId == negotiation.buyerClubId }
+            ?.terms
+            ?: negotiation.terms
+        return when (negotiation.kind) {
+            NegotiationKind.TRANSFER, NegotiationKind.LOAN ->
+                buyerTerms.feeEur + buyerTerms.signingBonusEur
+            NegotiationKind.FREE_AGENT, NegotiationKind.RENEWAL ->
+                buyerTerms.signingBonusEur
+        }
+    }
+
+    /** Total reservado pelas negociações ativas em que [clubId] é comprador. */
+    fun reservedTransferEur(career: CareerState, clubId: ClubId): Long =
+        career.market.negotiations
+            .filter { it.buyerClubId == clubId }
+            .sumOf { reservedByNegotiationEur(it) }
+
+    /**
+     * Orçamento de transferência ainda livre: pote da temporada, menos o já
+     * comprometido, mais o já recebido, menos o reservado em negociações
+     * ativas. Pode ficar negativo se o estado foi montado à mão fora das
+     * validações — é leitura honesta, não clamp.
+     */
+    fun availableTransferBudgetEur(career: CareerState, clubId: ClubId): Long {
+        val club = career.clubs[clubId] ?: return 0L
+        val finance = club.finance
+        return finance.transferBudgetEur -
+            finance.seasonTransferSpendEur +
+            finance.seasonTransferIncomeEur -
+            reservedTransferEur(career, clubId)
+    }
+
+    // ------------------------------------------------------------------
+    // Ledger
+    // ------------------------------------------------------------------
+
+    /**
+     * Lança [amountEur] (assinado: positivo entra, negativo sai) no caixa de
+     * [clubId] e registra no ledger com a chave idempotente [key]. Se a
+     * chave já existe, devolve a carreira intacta — chamar de novo nunca
+     * cobra duas vezes.
+     *
+     * Reservas de negociação usam `amountEur = 0` e [reservedEur] com o
+     * valor comprometido/liberado: orçamento comprometido não é gasto.
+     */
+    fun post(
+        career: CareerState,
+        key: String,
+        date: GameDate,
+        clubId: ClubId,
+        type: FinanceEntryType,
+        amountEur: Long,
+        reservedEur: Long = 0L,
+        counterpartyClubId: ClubId? = null,
+        playerId: PlayerId? = null,
+        detail: String = "",
+    ): CareerState {
+        require(key.isNotBlank()) { "FinanceEngine.post: chave vazia" }
+        if (career.financeLedger.any { it.key == key }) return career
+        val club = requireNotNull(career.clubs[clubId]) {
+            "FinanceEngine.post: clube desconhecido ${clubId.value}"
+        }
+        val newBalance = club.balanceEur + amountEur
+        val entry = FinanceLedgerEntry(
+            key = key,
+            epochDay = date.epochDay,
+            clubId = clubId,
+            type = type,
+            amountEur = amountEur,
+            balanceAfterEur = newBalance,
+            reservedEur = reservedEur,
+            counterpartyClubId = counterpartyClubId,
+            playerId = playerId,
+            detail = detail,
+        )
+        return career.copy(
+            clubs = career.clubs + (clubId to club.copy(balanceEur = newBalance)),
+            financeLedger = career.financeLedger + entry,
+        )
+    }
+
+    // ------------------------------------------------------------------
+    // Semana financeira e bilheteria
+    // ------------------------------------------------------------------
+
+    /**
+     * Cobra a semana de todos os clubes: folha salarial de jogadores
+     * (com divisão de empréstimo), patrocínio e custo operacional. A
+     * folha da comissão técnica não sai daqui: com a gestão inicializada
+     * quem a cobra é o coordenador, uma vez, como `STAFF_WAGES` — cobrar
+     * nos dois lugares seria dupla cobrança.
+     *
+     * Idempotente por semana: a chave de cada lançamento usa a segunda-feira
+     * da semana de [date], então chamar duas vezes na mesma semana (em dias
+     * diferentes) cobra uma vez só. Lançamentos de valor zero são omitidos.
+     * O caixa pode ficar negativo — a consequência vem de [healthFor] e
+     * [applyHealthConsequences], não de um clamp aqui.
+     */
+    fun processWeekly(career: CareerState, date: GameDate, seasonYear: Int): CareerState {
+        val monday = date.plusDays(-((date.dayOfWeek + 6) % 7))
+        var result = career
+        for (clubId in career.clubs.keys.sortedBy { it.value }) {
+            val club = result.clubs.getValue(clubId)
+            val wages = wageBillWeeklyEur(result, clubId)
+            if (wages > 0L) {
+                result = post(
+                    result, "wages:${clubId.value}:$monday", date, clubId,
+                    FinanceEntryType.WAGES_PAID, -wages,
+                    detail = "Folha salarial semanal (temporada $seasonYear)",
+                )
+            }
+            val sponsor = club.finance.sponsorWeeklyIncomeEur
+            if (sponsor > 0L) {
+                result = post(
+                    result, "sponsor:${clubId.value}:$monday", date, clubId,
+                    FinanceEntryType.SPONSOR_INCOME, sponsor,
+                    detail = "Patrocínio semanal (temporada $seasonYear)",
+                )
+            }
+            val operating = club.finance.operatingCostWeeklyEur
+            if (operating > 0L) {
+                result = post(
+                    result, "operating:${clubId.value}:$monday", date, clubId,
+                    FinanceEntryType.OPERATING_COSTS, -operating,
+                    detail = "Custo operacional semanal (temporada $seasonYear)",
+                )
+            }
+        }
+        return compactLedger(result, date)
+    }
+
+    /**
+     * Retenção do livro-caixa: lançamento recorrente com mais de
+     * [LEDGER_DETAIL_RETENTION_DAYS] vira um resumo por clube, tipo e
+     * ano civil, com soma de valor e de reserva preservadas e saldo
+     * após o último lançamento do grupo. Lançamento raro e auditável
+     * (prêmio, aporte, transferência, parcela, bônus) nunca é
+     * compactado. Compactar de novo é idempotente: resumo já existente
+     * absorve lançamentos que envelheceram depois, somando a contagem.
+     * O saldo corrente dos clubes não muda — compactação é só leitura
+     * histórica, nenhum euro entra ou sai.
+     */
+    fun compactLedger(career: CareerState, currentDate: GameDate): CareerState {
+        val cutoff = currentDate.epochDay - LEDGER_DETAIL_RETENTION_DAYS
+        val (old, recent) = career.financeLedger.partition { entry ->
+            entry.epochDay < cutoff && entry.type in COMPACTABLE_TYPES
+        }
+        if (old.isEmpty()) return career
+        val summaries = old
+            .groupBy { entry ->
+                Triple(
+                    entry.clubId,
+                    entry.type,
+                    GameDate.fromEpochDay(entry.epochDay).year,
+                )
+            }
+            .map { (group, entries) ->
+                val (clubId, type, year) = group
+                val last = entries.maxWithOrNull(
+                    compareBy<FinanceLedgerEntry> { it.epochDay }
+                        .thenBy { entries.indexOf(it) },
+                ) ?: entries.last()
+                val count = entries.sumOf { entry ->
+                    if (entry.key.startsWith(COMPACTED_KEY_PREFIX)) {
+                        entry.detail.substringAfter("Resumo de ")
+                            .substringBefore(" lançamentos")
+                            .toIntOrNull() ?: 1
+                    } else {
+                        1
+                    }
+                }
+                FinanceLedgerEntry(
+                    key = COMPACTED_KEY_PREFIX + type.name.lowercase() +
+                        ":" + clubId.value + ":" + year,
+                    epochDay = last.epochDay,
+                    clubId = clubId,
+                    type = type,
+                    amountEur = entries.sumOf { it.amountEur },
+                    balanceAfterEur = last.balanceAfterEur,
+                    reservedEur = entries.sumOf { it.reservedEur },
+                    detail = "Resumo de $count lançamentos recorrentes " +
+                        "de $year (compactado para retenção; soma preservada)",
+                )
+            }
+        if (summaries.size == old.size &&
+            summaries.all { summary -> old.any { it.key == summary.key } }
+        ) {
+            return career
+        }
+        // Resumos (velhos) antes, recentes na ordem original de
+        // lançamento: a sequência de saldo após cada lançamento recente
+        // continua auditável na ordem em que aconteceu.
+        val retained = summaries.sortedWith(
+            compareBy<FinanceLedgerEntry> { it.epochDay }.thenBy { it.key },
+        ) + recent
+        return career.copy(financeLedger = retained)
+    }
+
+    private const val COMPACTED_KEY_PREFIX: String = "compactado:"
+
+    /**
+     * Bilheteria do mandante num jogo: capacidade do estádio × ocupação ×
+     * preço médio. A ocupação parte da reputação do clube e responde à
+     * forma média do elenco (50 = neutra): time em boa fase lota mais.
+     *
+     * Idempotente por jogo (chave com o ID da partida). Clube mandante fora
+     * da carreira (ex.: clube de Estadual ainda não materializado) é no-op,
+     * não erro de dia de jogo. Capacidade ausente na base usa
+     * [DEFAULT_STADIUM_CAPACITY]; preço zerado na finança deriva da
+     * reputação (€8 + reputação/3) para a receita nunca nascer morta.
+     */
+    fun matchdayTicketIncome(
+        career: CareerState,
+        match: ScheduledMatch,
+        clubBases: Map<ClubId, ClubBase>,
+    ): CareerState {
+        val homeClubId = match.homeClubId
+        val club = career.clubs[homeClubId] ?: return career
+        val base = clubBases[homeClubId]
+        val capacity = base?.stadiumCapacity ?: DEFAULT_STADIUM_CAPACITY
+        val reputation = base?.reputation ?: 50
+        val ticketPrice = if (club.finance.ticketPriceEur > 0L) {
+            club.finance.ticketPriceEur
+        } else {
+            8L + reputation / 3L
+        }
+        val squad = career.players.values.filter { it.clubId == homeClubId }
+        val averageForm = if (squad.isEmpty()) 50.0 else squad.sumOf { it.form }.toDouble() / squad.size
+        val occupancy = (0.50 + reputation * 0.004 + (averageForm - 50.0) * 0.003)
+            .coerceIn(0.25, 0.98)
+        val attendance = (capacity * occupancy).toLong()
+        val income = attendance * ticketPrice
+        if (income <= 0L) return career
+        return post(
+            career, "tickets:${match.id}:${homeClubId.value}", match.date, homeClubId,
+            FinanceEntryType.TICKET_INCOME, income,
+            counterpartyClubId = match.awayClubId,
+            detail = "Bilheteria: público ${PtBrFormat.integer(attendance)} de " +
+                "${PtBrFormat.integer(capacity.toLong())} a ${PtBrFormat.eur(ticketPrice)}",
+        )
+    }
+
+    // ------------------------------------------------------------------
+    // Saúde financeira e consequências
+    // ------------------------------------------------------------------
+
+    /**
+     * Queima líquida semanal: folha de jogadores + folha de staff (com
+     * gestão inicializada) + academia + operação − patrocínio, sem ir
+     * abaixo de zero. É a queima que a saúde financeira e o aporte da
+     * diretoria enxergam — comissão técnica, base e operação também
+     * queimam caixa toda semana. A academia entra pelo mesmo custo que
+     * [AcademyEngine.processWeeklyAcademyCosts] cobra (sem o salário do
+     * diretor quando a gestão está inicializada, porque ele já está na
+     * folha de staff): saúde que ignora custo cobrado toda semana
+     * declararia saudável quem está sangrando.
+     */
+    internal fun weeklyNetBurnEur(career: CareerState, clubId: ClubId): Long {
+        val club = career.clubs[clubId] ?: return 0L
+        val academy = career.development.clubs[clubId]?.let { development ->
+            AcademyEngine.weeklyAcademyCostEur(
+                development,
+                includeYouthCoachWage = !career.management.isInitialized,
+            )
+        } ?: 0L
+        val burn = wageBillWeeklyEur(career, clubId) +
+            staffWageBillWeeklyEur(career, clubId) +
+            academy +
+            club.finance.operatingCostWeeklyEur -
+            club.finance.sponsorWeeklyIncomeEur
+        return max(0L, burn)
+    }
+
+    /**
+     * Referência de compromissos contra a qual o caixa é medido: oito
+     * semanas de queima líquida mais todas as parcelas futuras ainda não
+     * pagas pelo clube, com piso de €500 mil para clube pequeno não cair em
+     * administração por trocado.
+     */
+    internal fun commitmentsReferenceEur(career: CareerState, clubId: ClubId): Long {
+        val unpaidInstallments = career.market.installments
+            .filter { it.payerClubId == clubId && !it.isPaid }
+            .sumOf { it.amountEur }
+        val reference = weeklyNetBurnEur(career, clubId) * HEALTH_HORIZON_WEEKS + unpaidInstallments
+        return max(reference, HEALTH_REFERENCE_FLOOR_EUR)
+    }
+
+    /**
+     * Saúde financeira derivada do caixa contra os compromissos:
+     *
+     * - caixa cobre todos os compromissos → [FinancialHealth.HEALTHY]
+     * - cobre metade → [FinancialHealth.WATCH]
+     * - positivo, mas abaixo da metade → [FinancialHealth.RESTRICTED]
+     *   (não paga taxa; ainda pode aumentar a folha — ver o enum)
+     * - negativo até metade dos compromissos → [FinancialHealth.CRISIS]
+     * - negativo além disso → [FinancialHealth.ADMINISTRATION]
+     *
+     * É leitura viva: validações de mercado usam esta função, não o campo
+     * gravado `ClubFinanceState.health` (que é só o último nível aplicado,
+     * para detectar mudança de escada).
+     */
+    fun healthFor(career: CareerState, clubId: ClubId): FinancialHealth {
+        val club = requireNotNull(career.clubs[clubId]) {
+            "FinanceEngine.healthFor: clube desconhecido ${clubId.value}"
+        }
+        val reference = commitmentsReferenceEur(career, clubId)
+        val balance = club.balanceEur
+        return when {
+            balance >= reference -> FinancialHealth.HEALTHY
+            balance >= reference / 2L -> FinancialHealth.WATCH
+            balance >= 0L -> FinancialHealth.RESTRICTED
+            balance >= -reference / 2L -> FinancialHealth.CRISIS
+            else -> FinancialHealth.ADMINISTRATION
+        }
+    }
+
+    /**
+     * Aplica a escada de consequências da saúde financeira em todos os
+     * clubes:
+     *
+     * - **Mudança de nível mexe na confiança da diretoria** uma vez por
+     *   transição: piorar para WATCH/RESTRICTED/CRISIS/ADMINISTRATION custa
+     *   −2/−5/−10/−15; melhorar devolve +3 (caminho de recuperação quando o
+     *   caixa volta — as restrições de taxa/folha saem sozinhas via
+     *   [healthFor]). Exceção de autoridade: clube com diretoria em
+     *   `management.boards` tem a confiança governada pelo `BoardEngine`
+     *   (que registra o evento no histórico dele) — aqui
+     *   `ClubCareerState.boardConfidence` NÃO é tocado diretamente, para
+     *   o espelho nunca divergir da fonte. Quem coordena a gestão lê a
+     *   transição de `ClubFinanceState.health` e a entrega ao
+     *   `BoardEngine`; nível de saúde e aporte continuam daqui.
+     * - **Aporte da diretoria em crise**, uma vez por temporada por clube:
+     *   cobre o déficit mais quatro semanas de queima líquida (mínimo de
+     *   €250 mil de fôlego), registrado no ledger como
+     *   [FinanceEntryType.BOARD_INJECTION]. É aporte, não empréstimo — não
+     *   gera parcela de devolução; a recuperação é o clube voltar a subir a
+     *   escada. Se queimar o aporte e recair na mesma temporada, não há
+     *   segundo aporte: a restrição morde de verdade.
+     *
+     * Idempotente no mesmo estado: sem mudança de nível e sem aporte novo,
+     * chamar de novo não altera confiança nem caixa.
+     */
+    fun applyHealthConsequences(career: CareerState, date: GameDate, seasonYear: Int): CareerState {
+        var result = career
+        for (clubId in career.clubs.keys.sortedBy { it.value }) {
+            var club = result.clubs.getValue(clubId)
+            val previous = club.finance.health
+            var current = healthFor(result, clubId)
+
+            // Com diretoria em management.boards, a confiança é do
+            // BoardEngine: a transição de saúde fica gravada em
+            // finance.health (abaixo) para o coordenador registrá-la lá,
+            // e o espelho boardConfidence só anda pela sincronização.
+            val boardGovernsConfidence = clubId in result.management.boards
+            if (current != previous && !boardGovernsConfidence) {
+                val delta = if (current.ordinal > previous.ordinal) {
+                    when (current) {
+                        FinancialHealth.HEALTHY -> 0
+                        FinancialHealth.WATCH -> -2
+                        FinancialHealth.RESTRICTED -> -5
+                        FinancialHealth.CRISIS -> -10
+                        FinancialHealth.ADMINISTRATION -> -15
+                    }
+                } else {
+                    3
+                }
+                club = club.copy(
+                    boardConfidence = (club.boardConfidence + delta).coerceIn(0, 100),
+                )
+                result = result.copy(clubs = result.clubs + (clubId to club))
+            }
+
+            val inCrisis = current == FinancialHealth.CRISIS ||
+                current == FinancialHealth.ADMINISTRATION
+            if (inCrisis &&
+                club.balanceEur < 0L &&
+                club.finance.lastBoardInjectionSeasonYear != seasonYear
+            ) {
+                val burn = weeklyNetBurnEur(result, clubId)
+                val injection = -club.balanceEur + max(burn * 4L, 250_000L)
+                result = post(
+                    result, "board-injection:${clubId.value}:$seasonYear", date, clubId,
+                    FinanceEntryType.BOARD_INJECTION, injection,
+                    detail = "Aporte da diretoria em crise (temporada $seasonYear)",
+                )
+                club = result.clubs.getValue(clubId)
+                club = club.copy(
+                    finance = club.finance.copy(lastBoardInjectionSeasonYear = seasonYear),
+                )
+                result = result.copy(clubs = result.clubs + (clubId to club))
+                current = healthFor(result, clubId)
+            }
+
+            club = result.clubs.getValue(clubId)
+            if (club.finance.health != current) {
+                val updated = club.copy(finance = club.finance.copy(health = current))
+                result = result.copy(clubs = result.clubs + (clubId to updated))
+            }
+        }
+        return result
+    }
+}

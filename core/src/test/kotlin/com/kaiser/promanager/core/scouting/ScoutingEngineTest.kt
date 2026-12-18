@@ -1,0 +1,991 @@
+package com.kaiser.promanager.core.scouting
+
+import com.kaiser.promanager.core.competition.GameDate
+import com.kaiser.promanager.core.market.MarketEngine
+import com.kaiser.promanager.core.model.CareerState
+import com.kaiser.promanager.core.model.ClubId
+import com.kaiser.promanager.core.model.EstimateRange
+import com.kaiser.promanager.core.model.FinanceEntryType
+import com.kaiser.promanager.core.model.NegotiationTerms
+import com.kaiser.promanager.core.model.PlayerId
+import com.kaiser.promanager.core.model.Position
+import com.kaiser.promanager.core.model.ScoutSpecialty
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.abs
+
+class ScoutingEngineTest {
+
+    private val monday = ScoutingTestWorld.MONDAY
+
+    private fun hire(
+        career: CareerState,
+        clubId: Long = 1L,
+        level: Int = 3,
+        specialty: ScoutSpecialty = ScoutSpecialty.GENERAL,
+        region: String = "BRA",
+        years: Int = 2,
+        date: GameDate = monday,
+        name: String = "Olheiro Teste",
+    ): Pair<CareerState, String> {
+        val result = ScoutingTestWorld.success(
+            ScoutingEngine.hireScout(
+                career, date, ClubId(clubId), name, level, specialty, region, years,
+            ),
+        )
+        return result.career to requireNotNull(result.scoutId)
+    }
+
+    private fun target(
+        id: Long,
+        clubId: Long? = 3L,
+        overall: Int = 80,
+        potential: Int = 88,
+        age: Int = 22,
+        position: Position = Position.ST,
+        nationality: String = "BRA",
+    ) = ScoutingTestWorld.playerState(id, clubId, overall, potential) to
+        ScoutingTestWorld.playerBase(
+            id, clubId, overall, potential, age, position, nationality,
+        )
+
+    // ------------------------------------------------------------------
+    // Contratação, teto, demissão
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `salario por nivel especialidade e regiao`() {
+        assertEquals(
+            2_530L,
+            ScoutingEngine.weeklyWageEur(3, ScoutSpecialty.ATTACKERS, "BRA"),
+        )
+        assertEquals(
+            7_562L,
+            ScoutingEngine.weeklyWageEur(5, ScoutSpecialty.TACTICAL_FIT, "WORLD"),
+        )
+        assertEquals(600L, ScoutingEngine.weeklyWageEur(1, ScoutSpecialty.GENERAL, "BRA"))
+    }
+
+    @Test
+    fun `contratar valido e comandos invalidos nao mutam`() {
+        val world = ScoutingTestWorld.world()
+        val (career, scoutId) = hire(world.career, level = 4, specialty = ScoutSpecialty.YOUTH)
+        val scout = career.development.scouting.scouts.getValue(scoutId)
+        assertEquals(4, scout.level)
+        assertEquals(ScoutingTestWorld.SEASON_YEAR + 1, scout.contractUntilSeasonYear)
+        assertEquals(
+            ScoutingEngine.weeklyWageEur(4, ScoutSpecialty.YOUTH, "BRA"),
+            scout.weeklyWageEur,
+        )
+
+        val invalid = listOf(
+            ScoutingEngine.hireScout(
+                career, monday, ClubId(99L), "X", 3, ScoutSpecialty.GENERAL, "BRA", 2,
+            ),
+            ScoutingEngine.hireScout(
+                career, monday, ClubId(1L), "X", 0, ScoutSpecialty.GENERAL, "BRA", 2,
+            ),
+            ScoutingEngine.hireScout(
+                career, monday, ClubId(1L), "X", 6, ScoutSpecialty.GENERAL, "BRA", 2,
+            ),
+            ScoutingEngine.hireScout(
+                career, monday, ClubId(1L), " ", 3, ScoutSpecialty.GENERAL, "BRA", 2,
+            ),
+            ScoutingEngine.hireScout(
+                career, monday, ClubId(1L), "X", 3, ScoutSpecialty.GENERAL, "!!", 2,
+            ),
+            ScoutingEngine.hireScout(
+                career, monday, ClubId(1L), "X", 3, ScoutSpecialty.GENERAL, "BRA", 0,
+            ),
+            ScoutingEngine.hireScout(
+                career, monday, ClubId(1L), "X", 3, ScoutSpecialty.GENERAL, "BRA", 6,
+            ),
+        )
+        for (result in invalid) {
+            assertTrue(result is ScoutingResult.Failure)
+        }
+        assertEquals(1, career.development.scouting.scouts.size)
+    }
+
+    @Test
+    fun `teto de olheiros vale para jogador e CPU`() {
+        val world = ScoutingTestWorld.world()
+        var career = world.career
+        repeat(ScoutingEngine.MAX_SCOUTS_PER_CLUB) { index ->
+            career = hire(career, clubId = 2L, name = "CPU $index").first
+        }
+        val ninth = ScoutingEngine.hireScout(
+            career, monday, ClubId(2L), "Extra", 3, ScoutSpecialty.GENERAL, "BRA", 2,
+        )
+        assertTrue(ninth is ScoutingResult.Failure)
+        assertEquals(
+            ScoutingEngine.MAX_SCOUTS_PER_CLUB,
+            career.development.scouting.scouts.values.count { it.clubId == ClubId(2L) },
+        )
+    }
+
+    @Test
+    fun `demitir exige missao cancelada e clube certo`() {
+        val world = ScoutingTestWorld.world()
+        val (career, scoutId) = hire(world.career)
+        val started = ScoutingTestWorld.success(
+            ScoutingEngine.startMission(
+                career, monday, ClubId(1L), scoutId, "BRA",
+                Position.ST, ScoutSpecialty.ATTACKERS, 14,
+            ),
+        )
+        val busy = ScoutingEngine.fireScout(started.career, ClubId(1L), scoutId)
+        assertTrue(
+            (busy as ScoutingResult.Failure).error is ScoutingError.ScoutBusy,
+        )
+        val wrongClub = ScoutingEngine.fireScout(started.career, ClubId(2L), scoutId)
+        assertTrue(
+            (wrongClub as ScoutingResult.Failure).error is ScoutingError.ScoutNotInClub,
+        )
+        val cancelled = ScoutingTestWorld.success(
+            ScoutingEngine.cancelMission(
+                started.career, ClubId(1L), requireNotNull(started.missionId),
+            ),
+        )
+        val fired = ScoutingTestWorld.success(
+            ScoutingEngine.fireScout(cancelled.career, ClubId(1L), scoutId),
+        )
+        assertTrue(fired.career.development.scouting.scouts.isEmpty())
+    }
+
+    @Test
+    fun `custo semanal no ledger uma vez por semana`() {
+        val world = ScoutingTestWorld.world()
+        val (career, scoutId) = hire(world.career, level = 3)
+        val wage = career.development.scouting.scouts.getValue(scoutId).weeklyWageEur
+        val balanceBefore = career.clubs.getValue(ClubId(1L)).balanceEur
+
+        var result = ScoutingEngine.processDay(
+            career, monday, world.playerBases, world.clubBases,
+            ScoutingTestWorld.leagueBases,
+        )
+        val entries = result.financeLedger.filter { it.type == FinanceEntryType.SCOUT_WAGES }
+        assertEquals(1, entries.size)
+        assertEquals(-wage, entries.single().amountEur)
+        assertEquals(
+            balanceBefore - wage,
+            result.clubs.getValue(ClubId(1L)).balanceEur,
+        )
+
+        // Mesma data de novo: idempotente, carreira idêntica.
+        val repeated = ScoutingEngine.processDay(
+            result, monday, world.playerBases, world.clubBases,
+            ScoutingTestWorld.leagueBases,
+        )
+        assertEquals(result, repeated)
+
+        // Segunda seguinte cobra de novo, uma vez.
+        result = ScoutingEngine.processDay(
+            result, monday.plusDays(7), world.playerBases, world.clubBases,
+            ScoutingTestWorld.leagueBases,
+        )
+        assertEquals(
+            2,
+            result.financeLedger.count { it.type == FinanceEntryType.SCOUT_WAGES },
+        )
+        assertEquals(
+            balanceBefore - 2 * wage,
+            result.clubs.getValue(ClubId(1L)).balanceEur,
+        )
+    }
+
+    @Test
+    fun `contrato vencido remove olheiro`() {
+        val world = ScoutingTestWorld.world()
+        val (career, _) = hire(world.career, years = 1)
+        var result = ScoutingEngine.processDay(
+            career, monday, world.playerBases, world.clubBases,
+        )
+        result = ScoutingEngine.processDay(
+            result, GameDate(2027, 7, 1), world.playerBases, world.clubBases,
+        )
+        assertTrue(result.development.scouting.scouts.isEmpty())
+    }
+
+    // ------------------------------------------------------------------
+    // Busca pública e estimativas sem observação
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `busca publica expoe so informacao publica e overall exato`() {
+        val star = ScoutingTestWorld.playerState(901L, 3L, overall = 78, potential = 95) to
+            ScoutingTestWorld.playerBase(
+                901L, 3L, overall = 70, potential = 95, age = 21,
+                position = Position.ST, nationality = "BRA", attributeLevel = 95,
+                name = "Estrela Oculta",
+            )
+        val world = ScoutingTestWorld.world(extraPlayers = listOf(star))
+        val results = ScoutingEngine.publicSearch(
+            world.career, world.playerBases, world.clubBases,
+            ScoutingTestWorld.leagueBases,
+            PublicSearchFilter(
+                position = Position.ST, regionCode = "BRA",
+                excludeClubId = ClubId(1L), nameQuery = "estrela",
+            ),
+        )
+        assertEquals(1, results.size)
+        assertEquals(78, results.single().overall)
+        assertEquals(ClubId(3L), results.single().clubId)
+
+        val fieldNames = PublicPlayerView::class.java.declaredFields.map { it.name }
+        assertFalse("potential" in fieldNames)
+        assertFalse(fieldNames.any { it.contains("attribute", ignoreCase = true) })
+        assertFalse(fieldNames.any { it.contains("estimated", ignoreCase = true) })
+    }
+
+    @Test
+    fun `busca por regiao usa pais da liga do clube`() {
+        val foreigner = target(
+            902L, clubId = 3L, nationality = "FRA", position = Position.CM,
+        )
+        val world = ScoutingTestWorld.world(extraPlayers = listOf(foreigner))
+        val clubBases = world.clubBases + (
+            ClubId(3L) to ScoutingTestWorld.clubBase(3L, leagueId = 2L)
+            )
+        val inEngland = ScoutingEngine.publicSearch(
+            world.career, world.playerBases, clubBases,
+            ScoutingTestWorld.leagueBases,
+            PublicSearchFilter(regionCode = "ENG"),
+        )
+        assertTrue(inEngland.any { it.playerId == PlayerId(902L) })
+        val inBrazil = ScoutingEngine.publicSearch(
+            world.career, world.playerBases, clubBases,
+            ScoutingTestWorld.leagueBases,
+            PublicSearchFilter(regionCode = "BRA", nameQuery = "Jogador 902"),
+        )
+        assertTrue(inBrazil.isEmpty())
+    }
+
+    @Test
+    fun `estimativa sem observacao e larga e nao revela verdade`() {
+        val world = ScoutingTestWorld.world(extraPlayers = listOf(target(901L)))
+        val estimate = ScoutingEngine.estimateFor(
+            world.career, ClubId(1L), PlayerId(901L), world.playerBases,
+        )
+        assertNotNull(estimate)
+        requireNotNull(estimate)
+        assertEquals(80, estimate.overall)
+        assertEquals(0, estimate.knowledgeMilli)
+        assertTrue(
+            estimate.estimatedPotential.width >= ScoutingEngine.minPotentialWidth(0),
+        )
+        assertEquals(24, ScoutingEngine.minPotentialWidth(0))
+        assertTrue(estimate.confidence <= ScoutingEngine.maxConfidence(0))
+        assertTrue(
+            estimate.estimatedAttributes.values.all {
+                it.width >= ScoutingEngine.minAttributeWidth(0)
+            },
+        )
+        assertNull(
+            ScoutingEngine.estimateFor(
+                world.career, ClubId(99L), PlayerId(901L), world.playerBases,
+            ),
+        )
+    }
+
+    @Test
+    fun `prior publico de potencial segue a media medida da base por idade`() {
+        // Réplica analítica sobre a base v1 (tools/replica_olheiro.py):
+        // potencial-overall médio por faixa etária é
+        // 13,8/11,3/9,0/6,5/3,6/1,0/0,1; o centro sem observação deve
+        // ficar nessa média (viés determinístico zera no agregado).
+        val ages = listOf(18 to 14, 20 to 11, 22 to 9, 24 to 6, 27 to 4, 30 to 1, 33 to 0)
+        var nextId = 2000L
+        val extras = ages.flatMap { (age, _) ->
+            (0 until 60).map {
+                target(nextId++, overall = 70, potential = 70, age = age)
+            }
+        }
+        val world = ScoutingTestWorld.world(extraPlayers = extras)
+        var id = 2000L
+        for ((age, bonus) in ages) {
+            var sum = 0.0
+            repeat(60) {
+                val estimate = requireNotNull(
+                    ScoutingEngine.estimateFor(
+                        world.career, ClubId(1L), PlayerId(id++), world.playerBases,
+                    ),
+                )
+                sum += (estimate.estimatedPotential.low +
+                    estimate.estimatedPotential.high) / 2.0
+            }
+            val meanCenter = sum / 60
+            assertTrue(
+                "idade $age: centro médio $meanCenter, esperado ~${70 + bonus}",
+                abs(meanCenter - (70 + bonus)) <= 1.5,
+            )
+        }
+    }
+
+    @Test
+    fun `prior de atributo por posicao segue a regressao medida sem vazar verdade`() {
+        // Réplica analítica sobre a base v1 (tools/replica_olheiro.py,
+        // n=4.431): prior = regressão por grupo de posição sobre o
+        // overall exato, 75% primária + 25% secundárias públicas. Com
+        // overall 80 os centros esperados abaixo são os priors medidos;
+        // o viés determinístico zera no agregado de 60 ids por caso.
+        // A verdade sintética é 20 para metade e 95 para a outra metade:
+        // sem observação, as faixas têm de ser idênticas par a par.
+        data class Case(
+            val position: Position,
+            val secondary: Set<Position>,
+            val attribute: String,
+            val expectedPrior: Int,
+        )
+        val cases = listOf(
+            Case(Position.CB, emptySet(), "finishing", 43),
+            Case(Position.ST, emptySet(), "finishing", 84),
+            Case(Position.ST, setOf(Position.LW), "finishing", 83),
+            Case(Position.GK, emptySet(), "finishing", 13),
+            Case(Position.GK, emptySet(), "reflexes", 81),
+            Case(Position.RB, emptySet(), "pace", 84),
+            Case(Position.RW, emptySet(), "tackling", 41),
+            Case(Position.AM, emptySet(), "vision", 87),
+        )
+        var nextId = 3000L
+        val extras = cases.flatMap { case ->
+            (0 until 60).map { index ->
+                val id = nextId++
+                val truth = if (index % 2 == 0) 20 else 95
+                ScoutingTestWorld.playerState(
+                    id, clubId = 3L, overall = 80, potential = 80,
+                ) to ScoutingTestWorld.playerBase(
+                    id, clubId = 3L, overall = 80, potential = 80,
+                    position = case.position, attributeLevel = truth,
+                ).copy(secondaryPositions = case.secondary)
+            }
+        }
+        val world = ScoutingTestWorld.world(extraPlayers = extras)
+        var id = 3000L
+        for (case in cases) {
+            var sum = 0.0
+            var previousRange: EstimateRange? = null
+            repeat(60) { index ->
+                val estimate = requireNotNull(
+                    ScoutingEngine.estimateFor(
+                        world.career, ClubId(1L), PlayerId(id++),
+                        world.playerBases,
+                    ),
+                )
+                assertEquals(80, estimate.overall)
+                assertEquals(0, estimate.knowledgeMilli)
+                val range = estimate.estimatedAttributes.getValue(case.attribute)
+                if (index % 2 == 1) {
+                    // Mesmo id público muda só a verdade sintética entre
+                    // ids vizinhos; a igualdade cobrada é do centro no
+                    // agregado, e a faixa larga nunca colapsa no prior.
+                    assertTrue(range.width >= ScoutingEngine.minAttributeWidth(0))
+                }
+                previousRange = range
+                sum += (range.low + range.high) / 2.0
+            }
+            assertNotNull(previousRange)
+            val meanCenter = sum / 60
+            assertTrue(
+                "${case.position}/${case.attribute}: centro médio " +
+                    "$meanCenter, esperado ~${case.expectedPrior}",
+                abs(meanCenter - case.expectedPrior) <= 1.5,
+            )
+        }
+
+        // Sem observação, verdade diferente com o mesmo overall e as
+        // mesmas posições públicas produz a mesma faixa para o mesmo id
+        // de jogador em dois mundos: o prior não lê atributo verdadeiro.
+        fun estimateWithTruth(truth: Int): Map<String, EstimateRange> {
+            val player = ScoutingTestWorld.playerState(
+                3999L, clubId = 3L, overall = 80, potential = 80,
+            ) to ScoutingTestWorld.playerBase(
+                3999L, clubId = 3L, overall = 80, potential = 80,
+                position = Position.CB, attributeLevel = truth,
+            )
+            val truthWorld = ScoutingTestWorld.world(extraPlayers = listOf(player))
+            return requireNotNull(
+                ScoutingEngine.estimateFor(
+                    truthWorld.career, ClubId(1L), PlayerId(3999L),
+                    truthWorld.playerBases,
+                ),
+            ).estimatedAttributes
+        }
+        assertEquals(estimateWithTruth(20), estimateWithTruth(95))
+    }
+
+    // ------------------------------------------------------------------
+    // Precisão: largura mínima, olheiro melhor, especialidade, decaimento
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `faixa nunca abaixo da largura minima nem confianca acima do teto`() {
+        val world = ScoutingTestWorld.world(extraPlayers = listOf(target(901L)))
+        var (career, scoutId) = hire(world.career, level = 4)
+        var previousK = -1
+        for (day in 0 until 20) {
+            career = ScoutingTestWorld.success(
+                ScoutingEngine.observePlayer(
+                    career, monday.plusDays(day), ClubId(1L), scoutId,
+                    PlayerId(901L), world.playerBases,
+                ),
+            ).career
+            val estimate = requireNotNull(
+                ScoutingEngine.estimateFor(
+                    career, ClubId(1L), PlayerId(901L), world.playerBases,
+                ),
+            )
+            assertTrue(estimate.knowledgeMilli > previousK)
+            previousK = estimate.knowledgeMilli
+            assertTrue(
+                estimate.estimatedPotential.width >=
+                    ScoutingEngine.minPotentialWidth(estimate.knowledgeMilli),
+            )
+            assertTrue(
+                estimate.estimatedAttributes.values.all {
+                    it.width >= ScoutingEngine.minAttributeWidth(estimate.knowledgeMilli)
+                },
+            )
+            assertTrue(
+                estimate.confidence <=
+                    ScoutingEngine.maxConfidence(estimate.knowledgeMilli),
+            )
+        }
+    }
+
+    @Test
+    fun `olheiro melhor erra menos no agregado deterministico`() {
+        val targets = (0 until 40).map { index ->
+            val id = 1000L + index
+            val potential = 68 + (index * 7) % 28
+            target(id, overall = 70, potential = potential, age = 20)
+        }
+        val world = ScoutingTestWorld.world(extraPlayers = targets)
+        var career = world.career
+        val (afterWeak, weakScout) = hire(
+            career, clubId = 1L, level = 1, region = "WORLD", name = "Fraco",
+        )
+        career = afterWeak
+        val (afterStrong, strongScout) = hire(
+            career, clubId = 2L, level = 5, region = "WORLD", name = "Forte",
+        )
+        career = afterStrong
+        for (day in 0 until 10) {
+            for ((state, _) in targets) {
+                career = ScoutingTestWorld.success(
+                    ScoutingEngine.observePlayer(
+                        career, monday.plusDays(day), ClubId(1L), weakScout,
+                        state.playerId, world.playerBases,
+                    ),
+                ).career
+                career = ScoutingTestWorld.success(
+                    ScoutingEngine.observePlayer(
+                        career, monday.plusDays(day), ClubId(2L), strongScout,
+                        state.playerId, world.playerBases,
+                    ),
+                ).career
+            }
+        }
+        fun totalError(clubId: Long): Double = targets.sumOf { (state, _) ->
+            val estimate = requireNotNull(
+                ScoutingEngine.estimateFor(
+                    career, ClubId(clubId), state.playerId, world.playerBases,
+                ),
+            )
+            abs(estimate.estimatedPotential.midpoint - state.currentPotential)
+        }
+        val weakError = totalError(1L)
+        val strongError = totalError(2L)
+        assertTrue(
+            "forte=$strongError fraco=$weakError",
+            strongError < weakError * 0.8,
+        )
+    }
+
+    @Test
+    fun `especialidade compativel acumula conhecimento mais rapido`() {
+        val young = target(901L, age = 20)
+        val world = ScoutingTestWorld.world(extraPlayers = listOf(young))
+        var career = world.career
+        val (afterYouth, youthScout) = hire(
+            career, clubId = 1L, level = 3, specialty = ScoutSpecialty.YOUTH,
+        )
+        career = afterYouth
+        val (afterGeneral, generalScout) = hire(
+            career, clubId = 2L, level = 3, specialty = ScoutSpecialty.GENERAL,
+        )
+        career = afterGeneral
+        career = ScoutingTestWorld.success(
+            ScoutingEngine.observePlayer(
+                career, monday, ClubId(1L), youthScout, PlayerId(901L),
+                world.playerBases,
+            ),
+        ).career
+        career = ScoutingTestWorld.success(
+            ScoutingEngine.observePlayer(
+                career, monday, ClubId(2L), generalScout, PlayerId(901L),
+                world.playerBases,
+            ),
+        ).career
+        val youthK = requireNotNull(
+            ScoutingEngine.estimateFor(career, ClubId(1L), PlayerId(901L), world.playerBases),
+        ).knowledgeMilli
+        val generalK = requireNotNull(
+            ScoutingEngine.estimateFor(career, ClubId(2L), PlayerId(901L), world.playerBases),
+        ).knowledgeMilli
+        assertTrue("youth=$youthK general=$generalK", youthK > generalK)
+    }
+
+    @Test
+    fun `decaimento sem observar alarga a faixa e derruba confianca`() {
+        val world = ScoutingTestWorld.world(extraPlayers = listOf(target(901L)))
+        var (career, scoutId) = hire(world.career, level = 5)
+        for (day in 0 until 14) {
+            career = ScoutingTestWorld.success(
+                ScoutingEngine.observePlayer(
+                    career, monday.plusDays(day), ClubId(1L), scoutId,
+                    PlayerId(901L), world.playerBases,
+                ),
+            ).career
+        }
+        val before = requireNotNull(
+            ScoutingEngine.estimateFor(career, ClubId(1L), PlayerId(901L), world.playerBases),
+        )
+        var result = ScoutingEngine.processDay(
+            career, monday.plusDays(13), world.playerBases, world.clubBases,
+        )
+        result = ScoutingEngine.processDay(
+            result, monday.plusDays(13 + 90), world.playerBases, world.clubBases,
+        )
+        val after = requireNotNull(
+            ScoutingEngine.estimateFor(result, ClubId(1L), PlayerId(901L), world.playerBases),
+        )
+        assertTrue(after.knowledgeMilli < before.knowledgeMilli)
+        assertTrue(
+            "antes=${before.estimatedPotential.width} depois=${after.estimatedPotential.width}",
+            after.estimatedPotential.width > before.estimatedPotential.width,
+        )
+        assertTrue(after.confidence < before.confidence)
+        assertTrue(
+            after.estimatedPotential.width >=
+                ScoutingEngine.minPotentialWidth(after.knowledgeMilli),
+        )
+    }
+
+    @Test
+    fun `observacao longa converge e faixa contem a verdade`() {
+        val world = ScoutingTestWorld.world(
+            extraPlayers = listOf(target(555L, overall = 70, potential = 88, age = 20)),
+        )
+        var (career, scoutId) = hire(world.career, level = 5)
+        for (day in 0 until 60) {
+            career = ScoutingTestWorld.success(
+                ScoutingEngine.observePlayer(
+                    career, monday.plusDays(day), ClubId(1L), scoutId,
+                    PlayerId(555L), world.playerBases,
+                ),
+            ).career
+        }
+        val estimate = requireNotNull(
+            ScoutingEngine.estimateFor(career, ClubId(1L), PlayerId(555L), world.playerBases),
+        )
+        assertTrue(estimate.estimatedPotential.width <= 4)
+        assertTrue(88 in estimate.estimatedPotential.low..estimate.estimatedPotential.high)
+        assertTrue(estimate.confidence >= 90)
+    }
+
+    @Test
+    fun `observar invalido nao muta`() {
+        val world = ScoutingTestWorld.world(extraPlayers = listOf(target(901L)))
+        val (career, scoutId) = hire(world.career)
+        val ownPlayer = world.career.players.values.first { it.clubId == ClubId(1L) }
+        val results = listOf(
+            ScoutingEngine.observePlayer(
+                career, monday, ClubId(1L), scoutId, ownPlayer.playerId,
+                world.playerBases,
+            ),
+            ScoutingEngine.observePlayer(
+                career, monday, ClubId(1L), scoutId, PlayerId(424242L),
+                world.playerBases,
+            ),
+            ScoutingEngine.observePlayer(
+                career, monday, ClubId(2L), scoutId, PlayerId(901L),
+                world.playerBases,
+            ),
+        )
+        for (result in results) assertTrue(result is ScoutingResult.Failure)
+        assertTrue(career.development.scouting.knowledge.isEmpty())
+
+        val observed = ScoutingTestWorld.success(
+            ScoutingEngine.observePlayer(
+                career, monday, ClubId(1L), scoutId, PlayerId(901L),
+                world.playerBases,
+            ),
+        ).career
+        val again = ScoutingEngine.observePlayer(
+            observed, monday, ClubId(1L), scoutId, PlayerId(901L), world.playerBases,
+        )
+        assertTrue(
+            (again as ScoutingResult.Failure).error is ScoutingError.AlreadyObservedToday,
+        )
+    }
+
+    // ------------------------------------------------------------------
+    // Missões e relatórios
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `missao descobre so alvo coerente e conclui com relatorios`() {
+        val extras = listOf(
+            target(901L, overall = 85, potential = 90, age = 22),
+            target(902L, position = Position.CB),
+            target(903L, clubId = null, nationality = "ENG"),
+            target(904L, clubId = 1L),
+        )
+        val world = ScoutingTestWorld.world(extraPlayers = extras)
+        val (career, scoutId) = hire(
+            world.career, level = 3, specialty = ScoutSpecialty.ATTACKERS,
+        )
+        val started = ScoutingTestWorld.success(
+            ScoutingEngine.startMission(
+                career, monday, ClubId(1L), scoutId, "BRA",
+                Position.ST, ScoutSpecialty.ATTACKERS, 14,
+            ),
+        )
+        var result = ScoutingEngine.processDay(
+            started.career, monday, world.playerBases, world.clubBases,
+            ScoutingTestWorld.leagueBases,
+        )
+        result = ScoutingEngine.processDay(
+            result, monday.plusDays(13), world.playerBases, world.clubBases,
+            ScoutingTestWorld.leagueBases,
+        )
+        val mission = result.development.scouting.missions
+            .getValue(requireNotNull(started.missionId))
+        assertTrue(mission.completed)
+        assertTrue(PlayerId(901L) in mission.targetPlayerIds)
+        assertFalse(PlayerId(902L) in mission.targetPlayerIds)
+        assertFalse(PlayerId(903L) in mission.targetPlayerIds)
+        assertFalse(PlayerId(904L) in mission.targetPlayerIds)
+        for (targetId in mission.targetPlayerIds) {
+            val base = world.playerBases.getValue(targetId)
+            val state = result.players.getValue(targetId)
+            assertTrue(state.clubId != ClubId(1L))
+            assertEquals(Position.ST, base.primaryPosition)
+        }
+        val reports = result.development.scouting.reports
+            .filter { it.clubId == ClubId(1L) }
+        assertTrue(reports.isNotEmpty())
+        val starReport = reports.first { it.playerId == PlayerId(901L) }
+        assertEquals(85, starReport.overall)
+        assertTrue(starReport.confidence > 0)
+        assertTrue(starReport.presetFit in 0..100)
+        assertTrue(starReport.summary.contains("potencial estimado"))
+        assertTrue(
+            starReport.estimatedPotential.width >=
+                ScoutingEngine.minPotentialWidth(
+                    requireNotNull(
+                        ScoutingEngine.estimateFor(
+                            result, ClubId(1L), PlayerId(901L), world.playerBases,
+                        ),
+                    ).knowledgeMilli,
+                ),
+        )
+    }
+
+    @Test
+    fun `missao invalida nao muta`() {
+        val world = ScoutingTestWorld.world()
+        val (career, scoutId) = hire(world.career)
+        val started = ScoutingTestWorld.success(
+            ScoutingEngine.startMission(
+                career, monday, ClubId(1L), scoutId, "BRA", null,
+                ScoutSpecialty.GENERAL, 14,
+            ),
+        )
+        val results = listOf(
+            ScoutingEngine.startMission(
+                started.career, monday, ClubId(1L), scoutId, "BRA", null,
+                ScoutSpecialty.GENERAL, 14,
+            ),
+            ScoutingEngine.startMission(
+                career, monday, ClubId(1L), "scout-999", "BRA", null,
+                ScoutSpecialty.GENERAL, 14,
+            ),
+            ScoutingEngine.startMission(
+                career, monday, ClubId(99L), scoutId, "BRA", null,
+                ScoutSpecialty.GENERAL, 14,
+            ),
+            ScoutingEngine.startMission(
+                career, monday, ClubId(1L), scoutId, "BRA", null,
+                ScoutSpecialty.GENERAL, 3,
+            ),
+            ScoutingEngine.startMission(
+                career, monday, ClubId(1L), scoutId, "!!", null,
+                ScoutSpecialty.GENERAL, 14,
+            ),
+        )
+        for (result in results) assertTrue(result is ScoutingResult.Failure)
+        assertEquals(1, started.career.development.scouting.missions.size)
+        assertTrue(career.development.scouting.missions.isEmpty())
+    }
+
+    @Test
+    fun `relatorio exige observacao previa`() {
+        val world = ScoutingTestWorld.world(extraPlayers = listOf(target(901L)))
+        val (career, scoutId) = hire(world.career, level = 5)
+        val without = ScoutingEngine.requestReport(
+            career, monday, ClubId(1L), scoutId, PlayerId(901L), world.playerBases,
+        )
+        assertTrue(
+            (without as ScoutingResult.Failure).error is ScoutingError.NoKnowledge,
+        )
+        var observed = career
+        for (day in 0 until 10) {
+            observed = ScoutingTestWorld.success(
+                ScoutingEngine.observePlayer(
+                    observed, monday.plusDays(day), ClubId(1L), scoutId,
+                    PlayerId(901L), world.playerBases,
+                ),
+            ).career
+        }
+        val report = ScoutingTestWorld.success(
+            ScoutingEngine.requestReport(
+                observed, monday.plusDays(10), ClubId(1L), scoutId,
+                PlayerId(901L), world.playerBases,
+            ),
+        )
+        val stored = report.career.development.scouting.reports.single()
+        assertEquals(80, stored.overall)
+        assertTrue(stored.summary.isNotBlank())
+    }
+
+    @Test
+    fun `processDay em lote igual a passo diario`() {
+        val world = ScoutingTestWorld.world(extraPlayers = listOf(target(901L)))
+        val (career, scoutId) = hire(world.career, level = 3)
+        val started = ScoutingTestWorld.success(
+            ScoutingEngine.startMission(
+                career, monday, ClubId(1L), scoutId, "BRA",
+                Position.ST, ScoutSpecialty.ATTACKERS, 14,
+            ),
+        ).career
+
+        var batch = ScoutingEngine.processDay(
+            started, monday, world.playerBases, world.clubBases,
+            ScoutingTestWorld.leagueBases,
+        )
+        batch = ScoutingEngine.processDay(
+            batch, monday.plusDays(14), world.playerBases, world.clubBases,
+            ScoutingTestWorld.leagueBases,
+        )
+        var daily = started
+        for (day in 0..14) {
+            daily = ScoutingEngine.processDay(
+                daily, monday.plusDays(day), world.playerBases, world.clubBases,
+                ScoutingTestWorld.leagueBases,
+            )
+        }
+        assertEquals(batch, daily)
+    }
+
+    // ------------------------------------------------------------------
+    // Shortlist e comparação
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `shortlist adicionar remover prioridade e invalidos`() {
+        val extras = listOf(target(901L), target(902L, position = Position.CM))
+        val world = ScoutingTestWorld.world(extraPlayers = extras)
+        var career = world.career
+        career = ScoutingTestWorld.success(
+            ScoutingEngine.addToShortlist(career, monday, ClubId(1L), PlayerId(901L), 5),
+        ).career
+        career = ScoutingTestWorld.success(
+            ScoutingEngine.addToShortlist(career, monday, ClubId(1L), PlayerId(902L), 2),
+        ).career
+        val rows = ScoutingEngine.shortlistRows(career, ClubId(1L), world.playerBases)
+        assertEquals(listOf(PlayerId(901L), PlayerId(902L)), rows.map { it.playerId })
+        assertEquals(5, rows.first().shortlistPriority)
+
+        val ownPlayer = career.players.values.first { it.clubId == ClubId(1L) }
+        val invalid = listOf(
+            ScoutingEngine.addToShortlist(career, monday, ClubId(1L), PlayerId(901L), 3),
+            ScoutingEngine.addToShortlist(career, monday, ClubId(1L), PlayerId(903L), 3),
+            ScoutingEngine.addToShortlist(
+                career, monday, ClubId(1L), ownPlayer.playerId, 3,
+            ),
+            ScoutingEngine.setShortlistPriority(career, ClubId(1L), PlayerId(901L), 0),
+            ScoutingEngine.setShortlistPriority(career, ClubId(1L), PlayerId(901L), 6),
+            ScoutingEngine.removeFromShortlist(career, ClubId(1L), PlayerId(903L)),
+        )
+        for (result in invalid) assertTrue(result is ScoutingResult.Failure)
+        assertEquals(2, career.development.scouting.shortlist.size)
+
+        career = ScoutingTestWorld.success(
+            ScoutingEngine.setShortlistPriority(career, ClubId(1L), PlayerId(902L), 5),
+        ).career
+        career = ScoutingTestWorld.success(
+            ScoutingEngine.removeFromShortlist(career, ClubId(1L), PlayerId(901L)),
+        ).career
+        assertEquals(1, career.development.scouting.shortlist.size)
+    }
+
+    @Test
+    fun `comparacao usa so estimativas`() {
+        val extras = listOf(
+            target(901L, overall = 80, potential = 84),
+            target(902L, overall = 70, potential = 95, age = 19),
+        )
+        val world = ScoutingTestWorld.world(extraPlayers = extras)
+        var (career, scoutId) = hire(world.career, level = 5)
+        for (day in 0 until 14) {
+            career = ScoutingTestWorld.success(
+                ScoutingEngine.observePlayer(
+                    career, monday.plusDays(day), ClubId(1L), scoutId,
+                    PlayerId(901L), world.playerBases,
+                ),
+            ).career
+        }
+        val rows = ScoutingEngine.compare(
+            career, ClubId(1L), listOf(PlayerId(902L), PlayerId(901L)),
+            world.playerBases,
+        )
+        assertEquals(2, rows.size)
+        assertEquals(rows.sortedByDescending { it.score }.map { it.playerId },
+            rows.map { it.playerId })
+        for (row in rows) {
+            val potentialMidMilli =
+                (row.estimatedPotential.low + row.estimatedPotential.high) * 500
+            val potentialScore = ((potentialMidMilli - 45_000) / 500).coerceIn(0, 100)
+            val expectedScore =
+                (potentialScore * 45 + row.presetFit * 35 + row.confidence * 20) / 100
+            assertEquals(expectedScore, row.score)
+            assertTrue(
+                row.estimatedPotential.width >=
+                    ScoutingEngine.minPotentialWidth(row.knowledgeMilli),
+            )
+        }
+        // O não observado entra com faixa larga, mesmo com potencial real 95.
+        val unobserved = rows.first { it.playerId == PlayerId(902L) }
+        assertEquals(0, unobserved.observations)
+        assertTrue(unobserved.estimatedPotential.width >= 24)
+
+        val fieldNames = ComparisonRow::class.java.declaredFields.map { it.name }
+        assertFalse("potential" in fieldNames)
+        assertFalse(fieldNames.any { it.contains("attribute", ignoreCase = true) })
+    }
+
+    // ------------------------------------------------------------------
+    // IA: planejamento, conhecimento próprio, interesse, mesmo mercado
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `IA planeja contrata e acumula conhecimento proprio`() {
+        val world = ScoutingTestWorld.world(
+            reputations = mapOf(2L to 90, 3L to 40),
+        )
+        val planned = ScoutingEngine.planAiScouting(
+            world.career, monday, world.playerBases, world.clubBases,
+            ScoutingTestWorld.leagueBases,
+        )
+        val scouts = planned.development.scouting.scouts.values
+        assertEquals(1, scouts.count { it.clubId == ClubId(2L) })
+        assertEquals(1, scouts.count { it.clubId == ClubId(3L) })
+        assertEquals(0, scouts.count { it.clubId == ClubId(1L) })
+        assertTrue(planned.development.scouting.missions.isNotEmpty())
+
+        // Determinístico: planejar de novo do mesmo estado dá o mesmo mundo.
+        val replanned = ScoutingEngine.planAiScouting(
+            world.career, monday, world.playerBases, world.clubBases,
+            ScoutingTestWorld.leagueBases,
+        )
+        assertEquals(planned, replanned)
+
+        var result = ScoutingEngine.processDay(
+            planned, monday, world.playerBases, world.clubBases,
+            ScoutingTestWorld.leagueBases,
+        )
+        result = ScoutingEngine.processDay(
+            result, monday.plusDays(13), world.playerBases, world.clubBases,
+            ScoutingTestWorld.leagueBases,
+        )
+        val knowledge = result.development.scouting.knowledge.values
+        assertTrue(knowledge.any { it.clubId == ClubId(2L) && it.observations > 0 })
+        assertTrue(knowledge.any { it.clubId == ClubId(3L) && it.observations > 0 })
+        // Salário dos olheiros da CPU também sai pelo ledger.
+        assertTrue(
+            result.financeLedger.any {
+                it.type == FinanceEntryType.SCOUT_WAGES && it.clubId == ClubId(2L)
+            },
+        )
+    }
+
+    @Test
+    fun `interesse da IA nasce do conhecimento e negocia pelo mesmo mercado`() {
+        val star = target(901L, overall = 84, potential = 90, age = 23)
+        val world = ScoutingTestWorld.world(extraPlayers = listOf(star))
+        val julyMonday = GameDate(2026, 7, 6)
+        val (career, scoutId) = hire(
+            world.career, clubId = 2L, level = 5,
+            specialty = ScoutSpecialty.ATTACKERS, date = julyMonday,
+        )
+        val started = ScoutingTestWorld.success(
+            ScoutingEngine.startMission(
+                career, julyMonday, ClubId(2L), scoutId, "BRA",
+                Position.ST, ScoutSpecialty.ATTACKERS, 21,
+            ),
+        )
+        var result = ScoutingEngine.processDay(
+            started.career, julyMonday, world.playerBases, world.clubBases,
+            ScoutingTestWorld.leagueBases,
+        )
+        result = ScoutingEngine.processDay(
+            result, julyMonday.plusDays(20), world.playerBases, world.clubBases,
+            ScoutingTestWorld.leagueBases,
+        )
+        val interests = ScoutingEngine.clubInterests(result, world.playerBases)
+        val interest = interests.firstOrNull {
+            it.clubId == ClubId(2L) && it.playerId == PlayerId(901L)
+        }
+        assertNotNull("interesses=$interests", interest)
+        requireNotNull(interest)
+        assertEquals(84, interest.overall)
+        assertTrue(interest.confidence >= 30)
+        assertTrue(interest.need in 0..100)
+        assertTrue(interest.reason.isNotBlank())
+        // Clube dono não disputa o próprio jogador.
+        assertFalse(
+            interests.any { it.clubId == ClubId(3L) && it.playerId == PlayerId(901L) },
+        )
+
+        val negotiation = ScoutingEngine.openNegotiationForInterest(
+            career = result,
+            date = GameDate(2026, 7, 27),
+            seasonYear = ScoutingTestWorld.SEASON_YEAR,
+            interest = interest,
+            terms = NegotiationTerms(
+                feeEur = 5_000_000L,
+                upfrontEur = 5_000_000L,
+                weeklyWageEur = 30_000L,
+                contractYears = 3,
+            ),
+            playerBases = world.playerBases,
+            clubBases = world.clubBases,
+        )
+        assertTrue(
+            "negociação deveria abrir pelo MarketEngine: $negotiation",
+            negotiation is MarketEngine.MarketResult.Success,
+        )
+        val success = negotiation as MarketEngine.MarketResult.Success
+        assertTrue(
+            success.career.market.negotiations.any {
+                it.buyerClubId == ClubId(2L) && it.playerId == PlayerId(901L)
+            },
+        )
+    }
+}
