@@ -281,7 +281,7 @@ private fun ClubSide(
  * verdadeiros e botão para o perfil completo em abas.
  */
 @Composable
-fun SquadScreen(holder: AppHolder, detail: @Composable (PlayerProfileModel?) -> Unit) {
+fun SquadScreen(holder: AppHolder, detail: (PlayerProfileModel?) -> Unit) {
     val context = holder.readContext()
     val clubId = holder.userClubId
     if (context == null || clubId == null) {

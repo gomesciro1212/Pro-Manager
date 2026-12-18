@@ -58,6 +58,7 @@ import com.kaiser.promanager.core.training.TrainingEngine
 import com.kaiser.promanager.state.CareerCommandOutcome
 import com.kaiser.promanager.core.presentation.readmodel.TableZone
 import com.kaiser.promanager.core.tactics.TacticsCommand
+import com.kaiser.promanager.core.tactics.TacticsEngine
 import com.kaiser.promanager.core.tactics.TacticsReadModel
 import com.kaiser.promanager.core.tactics.TacticsTab
 import com.kaiser.promanager.core.text.PtBrFormat
@@ -226,7 +227,7 @@ fun TableScreen(holder: AppHolder) {
 }
 
 @Composable
-fun MessagesScreen(holder: AppHolder, detail: @Composable (MessageRow?) -> Unit) {
+fun MessagesScreen(holder: AppHolder, detail: (MessageRow?) -> Unit) {
     val context = holder.readContext()
     if (context == null) {
         SideEffect { detail(null) }

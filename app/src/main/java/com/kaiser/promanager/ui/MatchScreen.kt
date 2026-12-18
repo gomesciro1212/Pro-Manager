@@ -736,7 +736,7 @@ private fun MatchLineupsView(
                     val onPitch = scene.agents.filter { it.side == side }
                     items(onPitch, key = { it.slotIndex }) { agent ->
                         val (name, _) = names[agent.playerId]
-                            ?: (agent.playerId.value to agent.assignedPosition)
+                            ?: (agent.playerId.value.toString() to agent.assignedPosition)
                         val outcome = outcomes[agent.playerId]
                         val stateLabel = when (agent.status) {
                             AgentStatus.ON_PITCH -> ""
@@ -844,7 +844,7 @@ private fun MatchAdjustView(
             ChipRow(
                 options = onPitchIds,
                 selected = playerOff,
-                label = { names[it] ?: it.value },
+                label = { names[it] ?: it.value.toString() },
                 onSelect = { playerOff = it },
             )
         }
@@ -860,7 +860,7 @@ private fun MatchAdjustView(
                 ChipRow(
                     options = benchAvailable.map { it.playerId },
                     selected = playerOn,
-                    label = { names[it] ?: it.value },
+                    label = { names[it] ?: it.value.toString() },
                     onSelect = { playerOn = it },
                 )
             }

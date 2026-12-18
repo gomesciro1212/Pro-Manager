@@ -452,13 +452,13 @@ class AppHolder(private val appContext: Context) {
                 competitionName =
                     CompetitionDefinitions.byId(match.competitionId)?.name,
                 homeName = pkg.clubs[match.homeClubId]?.name
-                    ?: match.homeClubId.value,
+                    ?: match.homeClubId.value.toString(),
                 awayName = pkg.clubs[match.awayClubId]?.name
-                    ?: match.awayClubId.value,
+                    ?: match.awayClubId.value.toString(),
                 homeShortName = pkg.clubs[match.homeClubId]?.shortName
-                    ?: match.homeClubId.value.take(3).uppercase(),
+                    ?: match.homeClubId.value.toString().take(3).uppercase(),
                 awayShortName = pkg.clubs[match.awayClubId]?.shortName
-                    ?: match.awayClubId.value.take(3).uppercase(),
+                    ?: match.awayClubId.value.toString().take(3).uppercase(),
                 homeColorArgb = pkg.clubs[match.homeClubId]
                     ?.primaryColorArgb ?: 0,
                 awayColorArgb = pkg.clubs[match.awayClubId]
