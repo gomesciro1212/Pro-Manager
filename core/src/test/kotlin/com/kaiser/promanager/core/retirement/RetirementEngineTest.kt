@@ -443,7 +443,7 @@ class RetirementEngineTest {
     }
 
     @Test
-    fun `save v8 grava aposentadoria e v7 migra vazio`() {
+    fun `save atual grava aposentadoria e v7 migra vazio`() {
         val (clubState, _) = TestWorld.club(1L)
         val player = TestWorld.playerState(id = 10L, clubId = 1L)
         val career = TestWorld.career(
@@ -475,9 +475,13 @@ class RetirementEngineTest {
         assertEquals(career.retirement, decoded.state.retirement)
         assertEquals(null, decoded.migratedFromSchemaVersion)
 
-        // Save v7: sem a seção, migra com aposentadoria vazia.
+        // Save v7: sem aposentadoria (v8) nem resíduo de moral (v9),
+        // migra com aposentadoria vazia e resíduo zero.
         val payload = encoded.lines().drop(6)
-            .filterNot { it.startsWith("retirement.") }
+            .filterNot { line ->
+                line.startsWith("retirement.") ||
+                    line.contains(".moraleProgressMilli=")
+            }
             .joinToString("\n")
         val header = listOf(
             "PM-SAVE",
@@ -492,6 +496,10 @@ class RetirementEngineTest {
         migrated as SaveDecodeResult.Success
         assertEquals(7, migrated.migratedFromSchemaVersion)
         assertEquals(RetirementState(), migrated.state.retirement)
+        assertEquals(
+            0,
+            migrated.state.players.values.single().moraleProgressMilli,
+        )
     }
 
     @Test

@@ -226,7 +226,7 @@ class DevelopmentSaveCodecTest {
         }
 
     @Test
-    fun `round trip v4 preserva base treino scout e jogador gerado`() {
+    fun `round trip atual preserva base treino scout e jogador gerado`() {
         val state = stateWithDevelopment()
         val encoded = SaveCodec.encode(state)
         assertTrue(encoded.contains("schemaVersion=9"))
@@ -239,14 +239,23 @@ class DevelopmentSaveCodecTest {
     fun `save v3 migra sem fabricar desenvolvimento`() {
         val encoded = SaveCodec.encode(stateWithDevelopment())
         val lines = encoded.lines()
+        // Payload v3 de verdade: sem tudo que v4..v9 acrescentaram
+        // (desenvolvimento/gerados, gestão, avatar/tema, táticas,
+        // aposentadoria e resíduo de moral), não só sem desenvolvimento.
         val payload = lines.drop(6).filterNot { line ->
             line.startsWith("development.") ||
                 line.startsWith("generatedPlayer.") ||
+                line.startsWith("management.") ||
+                line.startsWith("tactics.") ||
+                line.startsWith("retirement.") ||
+                line.startsWith("career.managerAvatar=") ||
+                line.startsWith("career.managerThemeId=") ||
                 line.contains(".currentAttributes=") ||
                 line.contains(".acuteLoadMilli=") ||
                 line.contains(".chronicLoadMilli=") ||
                 line.contains(".developmentProgressMilli=") ||
-                line.contains(".lastTrainingEpochDay=")
+                line.contains(".lastTrainingEpochDay=") ||
+                line.contains(".moraleProgressMilli=")
         }.joinToString("\n")
         val header = listOf(
             "PM-SAVE",
@@ -262,5 +271,11 @@ class DevelopmentSaveCodecTest {
         assertTrue(decoded.state.generatedPlayers.isEmpty())
         assertNull(decoded.state.players.values.single().currentAttributes)
         assertEquals(0, decoded.state.players.values.single().acuteLoadMilli)
+        assertEquals(0, decoded.state.players.values.single().moraleProgressMilli)
+        assertTrue(decoded.state.management.boards.isEmpty())
+        assertTrue(decoded.state.tactics.isEmpty())
+        assertTrue(decoded.state.retirement.announcements.isEmpty())
+        assertNull(decoded.state.managerAvatar)
+        assertNull(decoded.state.managerThemeId)
     }
 }

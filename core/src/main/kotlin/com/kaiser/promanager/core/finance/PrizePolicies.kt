@@ -85,7 +85,9 @@ object PrizePolicies {
             CompetitionDefinitions.MLS.id to CompetitionPrizePolicy(
                 basePrizeEur = 2_500_000L,
                 positionStepEur = 50_000L,
-                championBonusEur = 1_500_000L,
+                // 30 clubes: 2,5 + 29 x 0,05 + 2,0 = €5,95M ao campeão,
+                // o €6,0M da tabela da recalibração registrada.
+                championBonusEur = 2_000_000L,
             ),
         )
         val estaduais = CompetitionDefinitions.ESTADUAIS.associate { it.id to estadual }

@@ -76,7 +76,10 @@ class StaffEngineTest {
         quality = quality,
         specialty = specialty,
         weeklyWageEur = wageEur,
-        contractStartSeasonYear = seasonYear,
+        // Contrato já vencido (until < temporada corrente) começou no
+        // máximo na temporada final dele — início depois do fim é
+        // estado impossível que StaffMember rejeita.
+        contractStartSeasonYear = minOf(seasonYear, untilSeasonYear),
         contractUntilSeasonYear = untilSeasonYear,
         hiredEpochDay = hiredEpochDay,
         scoutLevel = if (role.isScout) {

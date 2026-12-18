@@ -50,12 +50,14 @@ class PerformanceEquivalenceTest {
         val shadowedBase = TestWorld.playerBase(5L, clubId = 1L, overall = 80)
         val shadowGenerated = TestWorld.playerBase(5L, clubId = 2L, overall = 65)
         val deadShadowBase = TestWorld.playerBase(6L, clubId = 1L)
-        val deadShadowGenerated = TestWorld.playerBase(6L, clubId = 2L)
+        // Sem base gerada órfã: generatedPlayers exige estado de
+        // carreira (invariante de CareerState); quem saiu do mundo
+        // continua coberto pela base morta do pacote (ids 3 e 6).
         val bases = listOf(
             unchanged, changedBase, deadBase, shadowedBase, deadShadowBase,
         ).associateBy { it.id }
         val generated = listOf(
-            generatedBase, shadowGenerated, deadShadowGenerated,
+            generatedBase, shadowGenerated,
         ).associateBy { it.id }
         val career = career(
             players = mapOf(

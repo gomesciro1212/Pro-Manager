@@ -436,13 +436,13 @@ class WorldSaveCodecTest {
         val world = sampleWorld()
         val encoded = SaveCodec.encodeWorld(world)
         assertTrue(encoded.contains("schemaVersion=9"))
-        assertTrue(encoded.contains("engineVersion=3"))
+        assertTrue(encoded.contains("engineVersion=5"))
         assertTrue(encoded.contains("save.kind=world"))
 
         val decoded = decodeSuccess(encoded)
         assertNull(decoded.migratedFromSchemaVersion)
-        assertEquals(2, decoded.versions.schemaVersion)
-        assertEquals(2, decoded.versions.engineVersion)
+        assertEquals(9, decoded.versions.schemaVersion)
+        assertEquals(5, decoded.versions.engineVersion)
         assertEquals(world.career, decoded.state)
         assertEquals(world, decoded.world)
 
@@ -544,7 +544,7 @@ class WorldSaveCodecTest {
         assertEquals(71, decoded.state.clubs.getValue(club(10L)).boardConfidence)
         assertEquals(listOf(11L, -22L, 33L, -44L), decoded.state.rng.streams["match"])
 
-        // Depois de migrado, salvar de novo já é v2 e faz round-trip sem mundo.
+        // Depois de migrado, salvar de novo já é o schema atual e faz round-trip sem mundo.
         val reEncoded = SaveCodec.encode(decoded.state)
         assertTrue(reEncoded.contains("schemaVersion=9"))
         val roundTrip = decodeSuccess(reEncoded)
@@ -554,7 +554,7 @@ class WorldSaveCodecTest {
     }
 
     @Test
-    fun `save v2 de carreira apenas decodifica sem mundo`() {
+    fun `save atual de carreira apenas decodifica sem mundo`() {
         val world = sampleWorld()
         val decoded = decodeSuccess(SaveCodec.encode(world.career))
         assertNull(decoded.migratedFromSchemaVersion)

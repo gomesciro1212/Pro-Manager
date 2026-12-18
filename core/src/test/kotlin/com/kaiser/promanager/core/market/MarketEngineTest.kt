@@ -831,6 +831,9 @@ class MarketEngineTest {
 
         // Jogador-chave caindo de papel no comprador forte: +25% não
         // convence, 2,5x o salário convence (dinheiro não tem teto em 1,25).
+        // Oferta de 3 anos, como na réplica de contratação: com o padrão
+        // de 4 anos o bônus de duração (+1) virava o score 3 - 3 = 0
+        // para aceite e a prova deixava de isolar salário x papel.
         val strong = (0 until 18).map { index ->
             val id = 500L + index
             TestWorld.playerState(id, clubId = 1L, overall = 90) to
@@ -846,7 +849,7 @@ class MarketEngineTest {
             MarketEngine.openNegotiation(
                 w2.career, summer, seasonYear, NegotiationKind.TRANSFER,
                 PlayerId(999L), ClubId(1L),
-                transferTerms(fee = 30_000_000L, wage = 37_500L),
+                transferTerms(fee = 30_000_000L, wage = 37_500L, years = 3),
                 w2.playerBases, w2.clubBases,
             ),
         )
@@ -858,7 +861,7 @@ class MarketEngineTest {
             MarketEngine.openNegotiation(
                 w2.career, summer, seasonYear, NegotiationKind.TRANSFER,
                 PlayerId(999L), ClubId(1L),
-                transferTerms(fee = 30_000_000L, wage = 75_000L),
+                transferTerms(fee = 30_000_000L, wage = 75_000L, years = 3),
                 w2.playerBases, w2.clubBases,
             ),
         )

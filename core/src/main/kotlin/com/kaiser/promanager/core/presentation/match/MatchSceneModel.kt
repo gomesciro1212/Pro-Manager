@@ -54,8 +54,12 @@ object PresentationBudget {
     /** Agentes em cena: 11 vagas por time, sempre presentes no snapshot. */
     const val AGENT_COUNT: Int = 22
 
-    /** Duração da coreografia de um evento comum, em minutos de jogo. */
-    const val EVENT_WINDOW_MINUTES: Double = 0.18
+    /**
+     * Duração da coreografia de um evento comum, em minutos de jogo.
+     * 0,22: com 0,18 quem dá a assistência convergia para o ponto do
+     * passe perto do limite de salto entre quadros próximos.
+     */
+    const val EVENT_WINDOW_MINUTES: Double = 0.22
 
     /** Duração da acomodação após a culminação de um evento comum. */
     const val EVENT_RECOVERY_MINUTES: Double = 0.22

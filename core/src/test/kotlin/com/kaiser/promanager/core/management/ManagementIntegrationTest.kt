@@ -294,7 +294,9 @@ class ManagementIntegrationTest {
         assertTrue(afterBoard.confidenceHistory.size > beforeBoard.confidenceHistory.size)
         assertTrue(
             afterBoard.confidenceHistory.any {
-                it.sourceKey == "press:gestao-partida-1" &&
+                // A fonte carrega o clube: a mesma mensagem pode mover a
+                // confiança de mais de uma diretoria sem colidir a chave.
+                it.sourceKey == "press:gestao-partida-1:board-confidence:1" &&
                     it.confidenceBefore == beforeBoard.confidence &&
                     it.confidenceAfter == afterBoard.confidence
             },
@@ -423,12 +425,12 @@ class ManagementIntegrationTest {
     }
 
     @Test
-    fun `save v5 round trip preserva gestao integrada`() {
+    fun `save atual round trip preserva gestao integrada`() {
         val (_, career) = initialized()
         val decoded = SaveCodec.decode(SaveCodec.encode(career))
         assertTrue(decoded is SaveDecodeResult.Success)
         decoded as SaveDecodeResult.Success
-        assertEquals(5, decoded.versions.schemaVersion)
+        assertEquals(9, decoded.versions.schemaVersion)
         assertEquals(career.management, decoded.state.management)
         assertEquals(career.currentClubId, decoded.state.currentClubId)
     }

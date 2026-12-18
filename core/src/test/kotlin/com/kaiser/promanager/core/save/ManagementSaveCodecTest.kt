@@ -58,7 +58,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Save v5: estado de gestão inteiro (diretoria, comissão, caixa de
+ * Save atual (v9): estado de gestão inteiro (diretoria, comissão, caixa de
  * entrada, histórico e mercado do treinador) em round-trip de carreira
  * e de mundo, migração v4 sem fabricar gestão e erros tipados para
  * seção ausente/truncada, checksum e enum desconhecido.
@@ -860,7 +860,7 @@ class ManagementSaveCodecTest {
     }
 
     @Test
-    fun `round trip v5 preserva gestao populada em todos os campos`() {
+    fun `round trip atual preserva gestao populada em todos os campos`() {
         val state = careerWithManagement()
         val encoded = SaveCodec.encode(state)
         assertTrue(encoded.contains("schemaVersion=9"))
@@ -868,7 +868,7 @@ class ManagementSaveCodecTest {
 
         val decoded = decodeSuccess(encoded)
         assertNull(decoded.migratedFromSchemaVersion)
-        assertEquals(5, decoded.versions.schemaVersion)
+        assertEquals(9, decoded.versions.schemaVersion)
         assertEquals(5, decoded.versions.engineVersion)
         assertEquals(state, decoded.state)
         assertEquals(state.management, decoded.state.management)
@@ -919,7 +919,7 @@ class ManagementSaveCodecTest {
     }
 
     @Test
-    fun `round trip v5 com gestao vazia nao fabrica estado`() {
+    fun `round trip atual com gestao vazia nao fabrica estado`() {
         val state = careerWithManagement().copy(management = ManagementState())
         val decoded = decodeSuccess(SaveCodec.encode(state))
         assertNull(decoded.migratedFromSchemaVersion)
@@ -930,7 +930,7 @@ class ManagementSaveCodecTest {
     }
 
     @Test
-    fun `encode v5 e deterministico independente da ordem de mapas e conjuntos`() {
+    fun `encode atual e deterministico independente da ordem de mapas e conjuntos`() {
         val state = careerWithManagement()
         val encoded = SaveCodec.encode(state)
         assertEquals(encoded, SaveCodec.encode(state))
@@ -969,15 +969,23 @@ class ManagementSaveCodecTest {
     }
 
     @Test
-    fun `save v4 migra para v5 sem fabricar gestao`() {
+    fun `save v4 migra sem fabricar gestao`() {
         // Rebaixamento controlado e documentado: o payload v4 é o payload
-        // v5 sem a seção management.* (o v5 só acrescentou essa seção às
-        // linhas da carreira), com header schema/engine 4 e checksum
-        // recalculado. É exatamente o texto que o codec v4 gravava.
+        // atual sem tudo que v5..v9 acrescentaram (gestão, avatar/tema,
+        // táticas, aposentadoria e resíduo de moral), com header
+        // schema/engine 4 e checksum recalculado. É exatamente o texto
+        // que o codec v4 gravava.
         val state = careerWithManagement()
         val encoded = SaveCodec.encode(state)
         val payload = encoded.lines().drop(6)
-            .filterNot { it.startsWith("management.") }
+            .filterNot { line ->
+                line.startsWith("management.") ||
+                    line.startsWith("tactics.") ||
+                    line.startsWith("retirement.") ||
+                    line.startsWith("career.managerAvatar=") ||
+                    line.startsWith("career.managerThemeId=") ||
+                    line.contains(".moraleProgressMilli=")
+            }
             .joinToString("\n")
         val v4Text = listOf(
             "PM-SAVE",
@@ -991,7 +999,8 @@ class ManagementSaveCodecTest {
 
         val decoded = decodeSuccess(v4Text)
         assertEquals(4, decoded.migratedFromSchemaVersion)
-        assertEquals(5, decoded.versions.schemaVersion)
+        // versions é o schema pós-migração (atual); a origem é o campo acima.
+        assertEquals(9, decoded.versions.schemaVersion)
         assertEquals(ManagementState(), decoded.state.management)
         assertTrue(decoded.state.management.boards.isEmpty())
         assertTrue(decoded.state.management.staff.members.isEmpty())
@@ -1006,7 +1015,7 @@ class ManagementSaveCodecTest {
     }
 
     @Test
-    fun `save v5 sem secao de gestao e erro nao gestao vazia`() {
+    fun `save atual sem secao de gestao e erro nao gestao vazia`() {
         val encoded = SaveCodec.encode(careerWithManagement())
         val withoutManagement = withPayload(encoded) { lines ->
             lines.filterNot { it.startsWith("management.") }
@@ -1019,10 +1028,10 @@ class ManagementSaveCodecTest {
     }
 
     @Test
-    fun `save v5 com secao de gestao truncada e erro`() {
+    fun `save atual com secao de gestao truncada e erro`() {
         val encoded = SaveCodec.encode(careerWithManagement())
-        // Corta o payload no meio da gestão (a seção é a última da
-        // carreira): histórico e mercado somem do arquivo.
+        // Corta o payload no meio da gestão: histórico e mercado somem
+        // do arquivo (e a aposentadoria, que vem depois, também).
         val truncated = withPayload(encoded) { lines ->
             lines.takeWhile { !it.startsWith("management.managerHistory.") }
         }

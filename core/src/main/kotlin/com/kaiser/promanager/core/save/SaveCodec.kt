@@ -221,6 +221,9 @@ import com.kaiser.promanager.core.season.SeasonWorldState
  *   arquivo de saídas, tempo de agente livre e chaves processadas.
  *   Save anterior migra vazio — ninguém é aposentado retroativamente e
  *   tempo sem clube anterior não é inventado.
+ * - schema v8 -> v9. O v9 grava `player.<id>.moraleProgressMilli`, o
+ *   resíduo fracionário da moral. Save anterior migra com resíduo zero,
+ *   sem inventar fração.
  *
  * O mundo completo ([SeasonWorldState]) grava: data atual, carreira
  * inteira (incl. RNG/streams), cada competição com fase, clubes, divisões,
@@ -357,7 +360,7 @@ object SaveCodec {
 
     // ---------------------------------------------------------------- encode
 
-    /** Serializa só a carreira no formato v8 atual, de forma determinística. */
+    /** Serializa só a carreira no formato v9 atual, de forma determinística. */
     fun encode(
         state: CareerState,
         contentVersion: Int = CURRENT_CONTENT_VERSION,
@@ -370,7 +373,7 @@ object SaveCodec {
 
     /**
      * Serializa o mundo completo (carreira + calendário + competições) no
-     * formato v8 atual, de forma determinística. Competição sem definição
+     * formato v9 atual, de forma determinística. Competição sem definição
      * em [CompetitionDefinitions] é erro de programação e lança
      * [IllegalArgumentException] — sem formato conhecido não há tabela
      * derivada para gravar/validar.
@@ -902,7 +905,7 @@ object SaveCodec {
     // ---------------------------------------------------------------- decode
 
     /**
-     * Lê um save (v0-v6 migrados, v7 carreira apenas ou v7 mundo completo).
+     * Lê um save (v0-v8 migrados, v9 carreira apenas ou v9 mundo completo).
      * Qualquer entrada ruim vira [SaveDecodeResult.Failure] tipado — esta
      * função não lança por dado.
      *
@@ -955,6 +958,18 @@ object SaveCodec {
             val key = line.substring(0, eq)
             val value = line.substring(eq + 1)
             if (key !in HEADER_KEYS) {
+                // Cabeçalho com as 4 versões e sem checksum: a primeira
+                // linha do payload não é chave de cabeçalho desconhecida,
+                // é o checksum que falta — erro é o campo ausente.
+                if (header.keys.containsAll(
+                        listOf(
+                            "schemaVersion", "contentVersion",
+                            "engineVersion", "rngVersion",
+                        ),
+                    )
+                ) {
+                    fail(SaveError.MissingField("checksum"))
+                }
                 fail(SaveError.Malformed("chave de cabeçalho desconhecida: $key"))
             }
             if (header.put(key, value) != null) {

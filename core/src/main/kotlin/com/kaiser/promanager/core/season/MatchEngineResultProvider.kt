@@ -2,6 +2,7 @@ package com.kaiser.promanager.core.season
 
 import com.kaiser.promanager.core.competition.CompetitionDefinitions
 import com.kaiser.promanager.core.competition.KnockoutLegs
+import com.kaiser.promanager.core.match.AggregateScoreBeforeMatch
 import com.kaiser.promanager.core.match.AssistedMatchSession
 import com.kaiser.promanager.core.match.MatchContext
 import com.kaiser.promanager.core.match.MatchEngine
@@ -36,12 +37,16 @@ class MatchEngineResultProvider(
 ) : MatchResultProvider {
 
     override fun result(match: ScheduledMatch, rng: RngStream): MatchOutcome =
-        detailedResult(match, career = null, rng = rng).outcome
+        detailedResult(
+            match, career = null, rng = rng,
+            aggregateBefore = AggregateScoreBeforeMatch.NONE,
+        ).outcome
 
     override fun detailedResult(
         match: ScheduledMatch,
         career: CareerState?,
         rng: RngStream,
+        aggregateBefore: AggregateScoreBeforeMatch,
     ): ProvidedMatchResult {
         val home = requireNotNull(teamInputs[match.homeClubId]) {
             "MatchEngineResultProvider: sem time para o clube ${match.homeClubId.value}"
@@ -49,7 +54,7 @@ class MatchEngineResultProvider(
         val away = requireNotNull(teamInputs[match.awayClubId]) {
             "MatchEngineResultProvider: sem time para o clube ${match.awayClubId.value}"
         }
-        val detail = simulate(match, home, away, rng)
+        val detail = simulate(match, home, away, rng, aggregateBefore)
         return ProvidedMatchResult(outcome = outcomeOf(match, detail), detail = detail)
     }
 
@@ -59,11 +64,13 @@ class MatchEngineResultProvider(
             home: TeamMatchInput,
             away: TeamMatchInput,
             rng: RngStream,
+            aggregateBefore: AggregateScoreBeforeMatch =
+                AggregateScoreBeforeMatch.NONE,
         ): MatchResultDetail = MatchEngine.simulateAggregate(
             input = MatchInput(
                 home = home,
                 away = away,
-                context = contextOf(match),
+                context = contextOf(match, aggregateBefore),
             ),
             rng = rng,
         )
@@ -92,15 +99,22 @@ class MatchEngineResultProvider(
             )
 
         /** Contexto do motor para a partida agendada. */
-        internal fun contextOf(match: ScheduledMatch): MatchContext = MatchContext(
+        internal fun contextOf(
+            match: ScheduledMatch,
+            aggregateBefore: AggregateScoreBeforeMatch =
+                AggregateScoreBeforeMatch.NONE,
+        ): MatchContext = MatchContext(
             requiresWinner = requiresWinner(match),
             extraTimeMinutes = extraTimeMinutes(match),
             importance = if (match.stage == MatchStage.PLAYOFF) 75 else 50,
+            aggregateBefore = aggregateBefore,
         )
 
         /**
          * Pênaltis só onde o formato decide: jogo único de playoff ou jogo
          * de volta. Ida empatada é empate legítimo e não gera vencedor.
+         * Na volta, quem decide é o agregado (ver [contextOf]): volta
+         * decisiva que empata o agregado também vai aos pênaltis.
          */
         internal fun requiresWinner(match: ScheduledMatch): Boolean {
             val legs = knockoutLegs(match) ?: return false
@@ -139,8 +153,14 @@ class MatchEngineResultProvider(
             home: TeamMatchInput,
             away: TeamMatchInput,
             rng: RngStream,
+            aggregateBefore: AggregateScoreBeforeMatch =
+                AggregateScoreBeforeMatch.NONE,
         ): AssistedMatchSession = AssistedMatchSession.start(
-            input = MatchInput(home = home, away = away, context = contextOf(match)),
+            input = MatchInput(
+                home = home,
+                away = away,
+                context = contextOf(match, aggregateBefore),
+            ),
             rng = rng,
         )
 
@@ -306,19 +326,25 @@ class WorldMatchEngineResultProvider(
 ) : MatchResultProvider {
 
     override fun result(match: ScheduledMatch, rng: RngStream): MatchOutcome =
-        detailedResult(match, career = null, rng = rng).outcome
+        detailedResult(
+            match, career = null, rng = rng,
+            aggregateBefore = AggregateScoreBeforeMatch.NONE,
+        ).outcome
 
     override fun detailedResult(
         match: ScheduledMatch,
         career: CareerState?,
         rng: RngStream,
+        aggregateBefore: AggregateScoreBeforeMatch,
     ): ProvidedMatchResult {
         val currentCareer = requireNotNull(career) {
             "WorldMatchEngineResultProvider exige a carreira para montar os times"
         }
         val home = teamFromCareer(currentCareer, match, match.homeClubId)
         val away = teamFromCareer(currentCareer, match, match.awayClubId)
-        val detail = MatchEngineResultProvider.simulate(match, home, away, rng)
+        val detail = MatchEngineResultProvider.simulate(
+            match, home, away, rng, aggregateBefore,
+        )
         return ProvidedMatchResult(
             outcome = MatchEngineResultProvider.outcomeOf(match, detail),
             detail = detail,

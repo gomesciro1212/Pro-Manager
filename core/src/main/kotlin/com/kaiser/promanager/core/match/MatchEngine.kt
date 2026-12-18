@@ -161,8 +161,9 @@ object MatchEngine {
             }
         }
 
-        // Prorrogação só quando a competição pede e o empate persiste.
-        if (input.context.extraTimeMinutes > 0 && home.goals == away.goals) {
+        // Prorrogação só quando a competição pede e o empate persiste
+        // no agregado do confronto (jogo único: agregado = placar).
+        if (input.context.extraTimeMinutes > 0 && aggregateTied(input, home, away)) {
             extraTimePlayed = true
             endMinute = input.context.maxMinute
             for (minute in 90 until endMinute) {
@@ -184,7 +185,7 @@ object MatchEngine {
         var penaltyWinner: MatchSide? = null
         var homePenaltyGoals = 0
         var awayPenaltyGoals = 0
-        if (input.context.requiresWinner && home.goals == away.goals) {
+        if (input.context.requiresWinner && aggregateTied(input, home, away)) {
             val shootout = penaltyShootout(home, away, rng, endMinute)
             penaltyWinner = shootout.first
             homePenaltyGoals = shootout.second
@@ -231,6 +232,7 @@ object MatchEngine {
                 homePresetId = home.preset.id,
                 awayPresetId = away.preset.id,
                 extraTimePlayed = extraTimePlayed,
+                aggregateBefore = input.context.aggregateBefore,
                 endMinute = endMinute,
             ),
         )
@@ -349,6 +351,15 @@ object MatchEngine {
         return null
     }
 
+    /** Agregado do confronto empatado com o placar corrente somado. */
+    private fun aggregateTied(
+        input: MatchInput,
+        home: RuntimeTeam,
+        away: RuntimeTeam,
+    ): Boolean =
+        home.goals + input.context.aggregateBefore.homeGoals ==
+            away.goals + input.context.aggregateBefore.awayGoals
+
     // ------------------------------------------------------------ segmento
 
     private fun simulateSegment(
@@ -389,6 +400,14 @@ object MatchEngine {
             resolveChance(chance, home, away, rng, events, detailed)
         }
 
+        // Quem está em campo no início do tick jogou este minuto, mesmo
+        // se sair lesionado/expulso dentro dele: sem o crédito, titular
+        // removido no minuto 0 saía com started=true e 0 minutos, o que
+        // o contrato de consequências nas pessoas rejeita — e a lesão/
+        // suspensão do outcome se perdia como "não participação".
+        val homePlayedSegment = home.onPitch.toList()
+        val awayPlayedSegment = away.onPitch.toList()
+
         // Cartões e lesões do segmento.
         for ((side, team, opponent) in listOf(
             Triple(MatchSide.HOME, home, away),
@@ -399,10 +418,12 @@ object MatchEngine {
         }
 
         // Fadiga cobra no fim do segmento: pressão, ritmo e minutos.
-        home.accumulateFatigue(duration)
-        away.accumulateFatigue(duration)
-        home.addMinutes(duration)
-        away.addMinutes(duration)
+        // Substituto forçado que entrou no tick também é creditado
+        // (está em campo no fim); quem saiu no tick, pelo snapshot.
+        home.accumulateFatigue(duration, homePlayedSegment)
+        away.accumulateFatigue(duration, awayPlayedSegment)
+        home.addMinutes(duration, homePlayedSegment)
+        away.addMinutes(duration, awayPlayedSegment)
     }
 
     private data class ChanceSource(
@@ -1210,17 +1231,25 @@ object MatchEngine {
         fun goalkeeper(): RuntimePlayer? =
             onPitch.firstOrNull { it.input.assignedPosition == Position.GK }
 
-        fun addMinutes(duration: Int) {
-            for (player in onPitch) player.minutesPlayed += duration
+        fun addMinutes(
+            duration: Int,
+            alsoPlayed: List<RuntimePlayer> = emptyList(),
+        ) {
+            for (player in (onPitch + alsoPlayed).distinct()) {
+                player.minutesPlayed += duration
+            }
         }
 
-        fun accumulateFatigue(duration: Int) {
+        fun accumulateFatigue(
+            duration: Int,
+            alsoPlayed: List<RuntimePlayer> = emptyList(),
+        ) {
             val p = preset.parameters
             val intensity = 0.72 +
                 p.pressingIntensity / 100.0 * 0.34 +
                 p.counterPressing / 100.0 * 0.22 +
                 p.tempo / 100.0 * 0.20
-            for (player in onPitch) {
+            for (player in (onPitch + alsoPlayed).distinct()) {
                 val stamina = player.input.base.attributes.physical.stamina
                 val positionLoad = when (player.input.assignedPosition.line) {
                     PositionLine.GOALKEEPER -> 0.30

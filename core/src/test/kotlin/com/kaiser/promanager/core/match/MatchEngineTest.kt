@@ -106,10 +106,15 @@ class MatchEngineTest {
         homeRating: Int = 75,
         awayRating: Int = 75,
         requiresWinner: Boolean = false,
+        aggregateBefore: AggregateScoreBeforeMatch =
+            AggregateScoreBeforeMatch.NONE,
     ): MatchInput = MatchInput(
         home = team(1L, homeRating, homePreset),
         away = team(2L, awayRating, awayPreset),
-        context = MatchContext(requiresWinner = requiresWinner),
+        context = MatchContext(
+            requiresWinner = requiresWinner,
+            aggregateBefore = aggregateBefore,
+        ),
     )
 
     private fun detailedSuccess(
@@ -269,6 +274,9 @@ class MatchEngineTest {
                 ),
             ).single() is MatchCommandError.InvalidMinute,
         )
+        // Quem sai do banco e quem entra é titular: os dois lados estão
+        // errados, mas só o de quem entra é invariante antes do sorteio
+        // (quem sai pode ter entrado numa forçada); o erro é o do banco.
         assertTrue(
             failure(
                 listOf(
@@ -277,6 +285,19 @@ class MatchEngineTest {
                         side = MatchSide.HOME,
                         playerOffId = bench.playerId,
                         playerOnId = starter.playerId,
+                    ),
+                ),
+            ).single() is MatchCommandError.PlayerNotOnBench,
+        )
+        // Quem sai fora do time não está em campo.
+        assertTrue(
+            failure(
+                listOf(
+                    MatchCommand.Substitution(
+                        minute = 60,
+                        side = MatchSide.HOME,
+                        playerOffId = PlayerId(999_999L),
+                        playerOnId = bench.playerId,
                     ),
                 ),
             ).single() is MatchCommandError.PlayerNotOnPitch,
@@ -530,5 +551,55 @@ class MatchEngineTest {
         assertNotNull(found!!.penaltyWinnerSide)
         assertNotNull(found.winnerSide)
         assertTrue(found.homePenaltyGoals != found.awayPenaltyGoals)
+    }
+
+    @Test
+    fun `volta decisiva que empata o agregado decide nos penaltis`() {
+        // Ida 2x0 para o mandante da volta: visitante vencer a volta
+        // por exatamente 2 empata o agregado com placar decisivo —
+        // sem agregado no contexto, o confronto ficava sem vencedor.
+        var found: MatchResultDetail? = null
+        for (seed in 0L until 500L) {
+            val result = MatchEngine.simulateAggregate(
+                input(
+                    requiresWinner = true,
+                    aggregateBefore = AggregateScoreBeforeMatch(
+                        homeGoals = 2,
+                        awayGoals = 0,
+                    ),
+                ),
+                DeterministicRng(seed).stream("match"),
+            )
+            if (result.awayGoals - result.homeGoals == 2) {
+                found = result
+                break
+            }
+            // Agregado não empatado nunca gera disputa.
+            assertTrue(
+                result.homeGoals + 2 == result.awayGoals ||
+                    result.penaltyWinnerSide == null,
+            )
+        }
+        assertNotNull("nenhuma volta 0x2/1x3 em 500 seeds", found)
+        assertNotNull(found!!.penaltyWinnerSide)
+        assertEquals(found.penaltyWinnerSide, found.winnerSide)
+        assertEquals(2, found.aggregateBefore.homeGoals)
+        assertEquals(0, found.aggregateBefore.awayGoals)
+    }
+
+    @Test
+    fun `titular nunca sai com zero minutos`() {
+        // Titular lesionado/expulso no primeiro tick jogou aquele
+        // minuto: started=true com minutesPlayed=0 quebra o contrato
+        // de consequências nas pessoas e perde lesão/suspensão.
+        for (seed in 0L until 300L) {
+            val result = detailedSuccess(input(), seed = seed)
+            for (outcome in result.homeOutcomes + result.awayOutcomes) {
+                assertTrue(
+                    "seed $seed: titular com 0 minutos",
+                    !outcome.started || outcome.minutesPlayed > 0,
+                )
+            }
+        }
     }
 }

@@ -535,8 +535,12 @@ def main():
             "age": jog["age"], "nationality": jog["nationality"],
             "clubId": None if jog["clubId"] == "free_agents" else jog["clubId"],
             "primaryPosition": jog["primaryPosition"],
-            "secondaryPositions": [s for s in jog["secondaryPositions"]
-                                   if s != jog["primaryPosition"]],
+            # Sem duplicata e sem a primária: duas posições da fonte podem
+            # mapear para a mesma posição do núcleo (ex.: LM, LM), e o
+            # validador do pacote recusa secundária repetida.
+            "secondaryPositions": list(dict.fromkeys(
+                s for s in jog["secondaryPositions"]
+                if s != jog["primaryPosition"])),
             "overall": jog["overall"], "potential": jog["potential"],
             "marketValueEur": jog["marketValueEur"],
             "weeklyWageEur": jog["weeklyWageEur"],

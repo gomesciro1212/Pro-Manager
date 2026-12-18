@@ -19,6 +19,7 @@ import com.kaiser.promanager.core.management.ManagementContext
 import com.kaiser.promanager.core.management.ManagementEngine
 import com.kaiser.promanager.core.market.MarketEngine
 import com.kaiser.promanager.core.market.PlayerValuation
+import com.kaiser.promanager.core.match.AggregateScoreBeforeMatch
 import com.kaiser.promanager.core.match.MatchResultDetail
 import com.kaiser.promanager.core.model.CareerState
 import com.kaiser.promanager.core.model.ClubBase
@@ -48,7 +49,10 @@ import com.kaiser.promanager.core.training.TrainingEngine
  * motor de partida; no harness de temporadas é um provedor provisório
  * claramente marcado. A progressão não sabe (nem precisa saber) como o
  * placar nasceu — só cobra o contrato: mata-mata empatado resolvido nos
- * pênaltis exige [MatchOutcome.penaltyWinnerClubId].
+ * pênaltis exige [MatchOutcome.penaltyWinnerClubId]. Empate é do
+ * AGREGADO do confronto: na volta de ida/volta, [detailedResult] recebe
+ * o agregado da ida e volta decisiva que empata o agregado também
+ * precisa de vencedor nos pênaltis.
  */
 fun interface MatchResultProvider {
     fun result(match: ScheduledMatch, rng: RngStream): MatchOutcome
@@ -68,6 +72,7 @@ fun interface MatchResultProvider {
         match: ScheduledMatch,
         career: CareerState?,
         rng: RngStream,
+        aggregateBefore: AggregateScoreBeforeMatch = AggregateScoreBeforeMatch.NONE,
     ): ProvidedMatchResult = ProvidedMatchResult(outcome = result(match, rng))
 }
 
@@ -1399,6 +1404,35 @@ object SeasonProgression {
             }
         }
 
+        /**
+         * Agregado da ida para o jogo de volta de um confronto, na
+         * perspectiva mandante/visitante da volta. Ida, jogo único e
+         * pontos corridos: [AggregateScoreBeforeMatch.NONE].
+         */
+        private fun aggregateBefore(
+            match: ScheduledMatch,
+            state: CompetitionSeasonState,
+        ): AggregateScoreBeforeMatch {
+            if (match.stage != MatchStage.PLAYOFF || match.leg != 2) {
+                return AggregateScoreBeforeMatch.NONE
+            }
+            val tieId = match.tieId ?: return AggregateScoreBeforeMatch.NONE
+            val firstLeg = state.matches.firstOrNull {
+                it.tieId == tieId && it.leg == 1 && it.isPlayed
+            } ?: return AggregateScoreBeforeMatch.NONE
+            val outcome = requireNotNull(firstLeg.outcome)
+            fun goalsOf(clubId: ClubId): Int =
+                if (firstLeg.homeClubId == clubId) {
+                    outcome.homeGoals
+                } else {
+                    outcome.awayGoals
+                }
+            return AggregateScoreBeforeMatch(
+                homeGoals = goalsOf(match.homeClubId),
+                awayGoals = goalsOf(match.awayClubId),
+            )
+        }
+
         private fun playMatch(match: ScheduledMatch, provider: MatchResultProvider) {
             val state = competitions.getValue(match.competitionId)
             val matchIndex = state.matches.indexOfFirst { it.id == match.id }
@@ -1409,6 +1443,7 @@ object SeasonProgression {
                 current,
                 careerState,
                 rng.stream("season:results"),
+                aggregateBefore(current, state),
             )
             val outcome = provided.outcome
             if (current.stage == MatchStage.LEAGUE) {

@@ -387,11 +387,6 @@ class MatchSceneDirector(input: MatchPresentationInput) {
         val holderWeight = wave.holderWeightAtStart +
             (1.0 - wave.holderWeightAtStart) *
             MatchTimeline.smoothstep(min(1.0, max(0.0, time - wave.startMinute) / 0.6))
-        val attackProgress = if (wave.holder == MatchSide.HOME) {
-            ballOut[0]
-        } else {
-            1.0 - ballOut[0]
-        }
 
         for (slot in 0 until PresentationBudget.AGENT_COUNT) {
             val side = PresentationState.sideOf(slot)
@@ -437,26 +432,34 @@ class MatchSceneDirector(input: MatchPresentationInput) {
                 PositionLine.ATTACK -> 0.85
                 PositionLine.GOALKEEPER -> 0.25
             }
-            if (side == wave.holder) {
-                relX += possessionWeight * (0.02 + 0.13 * attackProgress) * lineFactor
+            // Deslocamento do bloco como função contínua do peso de posse
+            // do próprio time: interpolar entre o bloco sem bola (peso 0)
+            // e o bloco com bola (peso 1). Ramificar por detentor da onda
+            // teleportava o bloco na troca de posse ambiente, porque as
+            // duas fórmulas não coincidiam nos extremos do peso.
+            val ownAttackProgress = if (side == MatchSide.HOME) {
+                ballOut[0]
             } else {
-                relX -= (1.0 - possessionWeight) *
-                    (0.015 + 0.075 * attackProgress) * lineFactor
-                val pressFactor = parameters.pressingIntensity / 100.0 *
-                    (0.4 + parameters.counterPressing / 100.0 * 0.6)
-                if (line == PositionLine.ATTACK) {
-                    relX += (1.0 - possessionWeight) * pressFactor * 0.09
-                } else if (line == PositionLine.MIDFIELD) {
-                    relX += (1.0 - possessionWeight) * pressFactor * 0.05
-                }
-                if ((preset.style == PlayingStyle.COUNTER_ATTACK ||
-                        preset.style == PlayingStyle.LOW_BLOCK) &&
-                    line == PositionLine.ATTACK
-                ) {
-                    // Referência isolada esperando a transição.
-                    relX += (1.0 - possessionWeight) * 0.07
-                }
+                1.0 - ballOut[0]
             }
+            val ownShift = (0.02 + 0.13 * ownAttackProgress) * lineFactor
+            val pressFactor = parameters.pressingIntensity / 100.0 *
+                (0.4 + parameters.counterPressing / 100.0 * 0.6)
+            var opponentShift =
+                -(0.015 + 0.075 * (1.0 - ownAttackProgress)) * lineFactor
+            if (line == PositionLine.ATTACK) {
+                opponentShift += pressFactor * 0.09
+            } else if (line == PositionLine.MIDFIELD) {
+                opponentShift += pressFactor * 0.05
+            }
+            if ((preset.style == PlayingStyle.COUNTER_ATTACK ||
+                    preset.style == PlayingStyle.LOW_BLOCK) &&
+                line == PositionLine.ATTACK
+            ) {
+                // Referência isolada esperando a transição.
+                opponentShift += 0.07
+            }
+            relX += lerp(opponentShift, ownShift, possessionWeight)
 
             when (slotState.assignedPosition) {
                 Position.RB, Position.LB, Position.RWB, Position.LWB ->
@@ -512,6 +515,24 @@ class MatchSceneDirector(input: MatchPresentationInput) {
             timeline.epochs[eventIndex + 1], time, buffer,
             buffer.ambientAgentX, buffer.ambientAgentY, buffer.ballAmbient,
         )
+        if (event is MatchEvent.Injury) {
+            // Com substituição sobreposta a caminho, o lesionado fica
+            // caído: quem o leva à lateral é a coreografia da troca.
+            // Acomodar para o ponto do banco somava as duas velocidades
+            // e o agente atravessava o campo num salto.
+            val slot = timeline.states[eventIndex].slotOf(event.side, event.playerId)
+            val substitutionFollows = slot >= 0 && events.indices.any { index ->
+                index > eventIndex &&
+                    timeline.timings[index].startMinute < timing.recoveryEndMinute &&
+                    (events[index] as? MatchEvent.SubstitutionMade)?.let {
+                        it.side == event.side && it.playerOffId == event.playerId
+                    } == true
+            }
+            if (substitutionFollows) {
+                buffer.ambientAgentX[slot] = buffer.targetAgentX[slot]
+                buffer.ambientAgentY[slot] = buffer.targetAgentY[slot]
+            }
+        }
         val isGoal = event is MatchEvent.Chance && event.outcome == ChanceOutcome.GOAL
         if (isGoal) {
             applyGoalRecovery(eventIndex, event as MatchEvent.Chance, recovery, buffer)

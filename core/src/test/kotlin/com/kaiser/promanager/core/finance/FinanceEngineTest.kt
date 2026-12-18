@@ -379,6 +379,6 @@ class FinanceEngineTest {
                 pool += policy.prizeFor(position, league.expectedClubCount, position == 1)
             }
         }
-        assertEquals(2_845_650_000L, pool)
+        assertEquals(2_846_150_000L, pool)
     }
 }

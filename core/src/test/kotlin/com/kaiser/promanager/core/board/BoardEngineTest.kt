@@ -492,8 +492,12 @@ class BoardEngineTest {
 
     @Test
     fun `pressao alivia um degrau quando confianca recupera`() {
+        // Recalibração registrada (tools/replica_diretoria.py): limiar de
+        // aviso 64 - paciência/4 = 52 com paciência 50, e o alívio exige
+        // limiar + 8 = 60 após a memória (-1 a partir de 62). Com 60 a
+        // memória derrubava para 59 e a histerese segurava o aviso.
         val state = BoardEngine.initialState(club, 2027, reputation = 50).copy(
-            confidence = 60,
+            confidence = 62,
             patience = 50,
             pressure = BoardPressureState(
                 level = BoardPressureLevel.WARNING,

@@ -296,8 +296,10 @@ internal class MatchTimeline(private val input: MatchPresentationInput) {
                             kind = EventMarkerKind.YELLOW_CARD
                         }
                         is MatchEvent.RedCard -> {
-                            window = 0.30
-                            recovery = 0.22
+                            // Sair até a lateral atravessando o campo
+                            // pede janela maior que a do lance comum.
+                            window = 0.40
+                            recovery = 0.25
                             kind = EventMarkerKind.RED_CARD
                         }
                         is MatchEvent.Injury -> {
@@ -306,8 +308,10 @@ internal class MatchTimeline(private val input: MatchPresentationInput) {
                             kind = EventMarkerKind.INJURY
                         }
                         is MatchEvent.SubstitutionMade -> {
-                            window = 0.30
-                            recovery = 0.20
+                            // Idem: quem sai do flanco oposto caminha
+                            // até a lateral; 0,30 virava salto.
+                            window = 0.40
+                            recovery = 0.25
                             kind = EventMarkerKind.SUBSTITUTION
                         }
                         is MatchEvent.PresetChanged -> {

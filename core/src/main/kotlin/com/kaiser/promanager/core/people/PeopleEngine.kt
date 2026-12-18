@@ -912,11 +912,13 @@ object PeopleEngine {
         starters: List<PlayerId>,
         staffEffects: StaffEngine.StaffEffects?,
     ): ClubMatchContext {
+        // Vencedor nos pênaltis decide o confronto: na volta, quem
+        // venceu o jogo mas perdeu a disputa não sai como vencedor.
         val kind = when {
-            goalsFor > goalsAgainst -> ResultKind.WIN
-            goalsFor < goalsAgainst -> ResultKind.LOSS
             penaltyWinnerSide == side -> ResultKind.PENALTY_WIN
             penaltyWinnerSide != null -> ResultKind.PENALTY_LOSS
+            goalsFor > goalsAgainst -> ResultKind.WIN
+            goalsFor < goalsAgainst -> ResultKind.LOSS
             else -> ResultKind.DRAW
         }
         // Empate contra adversário bem mais forte anima; contra bem mais
@@ -991,8 +993,14 @@ object PeopleEngine {
         require(detail.homeGoals >= 0 && detail.awayGoals >= 0) {
             "PeopleEngine.applyMatch: placar negativo ${detail.homeGoals}x${detail.awayGoals}"
         }
-        require(detail.penaltyWinnerSide == null || detail.homeGoals == detail.awayGoals) {
-            "PeopleEngine.applyMatch: vencedor nos pênaltis sem empate no placar"
+        // Pênaltis decidem o AGREGADO: na volta de ida/volta o placar
+        // do jogo pode ser decisivo com o agregado empatado.
+        require(
+            detail.penaltyWinnerSide == null ||
+                detail.homeGoals + detail.aggregateBefore.homeGoals ==
+                detail.awayGoals + detail.aggregateBefore.awayGoals,
+        ) {
+            "PeopleEngine.applyMatch: vencedor nos pênaltis sem empate no agregado"
         }
         for ((playerId, base) in playerBases) {
             require(base.id == playerId) {

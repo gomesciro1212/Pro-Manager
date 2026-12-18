@@ -119,14 +119,20 @@ class ScreenReadModelsTest {
                         id = "a",
                         label = "Aceitar",
                         effects = listOf(
-                            MessageEffect(MessageEffectKind.BOARD_CONFIDENCE, 1),
+                            MessageEffect(
+                                MessageEffectKind.BOARD_CONFIDENCE, 1,
+                                clubId = clubId,
+                            ),
                         ),
                     ),
                     MessageDecisionOption(
                         id = "b",
                         label = "Recusar",
                         effects = listOf(
-                            MessageEffect(MessageEffectKind.BOARD_CONFIDENCE, -1),
+                            MessageEffect(
+                                MessageEffectKind.BOARD_CONFIDENCE, -1,
+                                clubId = clubId,
+                            ),
                         ),
                     ),
                 ),
@@ -245,14 +251,20 @@ class ScreenReadModelsTest {
                         id = "aceitar-meta",
                         label = "Aceitar a meta",
                         effects = listOf(
-                            MessageEffect(MessageEffectKind.BOARD_CONFIDENCE, 1),
+                            MessageEffect(
+                                MessageEffectKind.BOARD_CONFIDENCE, 1,
+                                clubId = fixture.englishClubId,
+                            ),
                         ),
                     ),
                     MessageDecisionOption(
                         id = "recusar-meta",
                         label = "Recusar a meta",
                         effects = listOf(
-                            MessageEffect(MessageEffectKind.BOARD_CONFIDENCE, -1),
+                            MessageEffect(
+                                MessageEffectKind.BOARD_CONFIDENCE, -1,
+                                clubId = fixture.englishClubId,
+                            ),
                         ),
                     ),
                 ),

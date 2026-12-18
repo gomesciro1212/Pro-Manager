@@ -292,19 +292,28 @@ class PeopleMarketFinanceIntegrationTest {
     }
 
     @Test
-    fun `save v2 migra para v3 com mercado e financas neutros`() {
+    fun `save v2 migra com mercado e financas neutros`() {
         val full = fullWorld()
         val encoded = SaveCodec.encode(full.world.career)
         val lines = encoded.lines()
         val checksumIndex = lines.indexOfFirst { it.startsWith("checksum=") }
-        val v3OnlyPrefixes = listOf("market.", "finance.")
+        // Payload v2 de verdade: sem tudo que v3..v9 acrescentaram
+        // (pessoas/mercado/finanças, desenvolvimento/gerados, gestão,
+        // avatar/tema, táticas, aposentadoria e resíduo de moral).
+        val v3OnlyPrefixes = listOf(
+            "market.", "finance.", "development.", "generatedPlayer.",
+            "management.", "tactics.", "retirement.",
+            "career.managerAvatar", "career.managerThemeId",
+        )
         val v3OnlySuffixes = listOf(
             ".injuryDays", ".injuryCause", ".injuryOccurredEpochDay",
             ".sellOnPercent", ".sellOnClubId", ".accumulatedFatigue",
             ".squadRole", ".promisedMinutes", ".promiseDebtMinutes",
             ".tacticalFamiliarity", ".transferListed", ".loanListed",
             ".loan=", ".cohesion", ".lastStartingXi", ".finance=",
-            ".financialHealth",
+            ".financialHealth", ".currentAttributes", ".acuteLoadMilli",
+            ".chronicLoadMilli", ".developmentProgressMilli",
+            ".lastTrainingEpochDay", ".moraleProgressMilli",
         )
         val payload = lines.drop(checksumIndex + 1)
             .filter { line ->
@@ -353,6 +362,14 @@ class PeopleMarketFinanceIntegrationTest {
         assertEquals(0, player.accumulatedFatigue)
         assertEquals(SquadRole.ROTATION, player.squadRole)
         assertEquals(0L, decoded.state.clubs.values.first().finance.transferBudgetEur)
+        assertEquals(0, player.moraleProgressMilli)
+        assertTrue(decoded.state.development.clubs.isEmpty())
+        assertTrue(decoded.state.generatedPlayers.isEmpty())
+        assertTrue(decoded.state.management.boards.isEmpty())
+        assertTrue(decoded.state.tactics.isEmpty())
+        assertTrue(decoded.state.retirement.announcements.isEmpty())
+        assertNull(decoded.state.managerAvatar)
+        assertNull(decoded.state.managerThemeId)
         // Folha continua legível depois da migração.
         assertTrue(
             FinanceEngine.wageBillWeeklyEur(

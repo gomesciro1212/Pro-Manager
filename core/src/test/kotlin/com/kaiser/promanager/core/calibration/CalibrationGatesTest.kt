@@ -28,7 +28,7 @@ class CalibrationGatesTest {
         assertEquals(report.results.size, report.passed)
         val text = report.renderText()
         assertTrue(text.contains("TODOS APROVADOS"))
-        assertTrue(text.contains("Gols por jogo: 2.65 gols (faixa 2.50..2.80 gols)"))
+        assertTrue(text.contains("Gols por jogo: 2,65 gols (faixa 2,50..2,80 gols)"))
         assertTrue(text.contains("alvos iniciais a validar"))
     }
 
@@ -50,7 +50,7 @@ class CalibrationGatesTest {
         assertFalse(report.allPassed)
         assertEquals(2, report.failed)
         val text = report.renderText()
-        assertTrue(text.contains("[REPROVADO] Gols por jogo: 3.40"))
+        assertTrue(text.contains("[REPROVADO] Gols por jogo: 3,40"))
         assertTrue(text.contains("NÃO APROVADO"))
     }
 

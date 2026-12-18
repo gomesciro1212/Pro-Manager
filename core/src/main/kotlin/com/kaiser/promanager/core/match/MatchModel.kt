@@ -114,6 +114,30 @@ data class TeamMatchInput(
         (starters + bench).firstOrNull { it.playerId == playerId }
 }
 
+/**
+ * Placar agregado do confronto antes desta partida (jogo de volta de
+ * mata-mata ida/volta), na perspectiva mandante/visitante DESTA partida.
+ * Sem isto o motor só enxerga o placar do jogo: volta decisiva que empata
+ * o agregado (ida 2x0, volta 0x2) não gerava disputa de pênaltis e o
+ * confronto ficava sem vencedor. Jogo único e ida usam [NONE].
+ */
+data class AggregateScoreBeforeMatch(
+    val homeGoals: Int = 0,
+    val awayGoals: Int = 0,
+) {
+    init {
+        require(homeGoals >= 0 && awayGoals >= 0) {
+            "AggregateScoreBeforeMatch: gols negativos $homeGoals x $awayGoals"
+        }
+    }
+
+    val isEmpty: Boolean get() = homeGoals == 0 && awayGoals == 0
+
+    companion object {
+        val NONE: AggregateScoreBeforeMatch = AggregateScoreBeforeMatch()
+    }
+}
+
 /** Contexto da partida que não é dos times. */
 data class MatchContext(
     /** Jogo em campo neutro: sem vantagem de mando. */
@@ -128,6 +152,12 @@ data class MatchContext(
     val extraTimeMinutes: Int = 0,
     /** Importância 0..100 (final > jogo comum): mexe em ritmo e cartões. */
     val importance: Int = 50,
+    /**
+     * Agregado do confronto antes do apito inicial (volta de ida/volta).
+     * Com [requiresWinner], prorrogação e pênaltis decidem pelo agregado
+     * empatado, não só pelo placar desta partida.
+     */
+    val aggregateBefore: AggregateScoreBeforeMatch = AggregateScoreBeforeMatch.NONE,
 ) {
     init {
         require(importance in 0..100) { "MatchContext.importance fora de 0..100: $importance" }
@@ -136,6 +166,9 @@ data class MatchContext(
         }
         require(extraTimeMinutes == 0 || requiresWinner) {
             "MatchContext: prorrogação exige requiresWinner"
+        }
+        require(aggregateBefore.isEmpty || requiresWinner) {
+            "MatchContext: agregado de confronto exige requiresWinner"
         }
     }
 
@@ -360,14 +393,25 @@ data class MatchResultDetail(
     val awayPresetId: String,
     /** Houve prorrogação (empate aos 90 em competição que a pede). */
     val extraTimePlayed: Boolean = false,
+    /**
+     * Agregado do confronto antes desta partida, ecoado do contexto:
+     * é o que legitima [penaltyWinnerSide] com placar decisivo na volta
+     * (agregado empatado) para quem consome o detalhe.
+     */
+    val aggregateBefore: AggregateScoreBeforeMatch = AggregateScoreBeforeMatch.NONE,
     /** Minuto do apito final: 90, ou 120 com prorrogação. */
     val endMinute: Int = 90,
 ) {
+    /** Vencedor do confronto: agregado (volta) ou placar (jogo único). */
     val winnerSide: MatchSide?
-        get() = when {
-            homeGoals > awayGoals -> MatchSide.HOME
-            awayGoals > homeGoals -> MatchSide.AWAY
-            else -> penaltyWinnerSide
+        get() {
+            val aggregateHome = homeGoals + aggregateBefore.homeGoals
+            val aggregateAway = awayGoals + aggregateBefore.awayGoals
+            return when {
+                aggregateHome > aggregateAway -> MatchSide.HOME
+                aggregateAway > aggregateHome -> MatchSide.AWAY
+                else -> penaltyWinnerSide
+            }
         }
 }
 
