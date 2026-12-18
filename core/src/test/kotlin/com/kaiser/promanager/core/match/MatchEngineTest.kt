@@ -594,7 +594,7 @@ class MatchEngineTest {
         // de consequências nas pessoas e perde lesão/suspensão.
         for (seed in 0L until 300L) {
             val result = detailedSuccess(input(), seed = seed)
-            for (outcome in result.homeOutcomes + result.awayOutcomes) {
+            for (outcome in result.playerOutcomes) {
                 assertTrue(
                     "seed $seed: titular com 0 minutos",
                     !outcome.started || outcome.minutesPlayed > 0,
