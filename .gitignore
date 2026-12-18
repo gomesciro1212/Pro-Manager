@@ -1,0 +1,53 @@
+# Pro Manager — .gitignore (Android/Kotlin/Gradle)
+# Regra: ignorar saída de build e estado local; NUNCA ignorar o que o
+# projeto precisa versionar (wrapper, version catalog, dados, assets).
+
+# Gradle
+.gradle/
+**/build/
+!gradle/wrapper/gradle-wrapper.jar
+gradle-app.setting
+.gradletasknamecache
+
+# Android
+local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+bin/
+gen/
+out/
+proguard/
+*.log
+.navigation/
+lint/generated/
+
+# Assinatura — keystore única vive em secrets do GitHub, nunca no repo
+*.jks
+*.keystore
+keystore.properties
+signing.properties
+
+# Kotlin / JVM
+.kotlin/
+*.hprof
+
+# Sistema operacional e editores
+.DS_Store
+Thumbs.db
+.vscode/
+*.swp
+*~
+
+# NÃO ignorar de propósito (versionar sempre):
+# - gradle/wrapper/gradle-wrapper.jar e gradle-wrapper.properties
+# - gradle/libs.versions.toml (version catalog)
+# - pacote de dados versionado (JSON) e assets auditados (PNG)
+# - .github/workflows/*.yml
