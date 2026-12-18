@@ -357,7 +357,7 @@ class PeopleMarketFinanceIntegrationTest {
         assertTrue(
             FinanceEngine.wageBillWeeklyEur(
                 decoded.state,
-                decoded.state.currentClubId,
+                requireNotNull(decoded.state.currentClubId),
             ) > 0L,
         )
     }

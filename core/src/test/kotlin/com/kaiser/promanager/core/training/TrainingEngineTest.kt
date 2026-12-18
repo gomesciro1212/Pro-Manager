@@ -125,7 +125,7 @@ class TrainingEngineTest {
     )
 
     private fun developmentWithStaff(
-        vararg clubIds: ClubId,
+        clubIds: List<ClubId>,
         assistantQuality: Int = 60,
         youthCoachQuality: Int = 60,
         fitnessCoachQuality: Int = 60,
@@ -1007,13 +1007,13 @@ class TrainingEngineTest {
 
         val weakStaff = simulate(
             developmentWithStaff(
-                clubA, assistantQuality = 35, youthCoachQuality = 35,
+                listOf(clubA), assistantQuality = 35, youthCoachQuality = 35,
                 fitnessCoachQuality = 35, facilitiesLevel = 1,
             ),
         )
         val strongStaff = simulate(
             developmentWithStaff(
-                clubA, assistantQuality = 90, youthCoachQuality = 90,
+                listOf(clubA), assistantQuality = 90, youthCoachQuality = 90,
                 fitnessCoachQuality = 90, facilitiesLevel = 5,
             ),
         )

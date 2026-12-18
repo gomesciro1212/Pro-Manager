@@ -28,29 +28,29 @@ import com.kaiser.promanager.core.presentation.theme.VisualThemes
 internal object CareerCreationFixture {
 
 
-    private lateinit var englishClub: ClubId
-    private lateinit var brazilianClub: ClubId
-    private lateinit var estadualOnlyClub: ClubId
+    private var englishClub: ClubId? = null
+    private var brazilianClub: ClubId? = null
+    private var estadualOnlyClub: ClubId? = null
 
     /** Clube inglês de teste: 8º da Championship (perfil do 1º playtest). */
     val englishClubId: ClubId
         get() {
             input
-            return englishClub
+            return requireNotNull(englishClub)
         }
 
     /** Clube brasileiro de teste: 1º do Brasileirão, disputa o Estadual 1. */
     val brazilianClubId: ClubId
         get() {
             input
-            return brazilianClub
+            return requireNotNull(brazilianClub)
         }
 
     /** Clube que só existe no Estadual: não pode ser escolhido. */
     val estadualOnlyClubId: ClubId
         get() {
             input
-            return estadualOnlyClub
+            return requireNotNull(estadualOnlyClub)
         }
 
     val input: CareerCreationInput by lazy { buildInput() }
