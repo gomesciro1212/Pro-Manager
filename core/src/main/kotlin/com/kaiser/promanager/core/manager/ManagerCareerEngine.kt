@@ -64,6 +64,17 @@ object ManagerCareerEngine {
     /** Dias sem nova proposta de um clube que o usuário recusou/deixou vencer. */
     const val OFFER_COOLDOWN_DAYS: Long = 30L
 
+    /**
+     * Intervalo mínimo entre propostas a treinador empregado, de qualquer
+     * clube. Sem ele, proposta vencida em 7 dias era substituída no dia
+     * seguinte por outro clube (cooldown era só por clube): a remedição
+     * do harness contou 13 propostas/temporada ao usuário empregado,
+     * acima do teto de 12 do portão. Com 45 dias, o teto teórico cai
+     * para ~8/temporada. Desempregado não tem intervalo: porta aberta
+     * continua sendo a regra para quem está sem clube.
+     */
+    const val EMPLOYED_OFFER_INTERVAL_DAYS: Long = 45L
+
     // ------------------------------------------------------------ histórico
 
     /** Partida do treinador, para agregado e recordes. Idempotente por [key]. */
@@ -423,6 +434,14 @@ object ManagerCareerEngine {
             .toSet()
         val unemployedDays = market.userUnemployedSinceEpochDay
             ?.let { maxOf(0L, currentEpochDay - it) }
+        if (unemployedDays == null) {
+            val lastOfferDay = market.userOffers.maxOfOrNull { it.offeredEpochDay }
+            if (lastOfferDay != null &&
+                currentEpochDay - lastOfferDay < EMPLOYED_OFFER_INTERVAL_DAYS
+            ) {
+                return GenerateOffersResult(market, emptyList())
+            }
+        }
         val userClubReputation = market.userClubId
             ?.let { market.club(it)?.clubReputation }
         val candidates = market.vacantClubs.filter {

@@ -1229,4 +1229,51 @@ class MarketEngineTest {
             runB.players.mapValues { it.value.clubId },
         )
     }
+
+    @Test
+    fun `cpu renova contrato vencendo e nao toca no clube do usuario`() {
+        val clubs = listOf(TestWorld.club(1L), TestWorld.club(2L))
+        val (squad1, bases1) = TestWorld.squad(1L, firstId = 100L, count = 22)
+        val (squad2raw, bases2) = TestWorld.squad(2L, firstId = 200L, count = 22)
+        // Elenco da CPU com contrato vencendo na próxima temporada.
+        val squad2 = squad2raw.mapValues { (_, player) ->
+            player.copy(
+                contract = player.contract?.copy(untilSeasonYear = seasonYear + 1),
+            )
+        }
+        val squad1Expiring = squad1.mapValues { (_, player) ->
+            player.copy(
+                contract = player.contract?.copy(untilSeasonYear = seasonYear + 1),
+            )
+        }
+        var career = TestWorld.career(
+            clubs = clubs.map { it.first },
+            players = squad1Expiring + squad2,
+            currentClubId = 1L,
+        )
+        val playerBases = bases1 + bases2
+        val clubBases = clubs.associate { it.second.id to it.second }
+        // Uma semana de dias garante a revisão semanal do clube da CPU.
+        for (offset in 0 until 7) {
+            career = MarketEngine.processDay(
+                career, GameDate(2026, 10, 5).plusDays(offset), seasonYear,
+                playerBases, clubBases,
+                DeterministicRng(7L).stream("market"), aiEnabled = true,
+            )
+        }
+        val renewedCpu = career.players.values.count {
+            it.clubId == ClubId(2L) &&
+                (it.contract?.untilSeasonYear ?: 0) > seasonYear + 1
+        }
+        assertTrue("CPU não renovou ninguém: $renewedCpu", renewedCpu >= 1)
+        assertTrue(
+            career.market.negotiations.any { it.kind == NegotiationKind.RENEWAL },
+        )
+        // Clube do usuário: nenhum contrato mexido pela IA.
+        assertTrue(
+            career.players.values
+                .filter { it.clubId == ClubId(1L) }
+                .all { it.contract?.untilSeasonYear == seasonYear + 1 },
+        )
+    }
 }

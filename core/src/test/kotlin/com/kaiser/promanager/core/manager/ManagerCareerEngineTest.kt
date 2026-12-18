@@ -820,4 +820,41 @@ class ManagerCareerEngineTest {
         val managersInClubs = later.market.clubs.mapNotNull { it.managerId }
         assertEquals(managersInClubs.size, managersInClubs.distinct().size)
     }
+
+    @Test
+    fun `empregado tem intervalo minimo entre propostas de qualquer clube`() {
+        val generated = ManagerCareerEngine.generateUserOffers(
+            employedMarket(),
+            history(reputation = 62),
+            day,
+            seed = 42L,
+        )
+        assertEquals(1, generated.offersAdded.size)
+        val offer = generated.offersAdded[0]
+        val declined = ManagerCareerEngine.respondToOffer(
+            generated.market,
+            history(reputation = 62),
+            offer.id,
+            accept = false,
+            currentEpochDay = day + 1L,
+        ) as ManagerCareerEngine.OfferResult.Success
+
+        // Dentro do intervalo, nenhum clube propõe (não só o recusado).
+        val tooSoon = ManagerCareerEngine.generateUserOffers(
+            declined.market,
+            history(reputation = 62),
+            day + ManagerCareerEngine.EMPLOYED_OFFER_INTERVAL_DAYS - 1L,
+            seed = 42L,
+        )
+        assertTrue(tooSoon.offersAdded.isEmpty())
+
+        // Passado o intervalo e o cooldown do clube, proposta volta.
+        val later = ManagerCareerEngine.generateUserOffers(
+            declined.market,
+            history(reputation = 62),
+            day + ManagerCareerEngine.EMPLOYED_OFFER_INTERVAL_DAYS,
+            seed = 42L,
+        )
+        assertEquals(1, later.offersAdded.size)
+    }
 }

@@ -427,27 +427,55 @@ data class StaffState(
     private companion object {
         val membersCache = ValidationCache()
         val clubMemoryCache = ValidationCache()
+
+        /**
+         * Índice por clube de uma entrada, por identidade do mapa de
+         * membros (mesma convenção/ressalva do ValidationCache). Sem
+         * ele, cada leitura de qualidade de staff varria os ~1,3 mil
+         * membros da comissão — era ~16% do tempo da simulação no
+         * profile, via sincronização diária da gestão.
+         */
+        var indexedMembersMap: Map<String, StaffMember>? = null
+        var indexedMembersSize: Int = -1
+        var membersByClub: Map<ClubId, List<StaffMember>> = emptyMap()
+    }
+
+    /** Membros agrupados por clube, cada lista em ordem papel/ID. */
+    private fun indexedByClub(): Map<ClubId, List<StaffMember>> {
+        synchronized(Companion) {
+            if (indexedMembersMap === members && indexedMembersSize == members.size) {
+                return membersByClub
+            }
+            val grouped = members.values.groupBy { it.clubId }
+                .mapValues { (_, clubMembers) ->
+                    java.util.Collections.unmodifiableList(
+                        clubMembers.sortedWith(
+                            compareBy({ it.role.ordinal }, { it.id }),
+                        ),
+                    )
+                }
+            indexedMembersMap = members
+            indexedMembersSize = members.size
+            membersByClub = grouped
+            return grouped
+        }
     }
 
     /** Membros do clube em ordem estável: papel, depois ID. */
     fun membersOf(clubId: ClubId): List<StaffMember> =
-        members.values
-            .filter { it.clubId == clubId }
-            .sortedWith(compareBy({ it.role.ordinal }, { it.id }))
+        indexedByClub()[clubId] ?: emptyList()
 
     /** O membro de um papel de vaga única; `null` = vaga aberta. */
     fun memberInRole(clubId: ClubId, role: StaffRole): StaffMember? =
-        members.values
-            .filter { it.clubId == clubId && it.role == role }
-            .minByOrNull { it.id }
+        membersOf(clubId).firstOrNull { it.role == role }
 
     /** Olheiros do clube, melhor qualidade primeiro (desempate por ID). */
     fun scoutsOf(clubId: ClubId): List<StaffMember> =
-        members.values
-            .filter { it.clubId == clubId && it.role.isScout }
+        membersOf(clubId)
+            .filter { it.role.isScout }
             .sortedWith(compareByDescending<StaffMember> { it.quality }.thenBy { it.id })
 
     /** Clubes com alguma comissão registrada, em ordem de ID. */
     fun clubIds(): List<ClubId> =
-        members.values.map { it.clubId }.distinct().sortedBy { it.value }
+        indexedByClub().keys.sortedBy { it.value }
 }

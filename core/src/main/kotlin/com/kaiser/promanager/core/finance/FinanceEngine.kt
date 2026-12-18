@@ -119,9 +119,56 @@ object FinanceEngine {
     internal fun wageShareEur(wageEur: Long, sharePercent: Int): Long =
         wageEur * sharePercent.toLong() / 100L
 
+    /**
+     * Cache de uma entrada das folhas de todos os clubes, por identidade
+     * do mapa de jogadores (estado imutável por convenção, mesma
+     * ressalva do ValidationCache: mutação no lugar da mesma instância
+     * com o mesmo tamanho não recalcula). Sem ele, cada leitura de
+     * margem/saúde varria os ~5 mil jogadores do mundo, e laços por
+     * clube (saúde semanal, elegibilidade da IA) pagavam 170 varreduras
+     * pelo mesmo estado. O cálculo em lote é a mesma aritmética de
+     * [wageContributionWeeklyEur] somada por clube de uma vez.
+     */
+    private var cachedPlayersMap: Map<PlayerId, PlayerCareerState>? = null
+    private var cachedPlayersSize: Int = -1
+    private var cachedWageBills: Map<ClubId, Long> = emptyMap()
+
     /** Folha salarial semanal total do clube, já com divisão de empréstimos. */
-    fun wageBillWeeklyEur(career: CareerState, clubId: ClubId): Long =
-        career.players.values.sumOf { wageContributionWeeklyEur(it, clubId) }
+    fun wageBillWeeklyEur(career: CareerState, clubId: ClubId): Long {
+        val players = career.players
+        synchronized(this) {
+            if (cachedPlayersMap === players && cachedPlayersSize == players.size) {
+                return cachedWageBills[clubId] ?: 0L
+            }
+            val bills = HashMap<ClubId, Long>()
+            for (player in players.values) {
+                val wage = player.contract?.weeklyWageEur ?: continue
+                val loan = player.loan
+                val club = player.clubId
+                when {
+                    club != null && loan == null ->
+                        bills[club] = (bills[club] ?: 0L) + wage
+                    club != null && loan != null -> {
+                        val share = wageShareEur(wage, loan.wageSharePercent)
+                        bills[club] = (bills[club] ?: 0L) + share
+                        if (loan.parentClubId != club) {
+                            bills[loan.parentClubId] =
+                                (bills[loan.parentClubId] ?: 0L) + (wage - share)
+                        }
+                    }
+                    club == null && loan != null -> {
+                        val share = wageShareEur(wage, loan.wageSharePercent)
+                        bills[loan.parentClubId] =
+                            (bills[loan.parentClubId] ?: 0L) + (wage - share)
+                    }
+                }
+            }
+            cachedPlayersMap = players
+            cachedPlayersSize = players.size
+            cachedWageBills = bills
+            return bills[clubId] ?: 0L
+        }
+    }
 
     /**
      * Folha semanal da comissão técnica do clube. Zero sem gestão

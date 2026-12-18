@@ -1093,9 +1093,34 @@ object StaffEngine {
     // Custo semanal e espelhos para os sistemas existentes
     // ------------------------------------------------------------------
 
+    /**
+     * Cache de uma entrada da folha de staff de todos os clubes, por
+     * identidade do mapa de membros (mesma convenção/ressalva do cache
+     * de folha de jogadores em FinanceEngine). Sem ele, cada leitura de
+     * margem/saúde varria os ~1,3 mil membros da comissão.
+     */
+    private var cachedMembersMap: Map<String, StaffMember>? = null
+    private var cachedMembersSize: Int = -1
+    private var cachedWeeklyCosts: Map<ClubId, Long> = emptyMap()
+
     /** Folha semanal total da comissão do clube, em euros. */
-    fun weeklyCostEur(state: StaffState, clubId: ClubId): Long =
-        state.membersOf(clubId).sumOf { it.weeklyWageEur }
+    fun weeklyCostEur(state: StaffState, clubId: ClubId): Long {
+        val members = state.members
+        synchronized(this) {
+            if (cachedMembersMap === members && cachedMembersSize == members.size) {
+                return cachedWeeklyCosts[clubId] ?: 0L
+            }
+            val costs = HashMap<ClubId, Long>()
+            for (member in members.values) {
+                costs[member.clubId] = (costs[member.clubId] ?: 0L) +
+                    member.weeklyWageEur
+            }
+            cachedMembersMap = members
+            cachedMembersSize = members.size
+            cachedWeeklyCosts = costs
+            return costs[clubId] ?: 0L
+        }
+    }
 
     /** Folha semanal por papel (todos os papéis, zero onde não há ninguém). */
     fun weeklyCostByRoleEur(state: StaffState, clubId: ClubId): Map<StaffRole, Long> {

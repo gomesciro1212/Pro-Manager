@@ -6,6 +6,7 @@ import com.kaiser.promanager.core.competition.GameDate
 import com.kaiser.promanager.core.finance.FinanceEngine
 import com.kaiser.promanager.core.market.MarketEngine
 import com.kaiser.promanager.core.model.ClubId
+import com.kaiser.promanager.core.model.NegotiationKind
 import com.kaiser.promanager.core.model.CompetitionId
 import com.kaiser.promanager.core.model.FinanceEntryType
 import com.kaiser.promanager.core.model.FinancialHealth
@@ -674,6 +675,11 @@ object SeasonHarness {
     private fun marketWindowReports(world: SeasonWorldState): List<MarketWindowReport> {
         val grouped = LinkedHashMap<String, MutableList<Long>>()
         for (record in world.career.market.history) {
+            // Renovação não é movimentação de janela: jogador não troca
+            // de clube. Contá-la inflava o portão de movimentações
+            // quando a CPU passou a renovar contratos (medição errada,
+            // faixa do portão inalterada).
+            if (record.kind == NegotiationKind.RENEWAL) continue
             val date = GameDate.fromEpochDay(record.epochDay)
             val window = MarketEngine.windowAt(date) ?: "OUTSIDE"
             val key = "$window-${date.year}"

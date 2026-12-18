@@ -801,15 +801,22 @@ object ScoutingEngine {
                 entry.lastObservedEpochDay >= date.epochDay - 180L ||
                 key in scouting.shortlist
         }
-        val protectedKeys = mutableSetOf<String>()
-        protectedKeys += scouting.shortlist.keys
-        for (mission in missions.values) {
-            if (mission.completed) continue
-            for (targetId in mission.targetPlayerIds) {
-                protectedKeys += "${mission.clubId.value}:${targetId.value}"
+        // Chaves protegidas só são montadas se algum clube estourar o
+        // teto (contagem barata antes): no dia comum ninguém estoura e
+        // montar o conjunto era trabalho diário jogado fora.
+        val knowledge = if (knowledgeCapExceeded(retained)) {
+            val protectedKeys = mutableSetOf<String>()
+            protectedKeys += scouting.shortlist.keys
+            for (mission in missions.values) {
+                if (mission.completed) continue
+                for (targetId in mission.targetPlayerIds) {
+                    protectedKeys += "${mission.clubId.value}:${targetId.value}"
+                }
             }
+            capKnowledgePerClub(retained, protectedKeys)
+        } else {
+            retained
         }
-        val knowledge = capKnowledgePerClub(retained, protectedKeys)
         if (missions.size == scouting.missions.size &&
             knowledge.size == scouting.knowledge.size
         ) {
@@ -827,6 +834,19 @@ object ScoutingEngine {
      * protegidos ficam sempre e as vagas restantes vão para os de
      * maior conhecimento, com desempate determinístico.
      */
+    /** Algum clube acima de [MAX_KNOWLEDGE_PER_CLUB]? Contagem sem listas. */
+    private fun knowledgeCapExceeded(
+        knowledge: Map<String, PlayerKnowledgeState>,
+    ): Boolean {
+        val counts = HashMap<ClubId, Int>()
+        for (entry in knowledge.values) {
+            val count = (counts[entry.clubId] ?: 0) + 1
+            if (count > MAX_KNOWLEDGE_PER_CLUB) return true
+            counts[entry.clubId] = count
+        }
+        return false
+    }
+
     private fun capKnowledgePerClub(
         knowledge: Map<String, PlayerKnowledgeState>,
         protectedKeys: Set<String>,
@@ -940,6 +960,19 @@ object ScoutingEngine {
         observedToday: MutableSet<String>,
     ): CareerState {
         var result = career
+        // Observações do dia acumulam num overlay e fundem no mapa de
+        // conhecimento uma vez só (antes de relatórios de conclusão e
+        // no fim): copiar o mapa inteiro (~6,6 mil entradas) a cada
+        // observação era o maior custo do scout no profile. A ordem de
+        // inserção resultante é a mesma da aplicação sequencial.
+        val pendingKnowledge = LinkedHashMap<String, PlayerKnowledgeState>()
+        fun flushKnowledge() {
+            if (pendingKnowledge.isEmpty()) return
+            val merged = LinkedHashMap(result.development.scouting.knowledge)
+            merged.putAll(pendingKnowledge)
+            pendingKnowledge.clear()
+            result = updateScouting(result) { it.copy(knowledge = merged) }
+        }
         val missionIds = result.development.scouting.missions.values
             .filter { !it.completed }
             .map { it.missionId }
@@ -961,11 +994,12 @@ object ScoutingEngine {
             if (date.epochDay <= mission.endsEpochDay) {
                 result = runMissionDay(
                     result, date, mission, scout, playerBases, clubBases, leagueBases,
-                    observedToday,
+                    observedToday, pendingKnowledge,
                 )
             }
             val current = result.development.scouting.missions[missionId] ?: continue
             if (date.epochDay >= current.endsEpochDay && !current.completed) {
+                flushKnowledge()
                 result = updateScouting(result) { state ->
                     state.copy(
                         missions = state.missions +
@@ -985,6 +1019,7 @@ object ScoutingEngine {
                 }
             }
         }
+        flushKnowledge()
         return result
     }
 
@@ -997,6 +1032,7 @@ object ScoutingEngine {
         clubBases: Map<ClubId, ClubBase>,
         leagueBases: Map<LeagueId, LeagueBase>,
         observedToday: MutableSet<String>,
+        pendingKnowledge: MutableMap<String, PlayerKnowledgeState>,
     ): CareerState {
         var result = career
         var current = mission
@@ -1018,9 +1054,9 @@ object ScoutingEngine {
                     )
                 }
                 for (targetId in discovered.sortedBy { it.value }) {
-                    result = observeIfNeeded(
+                    observeIfNeeded(
                         result, date, scout, targetId, playerBases,
-                        current.regionCode, observedToday,
+                        current.regionCode, observedToday, pendingKnowledge,
                     )
                 }
             }
@@ -1035,9 +1071,9 @@ object ScoutingEngine {
                 targets[(start + it) % targets.size]
             }
             for (targetId in slice.sortedBy { it.value }) {
-                result = observeIfNeeded(
+                observeIfNeeded(
                     result, date, scout, targetId, playerBases,
-                    current.regionCode, observedToday,
+                    current.regionCode, observedToday, pendingKnowledge,
                 )
             }
         }
@@ -1052,19 +1088,23 @@ object ScoutingEngine {
         playerBases: Map<PlayerId, PlayerBase>,
         missionRegion: String,
         observedToday: MutableSet<String>,
-    ): CareerState {
+        pendingKnowledge: MutableMap<String, PlayerKnowledgeState>,
+    ) {
         val key = "${scout.clubId.value}:${playerId.value}"
-        if (key in observedToday) return career
-        val player = career.players[playerId] ?: return career
-        if (player.clubId == scout.clubId) return career
-        if (playerBases[playerId] == null) return career
-        val knowledge = knowledgeOf(career, scout.clubId, playerId)
+        if (key in observedToday) return
+        val player = career.players[playerId] ?: return
+        if (player.clubId == scout.clubId) return
+        if (playerBases[playerId] == null) return
+        val knowledge = pendingKnowledge[key] ?: knowledgeOf(career, scout.clubId, playerId)
         if (knowledge != null && knowledge.lastObservedEpochDay >= date.epochDay) {
             observedToday += key
-            return career
+            return
         }
         observedToday += key
-        return applyObservation(career, date, scout, playerId, playerBases, missionRegion)
+        val entry = computeObservation(
+            career, date, scout, playerId, playerBases, missionRegion, knowledge,
+        )
+        pendingKnowledge[entry.key] = entry
     }
 
     /**
@@ -1083,7 +1123,21 @@ object ScoutingEngine {
         if (scouting.knowledge.isEmpty()) return career
         var changed = false
         val updated = LinkedHashMap<String, PlayerKnowledgeState>()
-        for ((key, knowledge) in scouting.knowledge.entries.sortedBy { it.key }) {
+        // Ordem final é por chave; ordenar de novo todo dia é desperdício
+        // quando as chaves já estão ordenadas (caso comum após o
+        // primeiro decaimento, com cauda curta de observações novas).
+        val entries = scouting.knowledge.entries
+        var alreadySorted = true
+        var previousKey: String? = null
+        for (key in scouting.knowledge.keys) {
+            if (previousKey != null && previousKey > key) {
+                alreadySorted = false
+                break
+            }
+            previousKey = key
+        }
+        val orderedEntries = if (alreadySorted) entries else entries.sortedBy { it.key }
+        for ((key, knowledge) in orderedEntries) {
             if (key in observedToday || knowledge.knowledgeMilli == 0 ||
                 knowledge.lastObservedEpochDay >= date.epochDay
             ) {
@@ -1556,9 +1610,27 @@ object ScoutingEngine {
         playerBases: Map<PlayerId, PlayerBase>,
         missionRegion: String,
     ): CareerState {
+        val knowledge = computeObservation(
+            career, date, scout, playerId, playerBases, missionRegion,
+            knowledgeOf(career, scout.clubId, playerId),
+        )
+        return updateScouting(career) {
+            it.copy(knowledge = it.knowledge + (knowledge.key to knowledge))
+        }
+    }
+
+    /** Entrada de conhecimento resultante de uma observação (sem aplicar). */
+    private fun computeObservation(
+        career: CareerState,
+        date: GameDate,
+        scout: ScoutState,
+        playerId: PlayerId,
+        playerBases: Map<PlayerId, PlayerBase>,
+        missionRegion: String,
+        previous: PlayerKnowledgeState?,
+    ): PlayerKnowledgeState {
         val base = playerBases.getValue(playerId)
         val player = career.players.getValue(playerId)
-        val previous = knowledgeOf(career, scout.clubId, playerId)
         val oldK = previous?.knowledgeMilli ?: 0
         val specialtyMilli = when {
             scout.specialty == ScoutSpecialty.TACTICAL_FIT -> 1250
@@ -1576,7 +1648,7 @@ object ScoutingEngine {
         }
         val newK = min(1000, oldK + effectiveGain)
         val (potential, attributes) = buildEstimates(scout.clubId, base, player, newK)
-        val knowledge = PlayerKnowledgeState(
+        return PlayerKnowledgeState(
             clubId = scout.clubId,
             playerId = playerId,
             knowledgeMilli = newK,
@@ -1587,9 +1659,6 @@ object ScoutingEngine {
             confidence = maxConfidence(newK),
             presetFit = presetFitFor(career, scout.clubId, base, attributes),
         )
-        return updateScouting(career) {
-            it.copy(knowledge = it.knowledge + (knowledge.key to knowledge))
-        }
     }
 
     /**
@@ -1605,10 +1674,12 @@ object ScoutingEngine {
         k: Int,
     ): Pair<EstimateRange, Map<String, EstimateRange>> {
         val overall = player.currentOverall
+        // Prefixo do hash de viés é comum às 19 faixas do par
+        // clube/jogador: continua o FNV por nome de atributo (hash
+        // idêntico ao de stableHash("clube:jogador:chave")).
+        val hashPrefixState = fnvState("${clubId.value}:${base.id.value}:")
         val potential = estimateRange(
-            clubId = clubId,
-            playerId = base.id,
-            key = "potential",
+            hash = stableHashFromState(hashPrefixState, "potential"),
             truth = player.currentPotential,
             prior = priorPotential(overall, base.age),
             k = k,
@@ -1617,9 +1688,7 @@ object ScoutingEngine {
         val attributes = attributeTruths(player.currentAttributes ?: base.attributes)
             .associate { (name, truth) ->
                 name to estimateRange(
-                    clubId = clubId,
-                    playerId = base.id,
-                    key = name,
+                    hash = stableHashFromState(hashPrefixState, name),
                     truth = truth,
                     prior = ScoutingAttributePrior.prior(base, overall, name),
                     k = k,
@@ -1630,15 +1699,12 @@ object ScoutingEngine {
     }
 
     private fun estimateRange(
-        clubId: ClubId,
-        playerId: PlayerId,
-        key: String,
+        hash: Long,
         truth: Int,
         prior: Int,
         k: Int,
         minWidth: Int,
     ): EstimateRange {
-        val hash = stableHash("${clubId.value}:${playerId.value}:$key")
         // Viés fixo do par clube/jogador/atributo, -1000..1000 (milli),
         // com amplitude de ±8 pontos sem conhecimento, zerando em k=1000.
         val biasUnitMilli = (Math.floorMod(hash, 2001L) - 1000L).toInt()
@@ -1889,7 +1955,22 @@ object ScoutingEngine {
         // uma vez por linha em vez de varrer todos os jogadores por alvo
         // (mesma aritmética de lineNeed, resultado idêntico).
         val lineAverages = lineAveragesForClub(career, playerBases, mission.clubId)
-        val scored = mutableListOf<Pair<Int, PlayerId>>()
+        // Região normalizada uma vez e caches locais de normalização:
+        // playerInRegion normalizava nacionalidade/país por candidato.
+        val region = normalizeRegion(mission.regionCode)
+        val normalizedCache = HashMap<String, String>()
+        fun normalized(raw: String): String =
+            normalizedCache.getOrPut(raw) { normalizeRegion(raw) }
+        // Prefixo do hash de jitter é o mesmo para todo candidato:
+        // continua o FNV a partir do estado do prefixo (hash idêntico
+        // ao de stableHash("${mission.missionId}:${playerId.value}")).
+        val jitterPrefixState = fnvState("${mission.missionId}:")
+        // Top-[limit] limitado, sem ordenar o mundo inteiro para pegar
+        // 1-3 alvos: mesma ordem final (score desc, playerId asc).
+        val best = mutableListOf<Pair<Int, PlayerId>>()
+        fun isBetter(score: Int, playerId: PlayerId, other: Pair<Int, PlayerId>): Boolean =
+            score > other.first ||
+                (score == other.first && playerId.value < other.second.value)
         for ((playerId, player) in career.players) {
             if (playerId in already) continue
             if (player.clubId == mission.clubId) continue
@@ -1901,8 +1982,13 @@ object ScoutingEngine {
                 continue
             }
             if (!specialtyProfileMatches(mission.specialty, base)) continue
-            if (!playerInRegion(base, player, clubBases, leagueBases, mission.regionCode)) {
-                continue
+            if (region != "WORLD" &&
+                normalized(base.nationalityCode) != region
+            ) {
+                val clubId = player.clubId ?: continue
+                val country = leagueCountryOf(clubId, clubBases, leagueBases)
+                    ?: continue
+                if (normalized(country) != region) continue
             }
             val ageScore = when {
                 base.age <= 21 -> 60
@@ -1919,19 +2005,25 @@ object ScoutingEngine {
                 lineAverages[base.primaryPosition.line],
                 player.currentOverall,
             )
+            val baseScore = player.currentOverall * 10 + ageScore + need
+            // Jitter é 0..40: quem não alcança o pior do top nem com o
+            // jitter máximo não precisa do hash.
+            if (best.size == limit && baseScore + 40 < best.last().first) continue
             val jitter = Math.floorMod(
-                stableHash("${mission.missionId}:${playerId.value}"), 41L,
+                stableHashFromState(jitterPrefixState, playerId.value), 41L,
             ).toInt()
-            val score = player.currentOverall * 10 + ageScore + need + jitter
-            scored += score to playerId
+            val score = baseScore + jitter
+            if (best.size == limit && !isBetter(score, playerId, best.last())) {
+                continue
+            }
+            var insertAt = best.size
+            while (insertAt > 0 && isBetter(score, playerId, best[insertAt - 1])) {
+                insertAt--
+            }
+            best.add(insertAt, score to playerId)
+            if (best.size > limit) best.removeAt(best.lastIndex)
         }
-        return scored
-            .sortedWith(
-                compareByDescending<Pair<Int, PlayerId>> { it.first }
-                    .thenBy { it.second.value },
-            )
-            .take(limit)
-            .map { it.second }
+        return best.map { it.second }
     }
 
     /** Perfil de alvo da especialidade (filtro de descoberta da missão). */
@@ -2111,16 +2203,65 @@ object ScoutingEngine {
      * depender de `String.hashCode`. Mudar constantes muda estimativas de
      * saves existentes — tratar como versão do modelo de precisão.
      */
-    private fun stableHash(text: String): Long {
+    /** Estado FNV-1a após consumir [text] (sem o finalizador). */
+    private fun fnvState(text: String): Long {
         var hash = 0xcbf29ce484222325UL.toLong()
         for (byte in text.encodeToByteArray()) {
             hash = hash xor (byte.toLong() and 0xFFL)
             hash *= 0x100000001b3L
         }
+        return hash
+    }
+
+    private fun stableHashFinalize(state: Long): Long {
+        var hash = state
         hash = hash xor (hash ushr 33)
         hash *= 0xff51afd7ed558ccdUL.toLong()
         hash = hash xor (hash ushr 33)
         hash *= 0xc4ceb9fe1a85ec53UL.toLong()
         return hash xor (hash ushr 33)
+    }
+
+    private fun stableHash(text: String): Long = stableHashFinalize(fnvState(text))
+
+    /**
+     * Hash de `prefixo + sufixo decimal` continuando o FNV do prefixo:
+     * idêntico a `stableHash(prefixo + sufixo.toString())`, sem montar
+     * a string nem o array de bytes por candidato.
+     */
+    private fun stableHashFromState(prefixState: Long, suffix: Long): Long {
+        if (suffix == Long.MIN_VALUE) {
+            return stableHashFromState(prefixState, suffix.toString())
+        }
+        var hash = prefixState
+        var value = suffix
+        if (value < 0L) {
+            hash = hash xor '-'.code.toLong()
+            hash *= 0x100000001b3L
+            value = -value
+        }
+        // Dígitos decimais sem montar a string (String.valueOf era
+        // alocação por candidato no profile).
+        var divisor = 1L
+        while (value / divisor >= 10L) divisor *= 10L
+        while (divisor > 0L) {
+            val digit = (value / divisor).toInt()
+            hash = hash xor ('0'.code + digit).toLong()
+            hash *= 0x100000001b3L
+            value %= divisor
+            divisor /= 10L
+        }
+        return stableHashFinalize(hash)
+    }
+
+    /** Idem, com sufixo textual ASCII (dígitos, '-', nomes de atributo). */
+    private fun stableHashFromState(prefixState: Long, suffix: String): Long {
+        var hash = prefixState
+        for (char in suffix) {
+            // Sufixo ASCII: byte UTF-8 é o próprio código do caractere.
+            hash = hash xor char.code.toLong()
+            hash *= 0x100000001b3L
+        }
+        return stableHashFinalize(hash)
     }
 }

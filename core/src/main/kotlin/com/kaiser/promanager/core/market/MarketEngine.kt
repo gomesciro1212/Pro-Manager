@@ -81,6 +81,15 @@ object MarketEngine {
     private const val SUMMER_EXPIRY_DAYS: Int = 14
     private const val JANUARY_EXPIRY_DAYS: Int = 7
 
+    /** Revisão de renovações da CPU: cada clube é revisto 1x por semana. */
+    const val AI_RENEWAL_REVIEW_PERIOD_DAYS: Long = 7L
+
+    /** Teto de renovações tentadas por clube em cada revisão semanal. */
+    const val AI_RENEWAL_MAX_PER_REVIEW: Int = 2
+
+    /** Dias sem nova tentativa após uma renovação recusada/expirada. */
+    const val AI_RENEWAL_RETRY_COOLDOWN_DAYS: Long = 90L
+
     /**
      * Janela universal vigente na data: verão de 1º de julho a 1º de
      * setembro (inclusive), janeiro de 1 a 31. Fora disso, `null`.
@@ -492,6 +501,7 @@ object MarketEngine {
         // A trava de um-dia é só da IA: manutenção sem IA não consome o dia.
         val alreadyProcessed = date.epochDay <= result.market.lastProcessedEpochDay
         if (aiEnabled && !alreadyProcessed) {
+            result = runAiRenewals(result, date, seasonYear, playerBases)
             result = runAiMarket(result, date, seasonYear, playerBases, clubBases, rng)
             result = result.copy(
                 market = result.market.copy(lastProcessedEpochDay = date.epochDay),
@@ -837,6 +847,116 @@ object MarketEngine {
         val base: PlayerBase,
         val utility: Double,
     )
+
+    /**
+     * Renovação de contratos pela CPU — a peça que faltava: sem ela,
+     * nenhum clube renovava e todo contrato vencia em massa no rollover
+     * de 1º de julho, inflando o pool de agentes livres (remedição do
+     * harness: 474 livres, 9,04% do mundo, teto do portão 8%).
+     *
+     * Cada clube da CPU é revisto uma vez por semana (rotação
+     * determinística por índice do clube e dia) e tenta renovar, pelo
+     * mesmo [renewContract] validado do usuário, até
+     * [AI_RENEWAL_MAX_PER_REVIEW] jogadores importantes com contrato
+     * vencendo nesta ou na próxima temporada (`untilSeasonYear -
+     * seasonYear <= 1`): papel de titular absoluto/titular ou overall
+     * no nível do elenco, idade até 32 (goleiro 34), não listado para
+     * transferência. Oferta de +10% de salário (o degrau de
+     * alavancagem da decisão do jogador) e 4 anos até os 28, 3 anos
+     * depois — prazo que tira o jogador da faixa de vencimento por
+     * mais de uma temporada, sem ciclo anual de reajuste. Recusa entra em cooldown de
+     * [AI_RENEWAL_RETRY_COOLDOWN_DAYS] dias para não gerar negociação
+     * nova toda semana. Clube do usuário nunca é tocado: renovar o
+     * elenco dele é decisão dele.
+     */
+    private fun runAiRenewals(
+        career: CareerState,
+        date: GameDate,
+        seasonYear: Int,
+        playerBases: Map<PlayerId, PlayerBase>,
+    ): CareerState {
+        val clubIds = career.clubs.keys
+            .filter { it != career.currentClubId }
+            .sortedBy { it.value }
+        if (clubIds.isEmpty()) return career
+        val reviewSlot = Math.floorMod(date.epochDay, AI_RENEWAL_REVIEW_PERIOD_DAYS)
+        val clubsToday = clubIds.filterIndexed { index, _ ->
+            Math.floorMod(index.toLong(), AI_RENEWAL_REVIEW_PERIOD_DAYS) == reviewSlot
+        }
+        if (clubsToday.isEmpty()) return career
+
+        // Tentativas recentes de renovação (cooldown) e negociações
+        // ativas por jogador, numa varredura só.
+        val recentRenewalAttempt = HashSet<PlayerId>()
+        val activeNegotiationPlayers = HashSet<PlayerId>()
+        for (negotiation in career.market.negotiations) {
+            if (negotiation.status.isActive) {
+                activeNegotiationPlayers += negotiation.playerId
+            }
+            if (negotiation.kind == NegotiationKind.RENEWAL &&
+                date.epochDay - negotiation.openedEpochDay <
+                AI_RENEWAL_RETRY_COOLDOWN_DAYS
+            ) {
+                recentRenewalAttempt += negotiation.playerId
+            }
+        }
+        val playersByClub = career.players.values.groupBy { it.clubId }
+
+        var result = career
+        for (clubId in clubsToday) {
+            val squad = (playersByClub[clubId] ?: emptyList())
+                .filter { it.squadRole != SquadRole.YOUTH && it.loan == null }
+            if (squad.isEmpty()) continue
+            val level = squad.sortedByDescending { it.currentOverall }.take(18)
+                .sumOf { it.currentOverall }.toDouble() / min(18, squad.size)
+            val candidates = squad.filter { player ->
+                val contract = player.contract ?: return@filter false
+                if (contract.untilSeasonYear - seasonYear > 1) return@filter false
+                if (player.transferListed) return@filter false
+                if (player.playerId in recentRenewalAttempt) return@filter false
+                if (player.playerId in activeNegotiationPlayers) return@filter false
+                val base = playerBases[player.playerId] ?: return@filter false
+                val ageLimit = if (base.primaryPosition.line ==
+                    com.kaiser.promanager.core.model.PositionLine.GOALKEEPER
+                ) {
+                    34
+                } else {
+                    32
+                }
+                if (base.age > ageLimit) return@filter false
+                player.squadRole == SquadRole.KEY_PLAYER ||
+                    player.squadRole == SquadRole.FIRST_TEAM ||
+                    player.currentOverall >= level - 1.0
+            }.sortedWith(
+                compareByDescending<PlayerCareerState> { it.currentOverall }
+                    .thenBy { it.playerId.value },
+            ).take(AI_RENEWAL_MAX_PER_REVIEW)
+            for (player in candidates) {
+                val current = result.players[player.playerId] ?: continue
+                val contract = current.contract ?: continue
+                if (current.clubId != clubId) continue
+                val base = playerBases[player.playerId] ?: continue
+                val offeredWage = max(
+                    (contract.weeklyWageEur * 1.10).toLong(),
+                    contract.weeklyWageEur + 1_000L,
+                )
+                val outcome = renewContract(
+                    career = result,
+                    date = date,
+                    seasonYear = seasonYear,
+                    playerId = player.playerId,
+                    weeklyWageEur = offeredWage,
+                    years = if (base.age <= 28) 4 else 3,
+                    releaseClauseEur = contract.releaseClauseEur,
+                    playerBases = playerBases,
+                )
+                if (outcome is MarketResult.Success) {
+                    result = outcome.career
+                }
+            }
+        }
+        return result
+    }
 
     /**
      * Novas negociações da IA no dia. Compradores elegíveis por necessidade,
