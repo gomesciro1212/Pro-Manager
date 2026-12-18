@@ -50,11 +50,39 @@ android {
         versionName = "0.1.0-scaffold"
     }
 
+    // Assinatura de release: keystore única via secrets do CI, nunca no
+    // repo. O workflow de release decodifica KEYSTORE_BASE64 para
+    // KEYSTORE_PATH e expõe KEYSTORE_PASSWORD/KEY_ALIAS/KEY_PASSWORD no
+    // ambiente. Sem essas variáveis (CI comum, build local, debug), nenhum
+    // signingConfig é criado e nada quebra: assembleRelease sai sem
+    // assinatura e o workflow de release recusa rodar sem os 4 secrets.
+    val keystorePath = System.getenv("KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+    val keystorePassword = System.getenv("KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
+    val keyAliasEnv = System.getenv("KEY_ALIAS")?.takeIf { it.isNotBlank() }
+    val keyPasswordEnv = System.getenv("KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+    val hasReleaseSigning = keystorePath != null && keystorePassword != null &&
+        keyAliasEnv != null && keyPasswordEnv != null &&
+        file(keystorePath).isFile
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(keystorePath!!)
+                storePassword = keystorePassword
+                keyAlias = keyAliasEnv
+                keyPassword = keyPasswordEnv
+                storeType = "PKCS12"
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // R8 + shrink desde o primeiro release (skill build/QA). A
-            // assinatura com a keystore única entra via secrets na entrega
-            // completa; nenhum signingConfig aqui, nenhum segredo no repo.
+            // R8 + shrink desde o primeiro release (skill build/QA).
+            // signingConfig só existe com os secrets do CI (acima); sem
+            // eles fica null e o release sai não assinado, sem quebrar
+            // debug nem o CI atual.
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
