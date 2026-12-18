@@ -196,7 +196,23 @@ object TrainingEngine {
         val club = career.clubs[clubId] ?: return null
         val squad = squadOf(career, clubId)
         if (squad.isEmpty()) return null
-        val development = developmentOf(career, clubId)
+        return assistantPlanFor(
+            club, squad, developmentOf(career, clubId), clubId,
+            weekStartEpochDay, playerBases, context, ages,
+        )
+    }
+
+    /** Núcleo de [assistantPlan] com elenco já resolvido (lote semanal). */
+    private fun assistantPlanFor(
+        club: ClubCareerState,
+        squad: List<PlayerCareerState>,
+        development: ClubDevelopmentState,
+        clubId: ClubId,
+        weekStartEpochDay: Long,
+        playerBases: Map<PlayerId, PlayerBase>,
+        context: ClubWeekContext,
+        ages: Map<PlayerId, Int>,
+    ): WeeklyTrainingPlan {
 
         val avgFatigue = squad.map { it.accumulatedFatigue }.average()
         val injuredShare = squad.count { it.injury != null }.toDouble() / squad.size
@@ -313,8 +329,11 @@ object TrainingEngine {
             "prepareAssistantPlans: weekStart não é segunda-feira: $weekStartEpochDay"
         }
         val plans = LinkedHashMap<ClubId, WeeklyTrainingPlan>()
+        // Elencos agrupados uma vez: squadOf varria o mundo por clube
+        // (e de novo dentro de assistantPlan).
+        val squads = squadsByClub(career)
         for (clubId in career.clubs.keys.sortedBy { it.value }) {
-            val squad = squadOf(career, clubId)
+            val squad = squads[clubId] ?: continue
             if (squad.isEmpty()) continue
             val existing = career.development.trainingPlans[clubId]
             // Semana já processada é história: não regenera plano dela
@@ -333,10 +352,11 @@ object TrainingEngine {
             plans[clubId] = if (keepManual && existing != null) {
                 existing
             } else {
-                assistantPlan(
-                    career, clubId, weekStartEpochDay, playerBases,
+                assistantPlanFor(
+                    club, squad, developmentOf(career, clubId), clubId,
+                    weekStartEpochDay, playerBases,
                     contexts[clubId] ?: ClubWeekContext(), ages,
-                ) ?: continue
+                )
             }
         }
         return career.copy(
@@ -516,6 +536,8 @@ object TrainingEngine {
             val points = matchLoadPoints(load.minutes, load.intensityPercent)
             players[load.playerId] = addLoad(state, points)
         }
+        CareerState.markPlayersValidated(players)
+        CareerState.markGeneratedSubsetValidated(career.generatedPlayers, players)
         return career.copy(players = players)
     }
 
@@ -631,22 +653,78 @@ object TrainingEngine {
         ages: Map<PlayerId, Int> = emptyMap(),
         contexts: Map<ClubId, ClubWeekContext> = emptyMap(),
     ): TrainingProcessResult {
-        var current = prepareAssistantPlans(
+        val current = prepareAssistantPlans(
             career, weekStartEpochDay, playerBases, contexts, ages,
         )
+        // Lote com estruturas compartilhadas: processar clube a clube
+        // via processWeek copiava o mapa de jogadores (~5 mil), o de
+        // clubes, planos, relatórios retidos e chaves processadas a
+        // cada clube. A semana de um clube só lê o próprio elenco/
+        // clube/plano e a gestão (inalterada aqui), e o stream de RNG
+        // consome na mesma ordem (clube, jogador) — logo o resultado
+        // é o mesmo da sequência de processWeek, montado uma vez no
+        // fim. Retenção de relatórios uma vez no fim equivale à de
+        // cada passo: é por clube (últimos N por semana, ordenação
+        // estável) e cada clube entra com no máximo um relatório novo.
+        val squads = squadsByClub(current)
+        val updatedPlayers = LinkedHashMap(current.players)
+        val updatedClubs = LinkedHashMap(current.clubs)
+        val plans = LinkedHashMap(current.development.trainingPlans)
+        val processed = LinkedHashSet(current.development.processedTrainingWeeks)
         val reports = mutableListOf<WeeklyTrainingReport>()
         val alreadyProcessed = mutableListOf<ClubId>()
+        var rng: DeterministicRng? = null
+        var stream: com.kaiser.promanager.core.rng.RngStream? = null
         for (clubId in current.clubs.keys.sortedBy { it.value }) {
-            if (squadOf(current, clubId).isEmpty()) continue
-            val result = processWeek(
-                current, clubId, weekStartEpochDay, playerBases, recentMinutes, ages,
-                contexts[clubId] ?: ClubWeekContext(),
+            val squad = squads[clubId]
+            if (squad.isNullOrEmpty()) continue
+            val key = processedKey(clubId, weekStartEpochDay)
+            if (key in processed) {
+                alreadyProcessed += clubId
+                continue
+            }
+            val club = current.clubs.getValue(clubId)
+            val development = developmentOf(current, clubId)
+            val plan = selectPlan(
+                plans[clubId], club, squad, development, clubId,
+                weekStartEpochDay, playerBases,
+                contexts[clubId] ?: ClubWeekContext(), ages,
             )
-            current = result.career
-            reports += result.reports
-            alreadyProcessed += result.alreadyProcessedClubIds
+            if (rng == null) {
+                rng = DeterministicRng.fromSnapshot(current.rng)
+                stream = rng.stream(RNG_STREAM_NAME)
+            }
+            val (report, updatedClub) = processClubWeek(
+                club, squad, development, plan, clubId, weekStartEpochDay,
+                playerBases, recentMinutes, ages,
+                staffEffectsOrNull(current, clubId),
+                stream!!, updatedPlayers,
+            )
+            plans[clubId] = plan
+            processed += key
+            updatedClubs[clubId] = updatedClub
+            reports += report
         }
-        return TrainingProcessResult(current, reports, alreadyProcessed)
+        if (reports.isEmpty()) {
+            return TrainingProcessResult(current, reports, alreadyProcessed)
+        }
+        val updatedDevelopment: DevelopmentState = current.development.copy(
+            trainingPlans = plans,
+            trainingReports = retainReports(
+                current.development.trainingReports + reports,
+            ),
+            processedTrainingWeeks = processed,
+        )
+        return TrainingProcessResult(
+            career = current.copy(
+                players = updatedPlayers,
+                clubs = updatedClubs,
+                development = updatedDevelopment,
+                rng = rng!!.snapshot(),
+            ),
+            reports = reports,
+            alreadyProcessedClubIds = alreadyProcessed,
+        )
     }
 
     /**
@@ -678,31 +756,93 @@ object TrainingEngine {
         val club = career.clubs.getValue(clubId)
         val squad = squadOf(career, clubId)
         val development = developmentOf(career, clubId)
-
-        val storedPlan = career.development.trainingPlans[clubId]
-        val plan = if (storedPlan != null && storedPlan.weekStartEpochDay == weekStartEpochDay) {
-            storedPlan
-        } else {
-            assistantPlan(career, clubId, weekStartEpochDay, playerBases, context, ages)
-                ?: WeeklyTrainingPlan(
-                    clubId = clubId,
-                    weekStartEpochDay = weekStartEpochDay,
-                    presetId = club.tacticalPresetId,
-                )
-        }
-        val style = TacticalPresets.byId(plan.presetId)?.style ?: PlayingStyle.BALANCED
-        val individualByPlayer = plan.individualFocuses
-            .filter { focus -> squad.any { it.playerId == focus.playerId } }
-            .associateBy { it.playerId }
-
+        val plan = selectPlan(
+            career.development.trainingPlans[clubId], club, squad,
+            development, clubId, weekStartEpochDay, playerBases, context,
+            ages,
+        )
         val rng = DeterministicRng.fromSnapshot(career.rng)
         val stream = rng.stream(RNG_STREAM_NAME)
-        val staffEffects = staffEffectsOrNull(career, clubId)
-
         val updatedPlayers = career.players.toMutableMap()
+        val (report, updatedClub) = processClubWeek(
+            club, squad, development, plan, clubId, weekStartEpochDay,
+            playerBases, recentMinutes, ages,
+            staffEffectsOrNull(career, clubId), stream, updatedPlayers,
+        )
+        val plans = career.development.trainingPlans + (clubId to plan)
+        val reports = retainReports(career.development.trainingReports + report)
+        val updatedDevelopment: DevelopmentState = career.development.copy(
+            trainingPlans = plans,
+            trainingReports = reports,
+            processedTrainingWeeks = career.development.processedTrainingWeeks + key,
+        )
+        return TrainingProcessResult(
+            career = career.copy(
+                players = updatedPlayers,
+                clubs = career.clubs + (clubId to updatedClub),
+                development = updatedDevelopment,
+                rng = rng.snapshot(),
+            ),
+            reports = listOf(report),
+        )
+    }
+
+    /** Plano da semana: o guardado, se é desta semana; senão o do auxiliar. */
+    private fun selectPlan(
+        storedPlan: WeeklyTrainingPlan?,
+        club: ClubCareerState,
+        squad: List<PlayerCareerState>,
+        development: ClubDevelopmentState,
+        clubId: ClubId,
+        weekStartEpochDay: Long,
+        playerBases: Map<PlayerId, PlayerBase>,
+        context: ClubWeekContext,
+        ages: Map<PlayerId, Int>,
+    ): WeeklyTrainingPlan =
+        if (storedPlan != null &&
+            storedPlan.weekStartEpochDay == weekStartEpochDay
+        ) {
+            storedPlan
+        } else if (squad.isEmpty()) {
+            WeeklyTrainingPlan(
+                clubId = clubId,
+                weekStartEpochDay = weekStartEpochDay,
+                presetId = club.tacticalPresetId,
+            )
+        } else {
+            assistantPlanFor(
+                club, squad, development, clubId, weekStartEpochDay,
+                playerBases, context, ages,
+            )
+        }
+
+    /**
+     * Semana de um clube sobre estruturas já resolvidas: escreve os
+     * jogadores atualizados em [updatedPlayers] e devolve relatório e
+     * clube atualizado. Mesma ordem de sorteio de sempre.
+     */
+    private fun processClubWeek(
+        club: ClubCareerState,
+        squad: List<PlayerCareerState>,
+        development: ClubDevelopmentState,
+        plan: WeeklyTrainingPlan,
+        clubId: ClubId,
+        weekStartEpochDay: Long,
+        playerBases: Map<PlayerId, PlayerBase>,
+        recentMinutes: Map<PlayerId, Int>,
+        ages: Map<PlayerId, Int>,
+        staffEffects: StaffEngine.StaffEffects?,
+        stream: com.kaiser.promanager.core.rng.RngStream,
+        updatedPlayers: MutableMap<PlayerId, PlayerCareerState>,
+    ): Pair<WeeklyTrainingReport, ClubCareerState> {
+        val style = TacticalPresets.byId(plan.presetId)?.style
+            ?: PlayingStyle.BALANCED
+        val squadIds = squad.mapTo(HashSet()) { it.playerId }
+        val individualByPlayer = plan.individualFocuses
+            .filter { focus -> focus.playerId in squadIds }
+            .associateBy { it.playerId }
         val entries = mutableListOf<TrainingReportEntry>()
         var familiarityGainTotal = 0
-
         for (player in squad) {
             val outcome = processPlayerWeek(
                 player = player,
@@ -723,32 +863,13 @@ object TrainingEngine {
             entries += outcome.entry
             familiarityGainTotal += outcome.familiarityGain
         }
-
-        val updatedClub = clubAfterWeek(club, plan, entries)
         val report = WeeklyTrainingReport(
             clubId = clubId,
             weekStartEpochDay = weekStartEpochDay,
             entries = entries,
             summary = reportSummary(entries, familiarityGainTotal),
         )
-
-        val plans = career.development.trainingPlans + (clubId to plan)
-        val reports = retainReports(career.development.trainingReports + report)
-        val updatedDevelopment: DevelopmentState = career.development.copy(
-            trainingPlans = plans,
-            trainingReports = reports,
-            processedTrainingWeeks = career.development.processedTrainingWeeks + key,
-        )
-
-        return TrainingProcessResult(
-            career = career.copy(
-                players = updatedPlayers,
-                clubs = career.clubs + (clubId to updatedClub),
-                development = updatedDevelopment,
-                rng = rng.snapshot(),
-            ),
-            reports = listOf(report),
-        )
+        return report to clubAfterWeek(club, plan, entries)
     }
 
     private data class PlayerWeekOutcome(
@@ -1104,12 +1225,19 @@ object TrainingEngine {
         facilitiesLevel: Int,
     ): Int {
         if (injured) return -10
+        // Calibração 18 dez 2026 (deriva de liga): renovações da CPU
+        // removeram o atrito de expiração e a deriva média do mundo subiu
+        // a +0,13/temporada (máxima de liga 0,54, teto 0,50). Compensação
+        // na curva, não nas renovações: jovem evolui ~22% mais devagar,
+        // 25-27 perde o resíduo represado e 28-30 entra em declínio leve.
+        // Simulação sobre o save do harness: média -> ~+0,03, Bundesliga
+        // 0,535 -> ~0,43. Faixa <=18 intacta (fornada/academia).
         val ageBase = when {
             age <= 18 -> 78.0
-            age <= 21 -> 72.0
-            age <= 24 -> 52.0
-            age <= 27 -> 30.0
-            age <= 30 -> 10.0
+            age <= 21 -> 56.0
+            age <= 24 -> 40.0
+            age <= 27 -> 18.0
+            age <= 30 -> -6.0
             age <= 32 -> -12.0
             age <= 34 -> -28.0
             else -> -45.0
@@ -1386,6 +1514,21 @@ object TrainingEngine {
         career.players.values
             .filter { it.clubId == clubId }
             .sortedBy { it.playerId.value }
+
+    /** Elencos de todos os clubes numa passada, cada um por playerId. */
+    private fun squadsByClub(
+        career: CareerState,
+    ): Map<ClubId, List<PlayerCareerState>> {
+        val byClub = HashMap<ClubId, MutableList<PlayerCareerState>>()
+        for (player in career.players.values) {
+            val clubId = player.clubId ?: continue
+            byClub.getOrPut(clubId) { mutableListOf() } += player
+        }
+        for (squad in byClub.values) {
+            squad.sortBy { it.playerId.value }
+        }
+        return byClub
+    }
 
     private fun developmentOf(
         career: CareerState,

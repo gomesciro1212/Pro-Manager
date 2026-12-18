@@ -22,6 +22,12 @@ package com.kaiser.promanager.core.model
  * motor também assume isso ao reaproveitar referências entre cópias).
  */
 internal class ValidationCache(private val capacity: Int = 1) {
+
+    private companion object {
+        /** Saída máxima da janela para o caminho incremental valer. */
+        const val MAX_DISTINCT_DROP: Int = 64
+    }
+
     private val refs = arrayOfNulls<Any>(capacity)
     private val sizes = IntArray(capacity) { -1 }
     private val refs2 = arrayOfNulls<Any>(capacity)
@@ -65,6 +71,109 @@ internal class ValidationCache(private val capacity: Int = 1) {
         if (!isValidatedAux(ref, size, aux, aux2)) {
             validate()
             markValidatedAux(ref, size, aux, aux2)
+        }
+    }
+
+    // Estado do caminho incremental de [checkDistinct]: última lista
+    // validada e suas chaves. Retém referências às chaves (strings já
+    // presentes nos itens), não cópias do conteúdo.
+    private var distinctList: List<*>? = null
+    private var distinctSize: Int = -1
+    private var distinctKeys: HashSet<Any?>? = null
+
+    /**
+     * Distinct de lista que cresce por acréscimo (ledger, relatórios),
+     * inclusive com janela deslizante (`takeLast` ao atingir o teto):
+     * se [items] compartilha um trecho contíguo de itens idênticos
+     * (identidade, na ordem) com a última lista validada neste cache,
+     * esse trecho já provou distinct e só as chaves da cauda nova são
+     * conferidas contra o conjunto retido, descontadas as chaves dos
+     * poucos itens que saíram pela frente/fim. Sem trecho comum (ou
+     * saída grande demais), validação completa, mesma mensagem. A
+     * conferência do trecho é comparação de referências, sem hash nem
+     * construção de chave por item antigo. Mesma ressalva de mutação
+     * no lugar do restante do cache (tamanho entra na conferência).
+     */
+    fun <T, K> checkDistinct(
+        items: List<T>,
+        message: () -> String,
+        key: (T) -> K,
+    ) {
+        synchronized(this) {
+            val cachedList = distinctList
+            val cachedKeys = distinctKeys
+            if (cachedList === items && distinctSize == items.size &&
+                cachedKeys != null
+            ) {
+                return
+            }
+            if (cachedList != null && cachedKeys != null &&
+                items.isNotEmpty() && distinctSize > 0 &&
+                items is RandomAccess && cachedList is RandomAccess
+            ) {
+                // Onde o primeiro item novo estava na lista cacheada?
+                // Acréscimo puro: 0. Janela deslizante: poucos itens.
+                var offset = -1
+                val first = items[0]
+                for (index in 0 until distinctSize) {
+                    if (cachedList[index] === first) {
+                        offset = index
+                        break
+                    }
+                }
+                if (offset in 0..MAX_DISTINCT_DROP) {
+                    val overlap = minOf(distinctSize - offset, items.size)
+                    val suffixDropped = distinctSize - offset - overlap
+                    var overlapMatches = suffixDropped <= MAX_DISTINCT_DROP
+                    var index = 0
+                    while (overlapMatches && index < overlap) {
+                        if (cachedList[offset + index] !== items[index]) {
+                            overlapMatches = false
+                        }
+                        index++
+                    }
+                    if (overlapMatches) {
+                        // Chaves que saíram do trecho retido.
+                        val droppedKeys = HashSet<Any?>()
+                        for (dropped in 0 until offset) {
+                            @Suppress("UNCHECKED_CAST")
+                            droppedKeys += key(cachedList[dropped] as T)
+                        }
+                        for (dropped in offset + overlap until distinctSize) {
+                            @Suppress("UNCHECKED_CAST")
+                            droppedKeys += key(cachedList[dropped] as T)
+                        }
+                        // Só a cauda: coleta antes de fundir para uma
+                        // duplicada não poluir o conjunto cacheado.
+                        val tailKeys = ArrayList<K>(items.size - overlap)
+                        val tailSeen = HashSet<K>()
+                        for (tail in overlap until items.size) {
+                            val itemKey = key(items[tail])
+                            if ((itemKey in cachedKeys &&
+                                    itemKey !in droppedKeys) ||
+                                !tailSeen.add(itemKey)
+                            ) {
+                                throw IllegalArgumentException(message())
+                            }
+                            tailKeys += itemKey
+                        }
+                        cachedKeys.removeAll(droppedKeys)
+                        cachedKeys.addAll(tailKeys)
+                        distinctList = items
+                        distinctSize = items.size
+                        return
+                    }
+                }
+            }
+            val seen = HashSet<Any?>(items.size * 2)
+            for (item in items) {
+                if (!seen.add(key(item))) {
+                    throw IllegalArgumentException(message())
+                }
+            }
+            distinctList = items
+            distinctSize = items.size
+            distinctKeys = seen
         }
     }
 

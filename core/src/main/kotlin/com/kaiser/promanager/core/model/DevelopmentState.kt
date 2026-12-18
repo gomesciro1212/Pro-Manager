@@ -389,19 +389,37 @@ data class ScoutingState(
                 require(key == value.key) { "shortlist chave divergente" }
             }
         }
-        reportsCache.check(reports, reports.size) {
-            requireDistinctBy(reports, { "ScoutingState relatório duplicado" }) {
-                it.reportId
-            }
-        }
+        reportsCache.checkDistinct(
+            reports,
+            { "ScoutingState relatório duplicado" },
+        ) { it.reportId }
     }
 
-    private companion object {
-        val scoutsCache = ValidationCache()
-        val missionsCache = ValidationCache()
-        val knowledgeCache = ValidationCache()
-        val shortlistCache = ValidationCache()
-        val reportsCache = ValidationCache()
+    internal companion object {
+        private val scoutsCache = ValidationCache()
+        private val missionsCache = ValidationCache()
+        private val knowledgeCache = ValidationCache()
+        private val shortlistCache = ValidationCache()
+        private val reportsCache = ValidationCache()
+
+        /**
+         * Marca o conhecimento como já validado (chave = `value.key`)
+         * sem varrer o mapa de novo. Só para mapa derivado de um já
+         * validado substituindo/podando entradas cuja chave continua
+         * sendo a do valor — invariante preservada por construção.
+         */
+        internal fun markKnowledgeValidated(
+            knowledge: Map<String, PlayerKnowledgeState>,
+        ) {
+            knowledgeCache.markValidated(knowledge, knowledge.size)
+        }
+
+        /** Idem para missões: substituição/poda em mapa já validado. */
+        internal fun markMissionsValidated(
+            missions: Map<String, ScoutMissionState>,
+        ) {
+            missionsCache.markValidated(missions, missions.size)
+        }
     }
 }
 
@@ -435,12 +453,10 @@ data class DevelopmentState(
                 require(key == value.clubId) { "DevelopmentState.clubs chave divergente" }
             }
         }
-        reportsCache.check(trainingReports, trainingReports.size) {
-            requireDistinctBy(
-                trainingReports,
-                { "DevelopmentState relatório de treino duplicado" },
-            ) { "${it.clubId.value}:${it.weekStartEpochDay}" }
-        }
+        reportsCache.checkDistinct(
+            trainingReports,
+            { "DevelopmentState relatório de treino duplicado" },
+        ) { "${it.clubId.value}:${it.weekStartEpochDay}" }
         require(recentWeekMinutes.size <= 3) {
             "DevelopmentState.recentWeekMinutes acima de 3 semanas"
         }

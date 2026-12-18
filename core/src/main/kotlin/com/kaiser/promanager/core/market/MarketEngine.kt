@@ -521,34 +521,58 @@ object MarketEngine {
      */
     fun pruneMarketHistory(career: CareerState, date: GameDate): CareerState {
         val userClubId = career.currentClubId
-        val negotiations = career.market.negotiations.filter { negotiation ->
-            if (negotiation.status.isActive) {
-                true
-            } else {
-                val lastActivity = maxOf(
-                    negotiation.expiresEpochDay,
-                    negotiation.history.maxOfOrNull { it.epochDay }
-                        ?: negotiation.openedEpochDay,
-                )
-                val involvesUser = userClubId != null &&
-                    (negotiation.buyerClubId == userClubId ||
-                        negotiation.sellerClubId == userClubId)
-                val retentionDays = if (involvesUser) {
-                    USER_NEGOTIATION_RETENTION_DAYS
-                } else {
-                    CPU_NEGOTIATION_RETENTION_DAYS
+        fun negotiationRetained(negotiation: NegotiationState): Boolean {
+            if (negotiation.status.isActive) return true
+            var lastActivity = negotiation.expiresEpochDay
+            for (record in negotiation.history) {
+                if (record.epochDay > lastActivity) {
+                    lastActivity = record.epochDay
                 }
-                lastActivity >= date.epochDay - retentionDays
             }
+            if (negotiation.history.isEmpty() &&
+                negotiation.openedEpochDay > lastActivity
+            ) {
+                lastActivity = negotiation.openedEpochDay
+            }
+            val involvesUser = userClubId != null &&
+                (negotiation.buyerClubId == userClubId ||
+                    negotiation.sellerClubId == userClubId)
+            val retentionDays = if (involvesUser) {
+                USER_NEGOTIATION_RETENTION_DAYS
+            } else {
+                CPU_NEGOTIATION_RETENTION_DAYS
+            }
+            return lastActivity >= date.epochDay - retentionDays
         }
-        val installments = career.market.installments.filter { installment ->
+        fun installmentRetained(installment: InstallmentState): Boolean {
             val paidDay = installment.paidEpochDay
-            paidDay == null || paidDay >= date.epochDay - PAID_INSTALLMENT_RETENTION_DAYS
+            return paidDay == null ||
+                paidDay >= date.epochDay - PAID_INSTALLMENT_RETENTION_DAYS
         }
-        if (negotiations.size == career.market.negotiations.size &&
-            installments.size == career.market.installments.size
-        ) {
-            return career
+        // Dia comum não poda nada: conferir antes de montar listas
+        // novas (a poda roda todo dia sobre o histórico inteiro).
+        val pruneNegotiations =
+            career.market.negotiations.any { !negotiationRetained(it) }
+        val pruneInstallments =
+            career.market.installments.any { !installmentRetained(it) }
+        if (!pruneNegotiations && !pruneInstallments) return career
+        val negotiations = if (pruneNegotiations) {
+            career.market.negotiations.filter { negotiationRetained(it) }
+                .also {
+                    com.kaiser.promanager.core.model.MarketState
+                        .markNegotiationsValidated(it)
+                }
+        } else {
+            career.market.negotiations
+        }
+        val installments = if (pruneInstallments) {
+            career.market.installments.filter { installmentRetained(it) }
+                .also {
+                    com.kaiser.promanager.core.model.MarketState
+                        .markInstallmentsValidated(it)
+                }
+        } else {
+            career.market.installments
         }
         return career.copy(
             market = career.market.copy(
@@ -684,7 +708,13 @@ object MarketEngine {
             // contrato fantasma cobrando folha de ninguém.
             player.copy(clubId = null, loan = null, contract = null)
         }
-        var result = career.copy(players = career.players + (player.playerId to returned))
+        val playersAfterReturn =
+            career.players + (player.playerId to returned)
+        CareerState.markPlayersValidated(playersAfterReturn)
+        CareerState.markGeneratedSubsetValidated(
+            career.generatedPlayers, playersAfterReturn,
+        )
+        var result = career.copy(players = playersAfterReturn)
         if (parentExists && receiverClubId != null) {
             result = result.copy(
                 market = result.market.copy(
@@ -720,9 +750,9 @@ object MarketEngine {
     ): CareerState {
         if (career.market.activeNegotiationFor(playerId, buyerClubId) != null) return career
         val player = career.players[playerId] ?: return career
-        val price = priceEur ?: PlayerValuation.estimate(
+        val price = priceEur ?: PlayerValuation.askingPriceEur(
             career, playerBases, playerId, buyerClubId, date, seasonYear,
-        ).askingPriceEur
+        )
         val terms = NegotiationTerms(
             feeEur = price,
             upfrontEur = price,
@@ -758,11 +788,34 @@ object MarketEngine {
         return result
     }
 
+    /**
+     * Negociações que casam o filtro, em ordem de ID: a lista do
+     * estado já nasce nessa ordem (IDs crescentes, substituição no
+     * lugar), então ordenar de novo todo dia é desperdício; fora de
+     * ordem, ordena como antes.
+     */
+    private fun negotiationsInIdOrder(
+        career: CareerState,
+        predicate: (NegotiationState) -> Boolean,
+    ): List<NegotiationState> {
+        val matched = ArrayList<NegotiationState>()
+        var alreadySorted = true
+        var previousId = Long.MIN_VALUE
+        for (negotiation in career.market.negotiations) {
+            if (!predicate(negotiation)) continue
+            if (negotiation.id < previousId) alreadySorted = false
+            previousId = negotiation.id
+            matched += negotiation
+        }
+        if (!alreadySorted) matched.sortBy { it.id }
+        return matched
+    }
+
     private fun expireNegotiations(career: CareerState, date: GameDate): CareerState {
         var result = career
-        val expiring = career.market.negotiations
-            .filter { it.status.isActive && it.expiresEpochDay < date.epochDay }
-            .sortedBy { it.id }
+        val expiring = negotiationsInIdOrder(career) {
+            it.status.isActive && it.expiresEpochDay < date.epochDay
+        }
         for (snapshot in expiring) {
             val negotiation = findNegotiation(result, snapshot.id) ?: continue
             if (!negotiation.status.isActive) continue
@@ -788,9 +841,9 @@ object MarketEngine {
         clubBases: Map<ClubId, ClubBase>,
     ): CareerState {
         var result = career
-        val pending = career.market.negotiations
-            .filter { it.status == NegotiationStatus.ACCEPTED }
-            .sortedBy { it.id }
+        val pending = negotiationsInIdOrder(career) {
+            it.status == NegotiationStatus.ACCEPTED
+        }
         for (snapshot in pending) {
             val negotiation = findNegotiation(result, snapshot.id) ?: continue
             if (negotiation.status != NegotiationStatus.ACCEPTED) continue
@@ -807,11 +860,10 @@ object MarketEngine {
         clubBases: Map<ClubId, ClubBase>,
     ): CareerState {
         var result = career
-        val open = career.market.negotiations
-            .filter {
-                it.status == NegotiationStatus.OPEN || it.status == NegotiationStatus.COUNTERED
-            }
-            .sortedBy { it.id }
+        val open = negotiationsInIdOrder(career) {
+            it.status == NegotiationStatus.OPEN ||
+                it.status == NegotiationStatus.COUNTERED
+        }
         for (snapshot in open) {
             val negotiation = findNegotiation(result, snapshot.id) ?: continue
             if (negotiation.status != NegotiationStatus.OPEN &&
@@ -900,12 +952,22 @@ object MarketEngine {
                 recentRenewalAttempt += negotiation.playerId
             }
         }
-        val playersByClub = career.players.values.groupBy { it.clubId }
+        // Só os elencos revisados hoje: agrupar o mundo inteiro por
+        // clube todo dia era alocação para 6/7 dos clubes fora da vez.
+        val clubsTodaySet = clubsToday.toHashSet()
+        val playersByClub = HashMap<ClubId, MutableList<PlayerCareerState>>()
+        for (player in career.players.values) {
+            val clubId = player.clubId ?: continue
+            if (clubId in clubsTodaySet &&
+                player.squadRole != SquadRole.YOUTH && player.loan == null
+            ) {
+                playersByClub.getOrPut(clubId) { mutableListOf() } += player
+            }
+        }
 
         var result = career
         for (clubId in clubsToday) {
-            val squad = (playersByClub[clubId] ?: emptyList())
-                .filter { it.squadRole != SquadRole.YOUTH && it.loan == null }
+            val squad = playersByClub[clubId] ?: emptyList()
             if (squad.isEmpty()) continue
             val level = squad.sortedByDescending { it.currentOverall }.take(18)
                 .sumOf { it.currentOverall }.toDouble() / min(18, squad.size)
@@ -996,18 +1058,25 @@ object MarketEngine {
         var cachedForResult: CareerState? = null
         var cachedForBuyersUsed: Set<ClubId>? = null
         var cachedEligibleBuyers: List<ClubId> = emptyList()
+        // Contagens/varreduras do estado (negociações ativas,
+        // quarentena, ordem dos jogadores) só mudam quando uma
+        // abertura muda o estado; tentativa que falha reutiliza.
+        var contextForResult: CareerState? = null
+        var context: AiMarketContext? = null
         while (opened < target && attempts < target * 15) {
             attempts++
+            if (contextForResult !== result) {
+                context = aiMarketContext(result)
+                contextForResult = result
+            }
+            val dayContext = context!!
             val eligibleBuyers = if (cachedForResult === result &&
                 cachedForBuyersUsed == buyersUsedToday
             ) {
                 cachedEligibleBuyers
             } else {
-                val squadSizes = squadSizesByClub(result)
-                val activeByBuyer = result.market.negotiations
-                    .filter { it.status.isActive }
-                    .groupingBy { it.buyerClubId }
-                    .eachCount()
+                val squadSizes = dayContext.squadSizes
+                val activeByBuyer = dayContext.activeCountByBuyer
                 result.clubs.keys
                     .filter { clubId ->
                         clubId != result.currentClubId &&
@@ -1029,6 +1098,7 @@ object MarketEngine {
             val buyerClubId = rng.pick(eligibleBuyers)
             val deal = aiDealFor(
                 result, date, seasonYear, buyerClubId, window, playerBases, rng,
+                dayContext,
             ) ?: continue
             val outcome = openNegotiation(
                 result, date, seasonYear, deal.first, deal.second, buyerClubId,
@@ -1046,58 +1116,39 @@ object MarketEngine {
     private fun isSummerDeadline(date: GameDate): Boolean =
         (date.month == 8 && date.day >= 29) || (date.month == 9 && date.day == 1)
 
-    /** Monta (tipo, jogador, termos) para um comprador da IA, ou `null`. */
-    private fun aiDealFor(
-        career: CareerState,
-        date: GameDate,
-        seasonYear: Int,
-        buyerClubId: ClubId,
-        window: String?,
-        playerBases: Map<PlayerId, PlayerBase>,
-        rng: RngStream,
-    ): Triple<NegotiationKind, PlayerId, NegotiationTerms>? {
-        val buyerSquad = career.players.values.filter {
-            it.clubId == buyerClubId && it.squadRole != SquadRole.YOUTH
-        }
-        if (buyerSquad.isEmpty()) return null
-        val buyerLevel = buyerSquad.sortedByDescending { it.currentOverall }.take(18)
-            .sumOf { it.currentOverall }.toDouble() / min(18, buyerSquad.size)
-        val margin = FinanceEngine.wageMarginWeeklyEur(career, buyerClubId)
-        val budget = FinanceEngine.availableTransferBudgetEur(career, buyerClubId)
+    /**
+     * Varreduras do estado fixo compartilhadas pelas tentativas da IA
+     * sobre o mesmo [CareerState]: tamanhos de elenco, negociações
+     * ativas por vendedor/jogador/comprador, quarentena pós-mudança e
+     * jogadores em ordem de ID (ordem em que o RNG consome).
+     */
+    private class AiMarketContext(
+        val squadSizes: Map<ClubId, Int>,
+        val activeBySeller: Map<ClubId?, Int>,
+        val activeByPlayer: Map<PlayerId, Int>,
+        val activeCountByBuyer: Map<ClubId, Int>,
+        val activePlayersByBuyer: Map<ClubId, Set<PlayerId>>,
+        val lastMoveDayByPlayer: Map<PlayerId, Long>,
+        val orderedPlayers: Collection<PlayerCareerState>,
+    )
 
-        val lineTargets = mapOf(
-            PositionLine.GOALKEEPER to 2,
-            PositionLine.DEFENCE to 8,
-            PositionLine.MIDFIELD to 8,
-            PositionLine.ATTACK to 5,
-        )
-        val lineDepth = PositionLine.values().associateWith { line ->
-            buyerSquad.count { playerBases[it.playerId]?.primaryPosition?.line == line }
+    private fun aiMarketContext(career: CareerState): AiMarketContext {
+        val activeBySeller = HashMap<ClubId?, Int>()
+        val activeByPlayer = HashMap<PlayerId, Int>()
+        val activeCountByBuyer = HashMap<ClubId, Int>()
+        val activePlayersByBuyer = HashMap<ClubId, MutableSet<PlayerId>>()
+        for (negotiation in career.market.negotiations) {
+            if (!negotiation.status.isActive) continue
+            activeBySeller[negotiation.sellerClubId] =
+                (activeBySeller[negotiation.sellerClubId] ?: 0) + 1
+            activeByPlayer[negotiation.playerId] =
+                (activeByPlayer[negotiation.playerId] ?: 0) + 1
+            activeCountByBuyer[negotiation.buyerClubId] =
+                (activeCountByBuyer[negotiation.buyerClubId] ?: 0) + 1
+            activePlayersByBuyer.getOrPut(negotiation.buyerClubId) {
+                mutableSetOf()
+            } += negotiation.playerId
         }
-        val lineBest = PositionLine.values().associateWith { line ->
-            buyerSquad
-                .filter { playerBases[it.playerId]?.primaryPosition?.line == line }
-                .maxOfOrNull { it.currentOverall } ?: 0
-        }
-        val weakestLine = PositionLine.values().maxByOrNull { line ->
-            (lineTargets.getValue(line) - lineDepth.getValue(line)) * 3.0 +
-                (buyerLevel - lineBest.getValue(line)) / 4.0
-        } ?: PositionLine.MIDFIELD
-
-        // Contagens do estado fixo desta chamada, pré-computadas uma
-        // vez: dentro do laço de candidatos elas eram varreduras de
-        // elenco/negociações por jogador (quadrático no mundo inteiro).
-        val squadSizes = squadSizesByClub(career)
-        val activeNegotiations = career.market.negotiations
-            .filter { it.status.isActive }
-        val activeBySeller = activeNegotiations
-            .groupingBy { it.sellerClubId }.eachCount()
-        val activeByPlayer = activeNegotiations
-            .groupingBy { it.playerId }.eachCount()
-        val activeForBuyer = activeNegotiations
-            .filter { it.buyerClubId == buyerClubId }
-            .map { it.playerId }
-            .toSet()
         // Quarentena pós-mudança: quem acabou de trocar de clube não é
         // alvo da IA por 180 dias. Sem isto, a réplica do ritmo
         // (tools/replica_ritmo_mercado_ia.py, base v1) mediu 120,6
@@ -1112,20 +1163,135 @@ object MarketEngine {
                 lastMoveDayByPlayer[record.playerId] = record.epochDay
             }
         }
+        // Ordem de iteração é a de playerId (o RNG consome nessa
+        // ordem): se o mapa já está nessa ordem, ordenar o mundo de
+        // novo a cada comprador é desperdício; se não está, ordena
+        // como antes. Resultado e sequência de RNG idênticos.
+        var alreadySorted = true
+        var previousId = Long.MIN_VALUE
+        for (player in career.players.values) {
+            if (player.playerId.value < previousId) {
+                alreadySorted = false
+                break
+            }
+            previousId = player.playerId.value
+        }
+        val orderedPlayers = if (alreadySorted) {
+            career.players.values
+        } else {
+            career.players.values.sortedBy { it.playerId.value }
+        }
+        return AiMarketContext(
+            squadSizes = squadSizesByClub(career),
+            activeBySeller = activeBySeller,
+            activeByPlayer = activeByPlayer,
+            activeCountByBuyer = activeCountByBuyer,
+            activePlayersByBuyer = activePlayersByBuyer,
+            lastMoveDayByPlayer = lastMoveDayByPlayer,
+            orderedPlayers = orderedPlayers,
+        )
+    }
 
-        val candidates = mutableListOf<AiCandidate>()
-        for (player in career.players.values.sortedBy { it.playerId.value }) {
-            val base = playerBases[player.playerId] ?: continue
+    /** Monta (tipo, jogador, termos) para um comprador da IA, ou `null`. */
+    private fun aiDealFor(
+        career: CareerState,
+        date: GameDate,
+        seasonYear: Int,
+        buyerClubId: ClubId,
+        window: String?,
+        playerBases: Map<PlayerId, PlayerBase>,
+        rng: RngStream,
+        context: AiMarketContext,
+    ): Triple<NegotiationKind, PlayerId, NegotiationTerms>? {
+        // Elenco, nível (top-18) e profundidade/melhor por linha numa
+        // passada só sobre o elenco do comprador.
+        val buyerSquad = ArrayList<PlayerCareerState>()
+        for (player in career.players.values) {
+            if (player.clubId == buyerClubId &&
+                player.squadRole != SquadRole.YOUTH
+            ) {
+                buyerSquad += player
+            }
+        }
+        if (buyerSquad.isEmpty()) return null
+        val topOveralls = IntArray(min(18, buyerSquad.size))
+        var topCount = 0
+        val lineDepth = IntArray(PositionLine.entries.size)
+        val lineBest = IntArray(PositionLine.entries.size)
+        for (player in buyerSquad) {
+            val overall = player.currentOverall
+            if (topCount < topOveralls.size) {
+                var insertAt = topCount
+                while (insertAt > 0 && topOveralls[insertAt - 1] < overall) {
+                    topOveralls[insertAt] = topOveralls[insertAt - 1]
+                    insertAt--
+                }
+                topOveralls[insertAt] = overall
+                topCount++
+            } else if (topOveralls.isNotEmpty() &&
+                overall > topOveralls[topOveralls.lastIndex]
+            ) {
+                var insertAt = topOveralls.lastIndex
+                while (insertAt > 0 && topOveralls[insertAt - 1] < overall) {
+                    topOveralls[insertAt] = topOveralls[insertAt - 1]
+                    insertAt--
+                }
+                topOveralls[insertAt] = overall
+            }
+            val line = playerBases[player.playerId]?.primaryPosition?.line
+            if (line != null) {
+                lineDepth[line.ordinal]++
+                if (overall > lineBest[line.ordinal]) {
+                    lineBest[line.ordinal] = overall
+                }
+            }
+        }
+        val buyerLevel = topOveralls.sum().toDouble() / min(18, buyerSquad.size)
+        val margin = FinanceEngine.wageMarginWeeklyEur(career, buyerClubId)
+        val budget = FinanceEngine.availableTransferBudgetEur(career, buyerClubId)
+
+        // Alvos por linha na ordem de PositionLine (GK, DEF, MID, ATT).
+        val lineTargets = intArrayOf(2, 8, 8, 5)
+        var weakestLine = PositionLine.MIDFIELD
+        var weakestScore = Double.NEGATIVE_INFINITY
+        for (line in PositionLine.entries) {
+            val score = (lineTargets[line.ordinal] - lineDepth[line.ordinal]) * 3.0 +
+                (buyerLevel - lineBest[line.ordinal]) / 4.0
+            if (score > weakestScore) {
+                weakestScore = score
+                weakestLine = line
+            }
+        }
+        val weakestBelowTarget =
+            lineDepth[weakestLine.ordinal] < lineTargets[weakestLine.ordinal]
+
+        val squadSizes = context.squadSizes
+        val activeBySeller = context.activeBySeller
+        val activeByPlayer = context.activeByPlayer
+        val activeForBuyer = context.activePlayersByBuyer[buyerClubId]
+            ?: emptySet()
+        val lastMoveDayByPlayer = context.lastMoveDayByPlayer
+
+        // Top-8 limitado (utilidade desc, playerId asc), mesma ordem
+        // final da ordenação completa anterior sem materializar nem
+        // ordenar todos os candidatos.
+        val shortlist = mutableListOf<AiCandidate>()
+        for (player in context.orderedPlayers) {
+            // Filtros baratos do próprio estado antes de buscar a base:
+            // mesmo conjunto final, mesma ordem de consumo do RNG.
             if (player.clubId == buyerClubId) continue
-            if (base.age > 33) continue
-            if (player.currentOverall < buyerLevel - 4 || player.currentOverall > buyerLevel + 9) {
+            if (player.currentOverall < buyerLevel - 4 ||
+                player.currentOverall > buyerLevel + 9
+            ) {
                 continue
             }
+            val isFreeAgent = player.clubId == null
+            if (window == null && !isFreeAgent) continue
+            val base = playerBases[player.playerId] ?: continue
+            if (base.age > 33) continue
             if (player.playerId in activeForBuyer) continue
             val lastMoveDay = lastMoveDayByPlayer[player.playerId]
             if (lastMoveDay != null && date.epochDay - lastMoveDay < 180L) continue
-            val isFreeAgent = player.clubId == null
-            if (window == null && !isFreeAgent) continue
             val owner = ownerClubId(player)
             if (!isFreeAgent) {
                 if (owner == null || owner == buyerClubId) continue
@@ -1152,7 +1318,7 @@ object MarketEngine {
             var utility = 0.0
             if (base.primaryPosition.line == weakestLine) utility += 30.0
             if (base.secondaryPositions.any { it.line == weakestLine }) utility += 12.0
-            val upgrade = player.currentOverall - lineBest.getValue(base.primaryPosition.line)
+            val upgrade = player.currentOverall - lineBest[base.primaryPosition.line.ordinal]
             utility += upgrade.coerceIn(-5, 10) * 4.0
             utility += when {
                 base.age in 23..28 -> 10.0
@@ -1178,24 +1344,36 @@ object MarketEngine {
             // (~5% das movimentações), sem inundar nem furar portões.
             if (isFreeAgent && window != null) {
                 utility += 14.0
-                if (lineDepth.getValue(weakestLine) <
-                    lineTargets.getValue(weakestLine)
-                ) {
+                if (weakestBelowTarget) {
                     utility += 8.0
                 }
             }
             utility += rng.nextDouble() * 8.0
-            candidates += AiCandidate(player, base, utility)
+            val worst = shortlist.lastOrNull()
+            if (shortlist.size == 8 && worst != null &&
+                (utility < worst.utility ||
+                    (utility == worst.utility &&
+                        player.playerId.value > worst.player.playerId.value))
+            ) {
+                continue
+            }
+            var insertAt = shortlist.size
+            while (insertAt > 0) {
+                val other = shortlist[insertAt - 1]
+                val better = utility > other.utility ||
+                    (utility == other.utility &&
+                        player.playerId.value < other.player.playerId.value)
+                if (!better) break
+                insertAt--
+            }
+            shortlist.add(insertAt, AiCandidate(player, base, utility))
+            if (shortlist.size > 8) shortlist.removeAt(shortlist.lastIndex)
         }
-        if (candidates.isEmpty()) return null
-
-        val shortlist = candidates
-            .sortedWith(compareByDescending<AiCandidate> { it.utility }.thenBy { it.player.playerId.value })
-            .take(8)
+        if (shortlist.isEmpty()) return null
         for (candidate in shortlist) {
             val player = candidate.player
             val base = candidate.base
-            val estimate = PlayerValuation.estimate(
+            val askingPriceEur = PlayerValuation.askingPriceEur(
                 career, playerBases, player.playerId, buyerClubId, date, seasonYear,
             )
             val currentWage = player.contract?.weeklyWageEur ?: base.weeklyWageEur
@@ -1224,7 +1402,7 @@ object MarketEngine {
                     val share = if (rng.nextChance(0.5)) 100 else 80
                     val shareWage = FinanceEngine.wageShareEur(currentWage, share)
                     if (shareWage > margin) continue
-                    val loanFee = PlayerValuation.roundMoney(estimate.askingPriceEur * 0.03)
+                    val loanFee = PlayerValuation.roundMoney(askingPriceEur * 0.03)
                     if (loanFee > budget) continue
                     return Triple(
                         NegotiationKind.LOAN, player.playerId,
@@ -1233,7 +1411,7 @@ object MarketEngine {
                             upfrontEur = loanFee,
                             loanWageSharePercent = share,
                             loanBuyOptionEur = if (rng.nextChance(0.5)) {
-                                PlayerValuation.roundMoney(estimate.askingPriceEur * 1.05)
+                                PlayerValuation.roundMoney(askingPriceEur * 1.05)
                             } else {
                                 null
                             },
@@ -1249,7 +1427,7 @@ object MarketEngine {
                     // verão €49,1M/clube contra portão de €40M). Abrir
                     // abaixo gera contraproposta e fecha no meio do caminho.
                     val factor = 0.88 + rng.nextDouble() * 0.10
-                    val fee = PlayerValuation.roundMoney(estimate.askingPriceEur * factor)
+                    val fee = PlayerValuation.roundMoney(askingPriceEur * factor)
                     if (fee > budget) continue
                     val terms = if (fee > 20_000_000L) {
                         val installment = fee * 20L / 100L
@@ -1283,33 +1461,37 @@ object MarketEngine {
 
     /** Encaixe de atributos-chave da linha (leitura auditável da utilidade). */
     private fun attributeFit(base: PlayerBase): Int {
+        // Mesma média inteira, sem montar lista por candidato.
         val attributes = base.attributes
-        val values = when (base.primaryPosition.line) {
-            PositionLine.GOALKEEPER -> listOfNotNull(
-                attributes.goalkeeper?.reflexes,
-                attributes.goalkeeper?.handling,
-                attributes.goalkeeper?.oneOnOne,
-            )
-            PositionLine.DEFENCE -> listOf(
-                attributes.technical.tackling,
-                attributes.mental.positioning,
-                attributes.physical.strength,
-                attributes.technical.heading,
-            )
-            PositionLine.MIDFIELD -> listOf(
-                attributes.technical.passing,
-                attributes.mental.vision,
-                attributes.mental.workRate,
-                attributes.technical.technique,
-            )
-            PositionLine.ATTACK -> listOf(
-                attributes.technical.finishing,
-                attributes.physical.pace,
-                attributes.technical.dribbling,
-                attributes.mental.composure,
-            )
+        return when (base.primaryPosition.line) {
+            PositionLine.GOALKEEPER -> {
+                val goalkeeper = attributes.goalkeeper
+                if (goalkeeper == null) {
+                    base.overall
+                } else {
+                    (goalkeeper.reflexes + goalkeeper.handling +
+                        goalkeeper.oneOnOne) / 3
+                }
+            }
+            PositionLine.DEFENCE -> (
+                attributes.technical.tackling +
+                    attributes.mental.positioning +
+                    attributes.physical.strength +
+                    attributes.technical.heading
+                ) / 4
+            PositionLine.MIDFIELD -> (
+                attributes.technical.passing +
+                    attributes.mental.vision +
+                    attributes.mental.workRate +
+                    attributes.technical.technique
+                ) / 4
+            PositionLine.ATTACK -> (
+                attributes.technical.finishing +
+                    attributes.physical.pace +
+                    attributes.technical.dribbling +
+                    attributes.mental.composure
+                ) / 4
         }
-        return if (values.isEmpty()) base.overall else values.sum() / values.size
     }
 
     // ==================================================================
@@ -1337,9 +1519,9 @@ object MarketEngine {
         val player = career.players[negotiation.playerId] ?: return career
         val base = playerBases[negotiation.playerId] ?: return career
         val terms = negotiation.terms
-        val asking = PlayerValuation.estimate(
+        val asking = PlayerValuation.askingPriceEur(
             career, playerBases, negotiation.playerId, negotiation.buyerClubId, date, seasonYear,
-        ).askingPriceEur
+        )
 
         if (negotiation.kind == NegotiationKind.LOAN) {
             return when {
@@ -1405,9 +1587,9 @@ object MarketEngine {
         val negotiation = findNegotiation(career, negotiationId) ?: return career
         val player = career.players[negotiation.playerId] ?: return career
         val terms = negotiation.terms
-        val asking = PlayerValuation.estimate(
+        val asking = PlayerValuation.askingPriceEur(
             career, playerBases, negotiation.playerId, negotiation.buyerClubId, date, seasonYear,
-        ).askingPriceEur
+        )
 
         if (negotiation.kind == NegotiationKind.LOAN) {
             val invalid = validateDeal(
@@ -1722,11 +1904,7 @@ object MarketEngine {
         } else {
             if (player.morale < 35) score -= 2
             if (player.morale > 65) score += 1
-            val squad = career.players.values.filter {
-                it.clubId == buyerClubId && it.squadRole != SquadRole.YOUTH
-            }
-            val topLevel = squad.sortedByDescending { it.currentOverall }.take(3)
-                .let { top -> if (top.isEmpty()) 0.0 else top.sumOf { it.currentOverall }.toDouble() / top.size }
+            val topLevel = topOverallsAverage(career, buyerClubId, 3) ?: 0.0
             if (player.currentOverall >= topLevel - 1.0 && ratio < 1.10) score -= 2
             // Alavancagem na renovação: jogador-chave e jovem de elite não
             // renovam pelo mesmo salário. Sem isto, 86% da base v1 (e
@@ -1754,13 +1932,23 @@ object MarketEngine {
         }
     }
 
-    private fun squadLevel(career: CareerState, clubId: ClubId): Double {
-        val squad = career.players.values.filter {
-            it.clubId == clubId && it.squadRole != SquadRole.YOUTH
+    private fun squadLevel(career: CareerState, clubId: ClubId): Double =
+        topOverallsAverage(career, clubId, 18) ?: 65.0
+
+    /** Média dos [count] maiores overalls seniores do clube. */
+    private fun topOverallsAverage(
+        career: CareerState,
+        clubId: ClubId,
+        count: Int,
+    ): Double? {
+        val overalls = seniorOverallsByClub(career)[clubId]
+        if (overalls == null || overalls.isEmpty()) return null
+        val take = min(count, overalls.size)
+        var sum = 0
+        for (index in overalls.size - take until overalls.size) {
+            sum += overalls[index]
         }
-        if (squad.isEmpty()) return 65.0
-        val top = squad.sortedByDescending { it.currentOverall }.take(18)
-        return top.sumOf { it.currentOverall }.toDouble() / top.size
+        return sum.toDouble() / take
     }
 
     /**
@@ -1773,11 +1961,23 @@ object MarketEngine {
         career: CareerState,
         clubId: ClubId,
         player: PlayerCareerState,
-    ): Int = career.players.values.count {
-        it.clubId == clubId &&
-            it.squadRole != SquadRole.YOUTH &&
-            it.playerId != player.playerId &&
-            it.currentOverall > player.currentOverall
+    ): Int {
+        // Overalls seniores do clube ordenados (cache abaixo): o
+        // próprio jogador nunca conta (overall não é maior que si
+        // mesmo), então a contagem por busca binária é a mesma da
+        // varredura do mundo.
+        val overalls = seniorOverallsByClub(career)[clubId] ?: return 0
+        var low = 0
+        var high = overalls.size
+        while (low < high) {
+            val mid = (low + high) / 2
+            if (overalls[mid] <= player.currentOverall) {
+                low = mid + 1
+            } else {
+                high = mid
+            }
+        }
+        return overalls.size - low
     }
 
     internal fun projectedRole(
@@ -1987,8 +2187,14 @@ object MarketEngine {
         // Quem assina deixa de ser agente livre no mesmo passo: manter o
         // registro com clube novo viola a invariante da carreira antes de
         // o rastreio diário (trackFreeAgents) ter chance de limpar.
+        val playersAfterDeal =
+            result.players + (player.playerId to updatedPlayer)
+        CareerState.markPlayersValidated(playersAfterDeal)
+        CareerState.markGeneratedSubsetValidated(
+            result.generatedPlayers, playersAfterDeal,
+        )
         result = result.copy(
-            players = result.players + (player.playerId to updatedPlayer),
+            players = playersAfterDeal,
             retirement = if (updatedPlayer.clubId != null) {
                 result.retirement.copy(
                     freeAgentSinceEpochDay =
@@ -2058,7 +2264,10 @@ object MarketEngine {
             seasonTransferSpendEur = club.finance.seasonTransferSpendEur + spendDelta,
             seasonTransferIncomeEur = club.finance.seasonTransferIncomeEur + incomeDelta,
         )
-        return career.copy(clubs = career.clubs + (clubId to club.copy(finance = finance)))
+        val newClubs = career.clubs + (clubId to club.copy(finance = finance))
+        CareerState.markClubsValidated(newClubs)
+        CareerState.markTacticsSubsetValidated(career.tactics, newClubs)
+        return career.copy(clubs = newClubs)
     }
 
     private fun scheduleInstallments(
@@ -2282,20 +2491,130 @@ object MarketEngine {
      * do elenco profissional nem segura o mínimo do vendedor).
      */
     internal fun squadSize(career: CareerState, clubId: ClubId): Int =
-        career.players.values.count {
-            it.clubId == clubId && it.squadRole != SquadRole.YOUTH
-        }
+        squadSizesByClub(career)[clubId] ?: 0
 
-    /** Tamanhos de elenco profissional de todos os clubes, passada única. */
+    // Cache de uma entrada dos elencos seniores (tamanhos e overalls
+    // ordenados por clube), por identidade do mapa de jogadores
+    // (mesma ressalva do ValidationCache). Entre duas leituras o
+    // mundo muda de poucos jogadores; o diff ajusta só os clubes
+    // afetados em vez de varrer ~5 mil jogadores por validação/
+    // papel projetado. Mudança em massa reconstrói.
+    private var cachedSquadPlayers:
+        Map<PlayerId, PlayerCareerState>? = null
+    private var cachedSquadPlayersSize: Int = -1
+    private var cachedSquadSizes: Map<ClubId, Int> = emptyMap()
+    private var cachedSeniorOveralls: Map<ClubId, IntArray> = emptyMap()
+
+    /** Tamanhos de elenco profissional de todos os clubes. */
     internal fun squadSizesByClub(career: CareerState): Map<ClubId, Int> {
-        val sizes = mutableMapOf<ClubId, Int>()
-        for (player in career.players.values) {
-            val clubId = player.clubId
-            if (clubId != null && player.squadRole != SquadRole.YOUTH) {
-                sizes[clubId] = (sizes[clubId] ?: 0) + 1
+        ensureSquadCache(career)
+        return cachedSquadSizes
+    }
+
+    private fun seniorOverallsByClub(
+        career: CareerState,
+    ): Map<ClubId, IntArray> {
+        ensureSquadCache(career)
+        return cachedSeniorOveralls
+    }
+
+    private fun ensureSquadCache(career: CareerState) {
+        synchronized(this) {
+            if (cachedSquadPlayers === career.players &&
+                cachedSquadPlayersSize == career.players.size
+            ) {
+                return
             }
+            val previous = cachedSquadPlayers
+            if (previous != null && previous.size == career.players.size) {
+                val changed = ArrayList<
+                    Pair<PlayerCareerState, PlayerCareerState>,
+                    >()
+                var tooMany = false
+                for ((playerId, player) in career.players) {
+                    val old = previous[playerId]
+                    if (old == null) {
+                        tooMany = true
+                        break
+                    }
+                    if (old !== player &&
+                        (old.clubId != player.clubId ||
+                            old.squadRole != player.squadRole ||
+                            old.currentOverall != player.currentOverall)
+                    ) {
+                        changed += old to player
+                        if (changed.size > 128) {
+                            tooMany = true
+                            break
+                        }
+                    }
+                }
+                if (!tooMany) {
+                    if (changed.isNotEmpty()) {
+                        val overalls = HashMap(cachedSeniorOveralls)
+                        val sizes = HashMap(cachedSquadSizes)
+                        fun removeSenior(player: PlayerCareerState) {
+                            val clubId = player.clubId ?: return
+                            if (player.squadRole == SquadRole.YOUTH) return
+                            val sorted = overalls[clubId] ?: return
+                            overalls[clubId] =
+                                removeSorted(sorted, player.currentOverall)
+                            sizes[clubId] = (sizes[clubId] ?: 1) - 1
+                        }
+                        fun addSenior(player: PlayerCareerState) {
+                            val clubId = player.clubId ?: return
+                            if (player.squadRole == SquadRole.YOUTH) return
+                            val sorted = overalls[clubId] ?: IntArray(0)
+                            overalls[clubId] =
+                                insertSorted(sorted, player.currentOverall)
+                            sizes[clubId] = (sizes[clubId] ?: 0) + 1
+                        }
+                        for ((old, player) in changed) {
+                            removeSenior(old)
+                            addSenior(player)
+                        }
+                        cachedSeniorOveralls = overalls
+                        cachedSquadSizes = sizes
+                    }
+                    cachedSquadPlayers = career.players
+                    cachedSquadPlayersSize = career.players.size
+                    return
+                }
+            }
+            val grouped = HashMap<ClubId, MutableList<Int>>()
+            for (player in career.players.values) {
+                val clubId = player.clubId
+                if (clubId != null && player.squadRole != SquadRole.YOUTH) {
+                    grouped.getOrPut(clubId) { mutableListOf() } +=
+                        player.currentOverall
+                }
+            }
+            cachedSeniorOveralls = grouped.mapValues { (_, values) ->
+                values.sorted().toIntArray()
+            }
+            cachedSquadSizes = grouped.mapValues { (_, values) -> values.size }
+            cachedSquadPlayers = career.players
+            cachedSquadPlayersSize = career.players.size
         }
-        return sizes
+    }
+
+    private fun removeSorted(sorted: IntArray, value: Int): IntArray {
+        val index = sorted.indexOf(value)
+        if (index < 0) return sorted
+        val result = IntArray(sorted.size - 1)
+        sorted.copyInto(result, 0, 0, index)
+        sorted.copyInto(result, index, index + 1, sorted.size)
+        return result
+    }
+
+    private fun insertSorted(sorted: IntArray, value: Int): IntArray {
+        var insertAt = sorted.size
+        while (insertAt > 0 && sorted[insertAt - 1] > value) insertAt--
+        val result = IntArray(sorted.size + 1)
+        sorted.copyInto(result, 0, 0, insertAt)
+        result[insertAt] = value
+        sorted.copyInto(result, insertAt + 1, insertAt, sorted.size)
+        return result
     }
 
     private fun expiryDays(date: GameDate): Int =
@@ -2307,13 +2626,18 @@ object MarketEngine {
     private fun updateNegotiation(
         career: CareerState,
         updated: NegotiationState,
-    ): CareerState = career.copy(
-        market = career.market.copy(
-            negotiations = career.market.negotiations.map {
-                if (it.id == updated.id) updated else it
-            },
-        ),
-    )
+    ): CareerState {
+        // Cópia da lista com substituição no índice (mesma ordem e
+        // mesmo ID: distinct preservado sem revarrer a validação).
+        val negotiations = career.market.negotiations.toMutableList()
+        val index = negotiations.indexOfFirst { it.id == updated.id }
+        if (index >= 0) negotiations[index] = updated
+        com.kaiser.promanager.core.model.MarketState
+            .markNegotiationsValidated(negotiations)
+        return career.copy(
+            market = career.market.copy(negotiations = negotiations),
+        )
+    }
 
     private fun reservePost(
         career: CareerState,

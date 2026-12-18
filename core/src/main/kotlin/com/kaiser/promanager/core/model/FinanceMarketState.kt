@@ -318,9 +318,28 @@ data class MarketState(
         require(nextInstallmentId > 0L) { "MarketState.nextInstallmentId deve ser positivo" }
     }
 
-    private companion object {
-        val negotiationsCache = ValidationCache()
-        val installmentsCache = ValidationCache()
+    internal companion object {
+        private val negotiationsCache = ValidationCache()
+        private val installmentsCache = ValidationCache()
+
+        /**
+         * Marca a lista como já validada (IDs distintos) sem varrer de
+         * novo. Só para lista derivada de uma já validada substituindo
+         * uma negociação pelo mesmo ID ou podando entradas — distinct
+         * é preservado por construção.
+         */
+        internal fun markNegotiationsValidated(
+            negotiations: List<NegotiationState>,
+        ) {
+            negotiationsCache.markValidated(negotiations, negotiations.size)
+        }
+
+        /** Idem para parcelas: substituição pelo mesmo ID ou poda. */
+        internal fun markInstallmentsValidated(
+            installments: List<InstallmentState>,
+        ) {
+            installmentsCache.markValidated(installments, installments.size)
+        }
     }
 
     fun activeNegotiationFor(playerId: PlayerId, buyerClubId: ClubId): NegotiationState? =

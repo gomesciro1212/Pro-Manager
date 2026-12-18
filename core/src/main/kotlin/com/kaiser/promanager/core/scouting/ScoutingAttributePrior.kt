@@ -54,6 +54,83 @@ internal object ScoutingAttributePrior {
         return Math.floorDiv(milli + 500L, 1000L).toInt().coerceIn(1, 99)
     }
 
+    /**
+     * Ordem canônica dos atributos (a mesma de `attributeTruths` no
+     * ScoutingEngine): 18 de linha + 5 de goleiro.
+     */
+    val ATTRIBUTE_ORDER: List<String> = listOf(
+        "finishing", "passing", "dribbling", "tackling", "heading",
+        "crossing", "technique", "pace", "stamina", "strength",
+        "agility", "jumping", "vision", "positioning", "composure",
+        "workRate", "leadership", "decisionMaking",
+        "reflexes", "handling", "aerialReach", "oneOnOne", "distribution",
+    )
+
+    // Coeficientes indexados [grupo][atributo], derivados da tabela:
+    // prior() fazia dois gets de mapa por atributo e remontava a
+    // lista de grupos secundários a cada chamada (18-23x por jogador
+    // no decaimento diário de todo o conhecimento).
+    private val coefficientsByGroup: Array<Array<Coefficient?>> by lazy {
+        Array(Group.entries.size) { groupOrdinal ->
+            val byAttribute = COEFFICIENTS[Group.entries[groupOrdinal]]
+            Array(ATTRIBUTE_ORDER.size) { attributeIndex ->
+                byAttribute?.get(ATTRIBUTE_ORDER[attributeIndex])
+            }
+        }
+    }
+
+    /**
+     * Priors de todos os atributos de [ATTRIBUTE_ORDER] de uma vez,
+     * mesma aritmética de [prior] atributo a atributo.
+     */
+    fun priors(base: PlayerBase, overall: Int): IntArray {
+        val primaryGroup = groupOf(base.primaryPosition)
+        // Grupos secundários em array primitivo (sem lista por
+        // chamada: o decaimento diário pede priors de todo o
+        // conhecimento). -1 = posição secundária de outro lado do
+        // gol, ignorada como antes.
+        val secondaryGroups = IntArray(base.secondaryPositions.size)
+        var secondaryIndex = 0
+        for (position in base.secondaryPositions) {
+            val group = groupOf(position)
+            secondaryGroups[secondaryIndex++] =
+                if ((primaryGroup == Group.GK) != (group == Group.GK)) {
+                    -1
+                } else {
+                    group.ordinal
+                }
+        }
+        val primaryCoefficients = coefficientsByGroup[primaryGroup.ordinal]
+        val result = IntArray(ATTRIBUTE_ORDER.size)
+        for (index in ATTRIBUTE_ORDER.indices) {
+            val coefficient = primaryCoefficients[index]
+            if (coefficient == null) {
+                result[index] = overall.coerceIn(1, 99)
+                continue
+            }
+            val primary = coefficient.interceptMilli.toLong() +
+                coefficient.slopeMilli.toLong() * overall
+            var secondarySum = 0L
+            var secondaryCount = 0
+            for (groupOrdinal in secondaryGroups) {
+                if (groupOrdinal < 0) continue
+                val secondaryCoefficient =
+                    coefficientsByGroup[groupOrdinal][index] ?: continue
+                secondarySum += secondaryCoefficient.interceptMilli.toLong() +
+                    secondaryCoefficient.slopeMilli.toLong() * overall
+                secondaryCount++
+            }
+            val milli = if (secondaryCount == 0) {
+                primary
+            } else {
+                (3L * primary + secondarySum / secondaryCount) / 4L
+            }
+            result[index] = Math.floorDiv(milli + 500L, 1000L).toInt()
+                .coerceIn(1, 99)
+        }
+        return result
+    }
+
     private fun priorMilli(group: Group, overall: Int, attribute: String): Long? {
         val coefficient = COEFFICIENTS[group]?.get(attribute) ?: return null
         return coefficient.interceptMilli.toLong() +

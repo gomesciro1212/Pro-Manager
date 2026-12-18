@@ -100,6 +100,32 @@ object PeopleEngine {
     /** Familiaridade presumida no primeiro registro do clube (início de carreira). */
     private const val INITIAL_PRESET_FAMILIARITY: Int = 55
 
+    // Cache de uma entrada da validação chave=id das bases, por
+    // identidade do mapa (mesma ressalva do ValidationCache): a
+    // conferência varria as ~5 mil bases a cada partida/dia sobre o
+    // mesmo mapa do dia.
+    private var validatedBases: Map<PlayerId, PlayerBase>? = null
+    private var validatedBasesSize: Int = -1
+
+    private fun validateBases(playerBases: Map<PlayerId, PlayerBase>, origin: String) {
+        synchronized(this) {
+            if (validatedBases === playerBases &&
+                validatedBasesSize == playerBases.size
+            ) {
+                return
+            }
+        }
+        for ((playerId, base) in playerBases) {
+            require(base.id == playerId) {
+                "$origin: base ${base.id.value} na chave ${playerId.value}"
+            }
+        }
+        synchronized(this) {
+            validatedBases = playerBases
+            validatedBasesSize = playerBases.size
+        }
+    }
+
     // ------------------------------------------------------------- partida
 
     fun applyMatch(
@@ -114,6 +140,9 @@ object PeopleEngine {
 
         val homeClub = career.clubs.getValue(match.homeClubId)
         val awayClub = career.clubs.getValue(match.awayClubId)
+        val medianWages = medianWagesEur(
+            career, match.homeClubId, match.awayClubId, playerBases,
+        )
         val home = clubContext(
             side = MatchSide.HOME,
             club = homeClub,
@@ -123,7 +152,7 @@ object PeopleEngine {
             ownStrength = detail.expectation.home.strength.overall,
             opponentStrength = detail.expectation.away.strength.overall,
             penaltyWinnerSide = detail.penaltyWinnerSide,
-            medianWageEur = medianWageEur(career, match.homeClubId, playerBases),
+            medianWageEur = medianWages.first,
             starters = startersOf(detail, MatchSide.HOME),
             staffEffects = staffEffectsOrNull(career, match.homeClubId),
         )
@@ -136,7 +165,7 @@ object PeopleEngine {
             ownStrength = detail.expectation.away.strength.overall,
             opponentStrength = detail.expectation.home.strength.overall,
             penaltyWinnerSide = detail.penaltyWinnerSide,
-            medianWageEur = medianWageEur(career, match.awayClubId, playerBases),
+            medianWageEur = medianWages.second,
             starters = startersOf(detail, MatchSide.AWAY),
             staffEffects = staffEffectsOrNull(career, match.awayClubId),
         )
@@ -148,30 +177,43 @@ object PeopleEngine {
                 .filter { it.minutesPlayed > 0 }
                 .associateBy { it.playerId }
 
-        val updatedPlayers: Map<PlayerId, PlayerCareerState> =
-            career.players.mapValues { (playerId, state) ->
-                val context = when (state.clubId) {
-                    match.homeClubId -> home
-                    match.awayClubId -> away
-                    else -> null
-                } ?: return@mapValues state
-                val outcome = outcomesByPlayer[playerId]
-                if (outcome != null) {
-                    applyParticipant(state, outcome, context, match, playerBases[playerId])
-                } else {
-                    applyNonParticipant(state, context, match, playerBases[playerId])
-                }
+        // Cópia preguiçosa: só os dois elencos mudam; reconstruir o
+        // mapa do mundo por mapValues a cada partida era hash de
+        // ~5 mil entradas para trocar ~56.
+        var updatedPlayers: MutableMap<PlayerId, PlayerCareerState>? = null
+        for ((playerId, state) in career.players) {
+            val context = when (state.clubId) {
+                match.homeClubId -> home
+                match.awayClubId -> away
+                else -> null
+            } ?: continue
+            val outcome = outcomesByPlayer[playerId]
+            val updated = if (outcome != null) {
+                applyParticipant(state, outcome, context, match, playerBases[playerId])
+            } else {
+                applyNonParticipant(state, context, match, playerBases[playerId])
             }
-
-        val updatedClubs: Map<ClubId, ClubCareerState> = career.clubs.mapValues { (clubId, club) ->
-            when (clubId) {
-                match.homeClubId -> applyClubConsequences(club, home)
-                match.awayClubId -> applyClubConsequences(club, away)
-                else -> club
+            if (updated !== state) {
+                val target = updatedPlayers
+                    ?: career.players.toMutableMap().also { updatedPlayers = it }
+                target[playerId] = updated
             }
         }
+        val playersAfterMatch = updatedPlayers ?: career.players
+        if (playersAfterMatch !== career.players) {
+            CareerState.markPlayersValidated(playersAfterMatch)
+            CareerState.markGeneratedSubsetValidated(
+                career.generatedPlayers, playersAfterMatch,
+            )
+        }
 
-        return career.copy(players = updatedPlayers, clubs = updatedClubs)
+        val updatedClubs = career.clubs.toMutableMap()
+        updatedClubs[match.homeClubId] = applyClubConsequences(homeClub, home)
+        updatedClubs[match.awayClubId] = applyClubConsequences(awayClub, away)
+        CareerState.markClubsValidated(updatedClubs)
+        CareerState.markTacticsSubsetValidated(career.tactics, updatedClubs)
+
+        return career.copy(players = playersAfterMatch, clubs = updatedClubs)
     }
 
     // ----------------------------------------------------------------- dia
@@ -205,11 +247,7 @@ object PeopleEngine {
         date: GameDate,
         playerBases: Map<PlayerId, PlayerBase>,
     ): CareerState {
-        for ((playerId, base) in playerBases) {
-            require(base.id == playerId) {
-                "PeopleEngine.processDay: base ${base.id.value} na chave ${playerId.value}"
-            }
-        }
+        validateBases(playerBases, "PeopleEngine.processDay")
         // Efeitos por clube uma vez por dia, não por jogador.
         val effectsByClub: Map<ClubId, StaffEngine.StaffEffects> =
             if (career.management.isInitialized) {
@@ -770,23 +808,37 @@ object PeopleEngine {
     private fun wageEur(state: PlayerCareerState, base: PlayerBase?): Long? =
         state.contract?.weeklyWageEur ?: base?.weeklyWageEur
 
-    /** Mediana salarial do elenco (contrato, senão base); null sem salários conhecidos. */
-    private fun medianWageEur(
+    /**
+     * Medianas salariais dos dois elencos (contrato, senão base) numa
+     * varredura só; null sem salários conhecidos.
+     */
+    private fun medianWagesEur(
         career: CareerState,
-        clubId: ClubId,
+        homeClubId: ClubId,
+        awayClubId: ClubId,
         playerBases: Map<PlayerId, PlayerBase>,
-    ): Double? {
-        val wages = career.players.values
-            .filter { it.clubId == clubId }
-            .mapNotNull { wageEur(it, playerBases[it.playerId]) }
-            .sorted()
-        if (wages.isEmpty()) return null
-        val middle = wages.size / 2
-        return if (wages.size % 2 == 1) {
-            wages[middle].toDouble()
-        } else {
-            (wages[middle - 1] + wages[middle]) / 2.0
+    ): Pair<Double?, Double?> {
+        val homeWages = ArrayList<Long>()
+        val awayWages = ArrayList<Long>()
+        for (player in career.players.values) {
+            val target = when (player.clubId) {
+                homeClubId -> homeWages
+                awayClubId -> awayWages
+                else -> continue
+            }
+            wageEur(player, playerBases[player.playerId])?.let { target += it }
         }
+        fun median(wages: ArrayList<Long>): Double? {
+            if (wages.isEmpty()) return null
+            wages.sort()
+            val middle = wages.size / 2
+            return if (wages.size % 2 == 1) {
+                wages[middle].toDouble()
+            } else {
+                (wages[middle - 1] + wages[middle]) / 2.0
+            }
+        }
+        return median(homeWages) to median(awayWages)
     }
 
     // ----------------------------------------------------------------- clube
@@ -1002,11 +1054,7 @@ object PeopleEngine {
         ) {
             "PeopleEngine.applyMatch: vencedor nos pênaltis sem empate no agregado"
         }
-        for ((playerId, base) in playerBases) {
-            require(base.id == playerId) {
-                "PeopleEngine.applyMatch: base ${base.id.value} na chave ${playerId.value}"
-            }
-        }
+        validateBases(playerBases, "PeopleEngine.applyMatch")
 
         val outcomeIds = detail.playerOutcomes.map { it.playerId }
         require(outcomeIds.size == outcomeIds.distinct().size) {

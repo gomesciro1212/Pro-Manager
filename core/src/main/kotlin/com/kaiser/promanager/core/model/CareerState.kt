@@ -342,12 +342,10 @@ data class CareerState(
                 }
             }
         }
-        ledgerCache.check(financeLedger, financeLedger.size) {
-            requireDistinctBy(
-                financeLedger,
-                { "CareerState.financeLedger com chaves duplicadas" },
-            ) { it.key }
-        }
+        ledgerCache.checkDistinct(
+            financeLedger,
+            { "CareerState.financeLedger com chaves duplicadas" },
+        ) { it.key }
         tacticsCache.check2(tactics, tactics.size, clubs, clubs.size) {
             for (clubId in tactics.keys) {
                 require(clubs.containsKey(clubId)) {
@@ -388,12 +386,56 @@ data class CareerState(
         }
     }
 
-    private companion object {
-        val playersCache = ValidationCache()
-        val clubsCache = ValidationCache()
-        val ledgerCache = ValidationCache()
-        val tacticsCache = ValidationCache()
-        val generatedCache = ValidationCache()
-        val retirementCache = ValidationCache()
+    internal companion object {
+        private val playersCache = ValidationCache()
+        private val clubsCache = ValidationCache()
+        private val ledgerCache = ValidationCache()
+        private val tacticsCache = ValidationCache()
+        private val generatedCache = ValidationCache()
+        private val retirementCache = ValidationCache()
+
+        /**
+         * Marca um mapa de jogadores como já validado, sem varrer o
+         * mundo de novo na construção da carreira. Só pode ser chamado
+         * quando o mapa nasce de um mapa já validado (de uma carreira
+         * existente) trocando/substituindo entradas cuja chave é o
+         * próprio `playerId` do valor — a invariante é preservada por
+         * construção, e a validação completa continua valendo para
+         * qualquer mapa montado por outro caminho.
+         */
+        internal fun markPlayersValidated(players: Map<PlayerId, PlayerCareerState>) {
+            playersCache.markValidated(players, players.size)
+        }
+
+        /** Idem para clubes: substituição em mapa já validado. */
+        internal fun markClubsValidated(clubs: Map<ClubId, ClubCareerState>) {
+            clubsCache.markValidated(clubs, clubs.size)
+        }
+
+        /**
+         * Gerados continuam subconjunto dos jogadores quando o mapa
+         * novo só substitui valores (mesmo conjunto de chaves) de um
+         * mapa já validado contra os mesmos gerados.
+         */
+        internal fun markGeneratedSubsetValidated(
+            generatedPlayers: Map<PlayerId, PlayerBase>,
+            players: Map<PlayerId, PlayerCareerState>,
+        ) {
+            generatedCache.markValidated2(
+                generatedPlayers, generatedPlayers.size, players, players.size,
+            )
+        }
+
+        /**
+         * Táticas continuam apontando para clubes existentes quando o
+         * mapa de clubes novo só substitui valores (mesmo conjunto de
+         * chaves) de um mapa já validado contra as mesmas táticas.
+         */
+        internal fun markTacticsSubsetValidated(
+            tactics: Map<ClubId, ClubTacticsState>,
+            clubs: Map<ClubId, ClubCareerState>,
+        ) {
+            tacticsCache.markValidated2(tactics, tactics.size, clubs, clubs.size)
+        }
     }
 }

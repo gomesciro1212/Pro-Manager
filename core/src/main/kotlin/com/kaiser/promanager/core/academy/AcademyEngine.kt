@@ -591,8 +591,13 @@ object AcademyEngine {
         minutesByPlayer: Map<PlayerId, Int>,
     ): CareerState {
         var result = syncLoanStatus(career)
-        var youth = result.development.academy.youth
-        var players = result.players
+        // Mapas mutáveis de trabalho copiados uma vez: `mapa + par`
+        // por jovem copiava youth (~1 mil) e players (~5 mil) a cada
+        // atualização da semana. Chaves já existem, logo a ordem de
+        // inserção final é a mesma; leituras dentro do laço enxergam
+        // as atualizações como antes.
+        val youth = LinkedHashMap(result.development.academy.youth)
+        val players = LinkedHashMap(result.players)
         var changed = false
         // Efeitos do diretor de base por clube formador, uma vez por semana.
         val effectsByAcademyClub = mutableMapOf<ClubId, StaffEngine.StaffEffects?>()
@@ -656,13 +661,13 @@ object AcademyEngine {
                     .coerceIn(5, 95),
             )
             if (newState != state) {
-                youth = youth + (state.playerId to newState)
+                youth[state.playerId] = newState
                 changed = true
             }
             if (moraleDelta != 0 && state.status != YouthStatus.PROMOTED) {
                 val newMorale = (player.morale + moraleDelta).coerceIn(0, 100)
                 if (newMorale != player.morale) {
-                    players = players + (state.playerId to player.copy(morale = newMorale))
+                    players[state.playerId] = player.copy(morale = newMorale)
                     changed = true
                 }
             }

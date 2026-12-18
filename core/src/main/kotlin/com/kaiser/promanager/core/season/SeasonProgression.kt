@@ -1075,14 +1075,13 @@ object SeasonProgression {
                 ) {
                     continue
                 }
-                val estimate = PlayerValuation.estimate(
-                    careerState, bases, interest.playerId, interest.clubId,
-                    date, financeSeasonYear(date),
-                )
                 val fee = if (player.clubId == null) {
                     0L
                 } else {
-                    estimate.askingPriceEur
+                    PlayerValuation.askingPriceEur(
+                        careerState, bases, interest.playerId, interest.clubId,
+                        date, financeSeasonYear(date),
+                    )
                 }
                 if (fee > FinanceEngine.availableTransferBudgetEur(
                         careerState, interest.clubId,

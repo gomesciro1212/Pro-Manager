@@ -216,6 +216,26 @@ object TacticsEngine {
         return merged
     }
 
+    // Anel de cache das bases efetivas por clube, por identidade dos
+    // mapas de jogadores/gerados/bases (mesma ressalva do
+    // ValidationCache): o caminho da partida pede as bases dos dois
+    // clubes duas vezes sobre o mesmo estado (garantia de escalação
+    // + provedor), e cada pedido varria os ~5 mil jogadores do
+    // mundo para achar ~28. O mapa devolvido é somente leitura.
+    private class EffectiveBasesEntry(
+        val players: Map<PlayerId, PlayerCareerState>,
+        val playersSize: Int,
+        val generated: Map<PlayerId, PlayerBase>,
+        val generatedSize: Int,
+        val bases: Map<PlayerId, PlayerBase>,
+        val basesSize: Int,
+        val clubId: ClubId,
+        val result: Map<PlayerId, PlayerBase>,
+    )
+
+    private val effectiveBasesCache = arrayOfNulls<EffectiveBasesEntry>(4)
+    private var effectiveBasesNextSlot = 0
+
     /**
      * Bases efetivas só do elenco de [clubId]: caminho quente da partida
      * não copia o mapa do mundo inteiro (milhares de bases) por clube.
@@ -225,6 +245,21 @@ object TacticsEngine {
         playerBases: Map<PlayerId, PlayerBase>,
         clubId: ClubId,
     ): Map<PlayerId, PlayerBase> {
+        synchronized(this) {
+            for (entry in effectiveBasesCache) {
+                if (entry != null &&
+                    entry.players === career.players &&
+                    entry.playersSize == career.players.size &&
+                    entry.generated === career.generatedPlayers &&
+                    entry.generatedSize == career.generatedPlayers.size &&
+                    entry.bases === playerBases &&
+                    entry.basesSize == playerBases.size &&
+                    entry.clubId == clubId
+                ) {
+                    return entry.result
+                }
+            }
+        }
         val merged = LinkedHashMap<PlayerId, PlayerBase>()
         for ((playerId, state) in career.players) {
             if (state.clubId != clubId) continue
@@ -236,6 +271,20 @@ object TacticsEngine {
             } else {
                 base.copy(attributes = attributes)
             }
+        }
+        synchronized(this) {
+            effectiveBasesCache[effectiveBasesNextSlot] = EffectiveBasesEntry(
+                players = career.players,
+                playersSize = career.players.size,
+                generated = career.generatedPlayers,
+                generatedSize = career.generatedPlayers.size,
+                bases = playerBases,
+                basesSize = playerBases.size,
+                clubId = clubId,
+                result = merged,
+            )
+            effectiveBasesNextSlot =
+                (effectiveBasesNextSlot + 1) % effectiveBasesCache.size
         }
         return merged
     }
@@ -262,16 +311,10 @@ object TacticsEngine {
         else -> PositionFit.IMPOSSIBLE
     }
 
-    private fun isAdjacent(a: PositionLine, b: PositionLine): Boolean {
-        val order = listOf(
-            PositionLine.DEFENCE,
-            PositionLine.MIDFIELD,
-            PositionLine.ATTACK,
-        )
-        val ia = order.indexOf(a)
-        val ib = order.indexOf(b)
-        return ia >= 0 && ib >= 0 && kotlin.math.abs(ia - ib) == 1
-    }
+    private fun isAdjacent(a: PositionLine, b: PositionLine): Boolean =
+        // Ordinais: GOALKEEPER 0, DEFENCE 1, MIDFIELD 2, ATTACK 3.
+        a != PositionLine.GOALKEEPER && b != PositionLine.GOALKEEPER &&
+            kotlin.math.abs(a.ordinal - b.ordinal) == 1
 
     /** Instrução faz sentido nesta função e neste preset? `null` = sim. */
     fun unsupportedInstructionReason(
@@ -752,17 +795,24 @@ object TacticsEngine {
         bases: Map<PlayerId, PlayerBase>,
         clubId: ClubId,
         competitionId: CompetitionId?,
-    ): List<Pair<PlayerBase, PlayerCareerState>> =
-        career.players.values
-            .filter { it.clubId == clubId }
-            .mapNotNull { state ->
-                val base = bases[state.playerId] ?: return@mapNotNull null
-                base to state
+    ): List<Pair<PlayerBase, PlayerCareerState>> {
+        // Bases já são as do elenco (effectiveBases por clube): andar
+        // nelas evita varrer o mundo inteiro por escalação. O filtro
+        // de clube/estado mantém a mesma semântica para bases mais
+        // amplas; empates de nota são desempatados por ID nos
+        // chamadores, então a ordem da lista não muda a escolha.
+        val available = ArrayList<Pair<PlayerBase, PlayerCareerState>>()
+        for ((playerId, base) in bases) {
+            val state = career.players[playerId] ?: continue
+            if (state.clubId != clubId) continue
+            if (state.injury != null) continue
+            if (competitionId != null && state.isSuspendedFor(competitionId)) {
+                continue
             }
-            .filter { (_, state) ->
-                state.injury == null &&
-                    (competitionId == null || !state.isSuspendedFor(competitionId))
-            }
+            available += base to state
+        }
+        return available
+    }
 
     private fun availableCount(
         career: CareerState,
@@ -777,6 +827,14 @@ object TacticsEngine {
         state: PlayerCareerState,
         position: Position,
         preset: TacticalPreset,
+    ): Double = assistantScore(base, state, position, preset, presetFit(base, preset))
+
+    private fun assistantScore(
+        base: PlayerBase,
+        state: PlayerCareerState,
+        position: Position,
+        preset: TacticalPreset,
+        presetFitValue: Double,
     ): Double {
         val fitBonus = when (positionFit(base, position)) {
             PositionFit.PRIMARY -> 6.0
@@ -794,7 +852,7 @@ object TacticsEngine {
         }
         return state.currentOverall * 1.0 +
             fitBonus +
-            presetFit(base, preset) * 0.12 +
+            presetFitValue * 0.12 +
             (state.form - 50) * 0.06 +
             (state.morale - 50) * 0.04 +
             (state.fitness - 85) * 0.05 -
@@ -809,16 +867,18 @@ object TacticsEngine {
         val t = base.attributes.technical
         val p = base.attributes.physical
         val m = base.attributes.mental
-        val values = when (preset.style) {
-            PlayingStyle.HIGH_PRESS -> listOf(m.workRate, p.stamina, p.pace)
-            PlayingStyle.POSSESSION -> listOf(t.passing, t.technique, m.vision)
-            PlayingStyle.COUNTER_ATTACK -> listOf(p.pace, t.dribbling, t.finishing)
-            PlayingStyle.LOW_BLOCK -> listOf(t.tackling, m.positioning, p.strength)
-            PlayingStyle.DIRECT -> listOf(p.pace, t.heading, p.strength)
-            PlayingStyle.WING_PLAY -> listOf(t.crossing, p.pace, t.dribbling)
-            PlayingStyle.BALANCED -> listOf(m.decisionMaking, t.technique, m.workRate)
+        // Mesma média de três atributos, sem montar lista por nota
+        // (soma inteira pequena é exata em Double, como average()).
+        val sum = when (preset.style) {
+            PlayingStyle.HIGH_PRESS -> m.workRate + p.stamina + p.pace
+            PlayingStyle.POSSESSION -> t.passing + t.technique + m.vision
+            PlayingStyle.COUNTER_ATTACK -> p.pace + t.dribbling + t.finishing
+            PlayingStyle.LOW_BLOCK -> t.tackling + m.positioning + p.strength
+            PlayingStyle.DIRECT -> p.pace + t.heading + p.strength
+            PlayingStyle.WING_PLAY -> t.crossing + p.pace + t.dribbling
+            PlayingStyle.BALANCED -> m.decisionMaking + t.technique + m.workRate
         }
-        return values.average()
+        return sum / 3.0
     }
 
     /**
@@ -852,35 +912,70 @@ object TacticsEngine {
             }
         }
         val assigned = arrayOfNulls<LineupSlot>(chosenFormation.slots.size)
+        // Encaixe no preset por jogador uma vez: o comparador antigo
+        // recalculava a nota (e o encaixe) a cada comparação.
+        val presetFitByPlayer = HashMap<PlayerId, Double>(pool.size * 2)
+        for ((base, _) in pool) {
+            presetFitByPlayer[base.id] = presetFit(base, preset)
+        }
         for ((index, position) in slotOrder) {
-            val best = pool.maxWithOrNull(
-                compareBy<Pair<PlayerBase, PlayerCareerState>> {
-                    assistantScore(it.first, it.second, position, preset)
-                }.thenByDescending { it.second.currentOverall }
-                    .thenBy { it.first.id.value },
-            ) ?: return null
-            pool.remove(best)
+            // Mesmo critério/desempate do maxWithOrNull anterior
+            // (nota desc; no empate, o comparador antigo escolhia
+            // menor overall e maior ID — preservado à risca).
+            var best: Pair<PlayerBase, PlayerCareerState>? = null
+            var bestScore = Double.NEGATIVE_INFINITY
+            for (candidate in pool) {
+                val score = assistantScore(
+                    candidate.first, candidate.second, position, preset,
+                    presetFitByPlayer.getValue(candidate.first.id),
+                )
+                val currentBest = best
+                val better = currentBest == null || score > bestScore ||
+                    (score == bestScore &&
+                        (candidate.second.currentOverall <
+                            currentBest.second.currentOverall ||
+                            (candidate.second.currentOverall ==
+                                currentBest.second.currentOverall &&
+                                candidate.first.id.value >
+                                currentBest.first.id.value)))
+                if (better) {
+                    best = candidate
+                    bestScore = score
+                }
+            }
+            val chosen = best ?: return null
+            pool.remove(chosen)
+            val bestPlayer = chosen
             assigned[index] = LineupSlot(
                 position = position,
-                playerId = best.first.id,
-                instruction = assistantInstruction(best.first, position, preset),
+                playerId = bestPlayer.first.id,
+                instruction = assistantInstruction(
+                    bestPlayer.first, position, preset,
+                ),
             )
             if (position == Position.GK &&
-                best.first.primaryPosition != Position.GK
+                bestPlayer.first.primaryPosition != Position.GK
             ) {
-                explanations += "sem goleiro disponível: ${best.first.name} " +
-                    "vai improvisado no gol"
+                explanations += "sem goleiro disponível: " +
+                    "${bestPlayer.first.name} vai improvisado no gol"
             }
         }
         starters += assigned.filterNotNull()
 
-        // Banco: goleiro reserva primeiro, depois os melhores e versáteis.
+        // Banco: goleiro reserva primeiro, depois os melhores e
+        // versáteis (nota pré-computada uma vez por jogador).
+        val benchScores = HashMap<PlayerId, Double>(pool.size * 2)
+        for ((base, state) in pool) {
+            benchScores[base.id] = assistantScore(
+                base, state, base.primaryPosition, preset,
+                presetFitByPlayer.getValue(base.id),
+            ) + base.secondaryPositions.size * 0.7
+        }
         val benchPool = pool.sortedWith(
             compareByDescending<Pair<PlayerBase, PlayerCareerState>> {
                 it.first.primaryPosition == Position.GK
             }.thenByDescending {
-                assistantScore(it.first, it.second, it.first.primaryPosition, preset) +
-                    it.first.secondaryPositions.size * 0.7
+                benchScores.getValue(it.first.id)
             }.thenBy { it.first.id.value },
         )
         val bench = benchPool.take(ClubTacticsState.MAX_BENCH)
@@ -1141,20 +1236,41 @@ object TacticsEngine {
         // 2) Completa vagas vazias com o melhor disponível (banco primeiro
         //    na preferência, depois o resto do elenco).
         val pool = available.filter { it.first.id !in used }.toMutableList()
+        val presetFitByPlayer = HashMap<PlayerId, Double>(available.size * 2)
+        for ((base, _) in available) {
+            presetFitByPlayer[base.id] = presetFit(base, preset)
+        }
+        val savedBench = saved.bench.toHashSet()
         for ((index, position) in saved.formation.slots.withIndex()) {
             if (assigned[index] != null) continue
-            val best = pool.maxWithOrNull(
-                compareBy<Pair<PlayerBase, PlayerCareerState>> {
-                    assistantScore(it.first, it.second, position, preset) +
-                        if (it.first.id in saved.bench) 2.0 else 0.0
-                }.thenBy { it.first.id.value },
-            ) ?: return null
-            pool.remove(best)
-            used += best.first.id
+            // Mesmo desempate do maxWithOrNull anterior (empate de
+            // nota escolhe o maior ID), nota calculada uma vez.
+            var best: Pair<PlayerBase, PlayerCareerState>? = null
+            var bestScore = Double.NEGATIVE_INFINITY
+            for (candidate in pool) {
+                val score = assistantScore(
+                    candidate.first, candidate.second, position, preset,
+                    presetFitByPlayer.getValue(candidate.first.id),
+                ) + if (candidate.first.id in savedBench) 2.0 else 0.0
+                val currentBest = best
+                if (currentBest == null || score > bestScore ||
+                    (score == bestScore &&
+                        candidate.first.id.value > currentBest.first.id.value)
+                ) {
+                    best = candidate
+                    bestScore = score
+                }
+            }
+            val chosen = best ?: return null
+            pool.remove(chosen)
+            val bestPlayer = chosen
+            used += bestPlayer.first.id
             assigned[index] = LineupSlot(
                 position = position,
-                playerId = best.first.id,
-                instruction = assistantInstruction(best.first, position, preset),
+                playerId = bestPlayer.first.id,
+                instruction = assistantInstruction(
+                    bestPlayer.first, position, preset,
+                ),
             )
         }
         val starters = assigned.filterNotNull()
@@ -1169,11 +1285,18 @@ object TacticsEngine {
                 used += playerId
             }
         }
+        val restScores = HashMap<PlayerId, Double>(pool.size * 2)
+        for ((base, state) in pool) {
+            restScores[base.id] = assistantScore(
+                base, state, base.primaryPosition, preset,
+                presetFitByPlayer.getValue(base.id),
+            )
+        }
         val rest = pool.filter { it.first.id !in used }.sortedWith(
             compareByDescending<Pair<PlayerBase, PlayerCareerState>> {
                 it.first.primaryPosition == Position.GK
             }.thenByDescending {
-                assistantScore(it.first, it.second, it.first.primaryPosition, preset)
+                restScores.getValue(it.first.id)
             }.thenBy { it.first.id.value },
         )
         for ((base, _) in rest) {

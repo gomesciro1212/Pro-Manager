@@ -133,6 +133,34 @@ object FinanceEngine {
     private var cachedPlayersSize: Int = -1
     private var cachedWageBills: Map<ClubId, Long> = emptyMap()
 
+    /** Soma (sinal +1) ou desconta (-1) a folha de [player] em [bills]. */
+    private fun addWageContribution(
+        bills: MutableMap<ClubId, Long>,
+        player: PlayerCareerState,
+        sign: Long,
+    ) {
+        val wage = player.contract?.weeklyWageEur ?: return
+        val loan = player.loan
+        val club = player.clubId
+        when {
+            club != null && loan == null ->
+                bills[club] = (bills[club] ?: 0L) + sign * wage
+            club != null && loan != null -> {
+                val share = wageShareEur(wage, loan.wageSharePercent)
+                bills[club] = (bills[club] ?: 0L) + sign * share
+                if (loan.parentClubId != club) {
+                    bills[loan.parentClubId] =
+                        (bills[loan.parentClubId] ?: 0L) + sign * (wage - share)
+                }
+            }
+            club == null && loan != null -> {
+                val share = wageShareEur(wage, loan.wageSharePercent)
+                bills[loan.parentClubId] =
+                    (bills[loan.parentClubId] ?: 0L) + sign * (wage - share)
+            }
+        }
+    }
+
     /** Folha salarial semanal total do clube, já com divisão de empréstimos. */
     fun wageBillWeeklyEur(career: CareerState, clubId: ClubId): Long {
         val players = career.players
@@ -140,28 +168,51 @@ object FinanceEngine {
             if (cachedPlayersMap === players && cachedPlayersSize == players.size) {
                 return cachedWageBills[clubId] ?: 0L
             }
-            val bills = HashMap<ClubId, Long>()
-            for (player in players.values) {
-                val wage = player.contract?.weeklyWageEur ?: continue
-                val loan = player.loan
-                val club = player.clubId
-                when {
-                    club != null && loan == null ->
-                        bills[club] = (bills[club] ?: 0L) + wage
-                    club != null && loan != null -> {
-                        val share = wageShareEur(wage, loan.wageSharePercent)
-                        bills[club] = (bills[club] ?: 0L) + share
-                        if (loan.parentClubId != club) {
-                            bills[loan.parentClubId] =
-                                (bills[loan.parentClubId] ?: 0L) + (wage - share)
+            // Diff contra o mapa cacheado: o estado muda de poucos
+            // jogadores por vez (um acordo, um jogo), e refazer a folha
+            // do mundo inteiro a cada troca de mapa era varredura de
+            // ~5 mil jogadores por leitura de margem. Só as entradas
+            // cuja referência mudou são descontadas/somadas; mudança
+            // em massa (treino semanal) cai na varredura completa.
+            val previous = cachedPlayersMap
+            if (previous != null && previous.size == players.size) {
+                val changed = ArrayList<Pair<PlayerCareerState, PlayerCareerState>>()
+                var tooMany = false
+                for ((playerId, player) in players) {
+                    val old = previous[playerId]
+                    if (old == null) {
+                        tooMany = true
+                        break
+                    }
+                    if (old !== player) {
+                        // Só contrato/clube/empréstimo mexem na folha.
+                        if (old.clubId != player.clubId ||
+                            old.contract !== player.contract ||
+                            old.loan !== player.loan
+                        ) {
+                            changed += old to player
+                            if (changed.size > 128) {
+                                tooMany = true
+                                break
+                            }
                         }
                     }
-                    club == null && loan != null -> {
-                        val share = wageShareEur(wage, loan.wageSharePercent)
-                        bills[loan.parentClubId] =
-                            (bills[loan.parentClubId] ?: 0L) + (wage - share)
-                    }
                 }
+                if (!tooMany) {
+                    val bills = HashMap(cachedWageBills)
+                    for ((old, player) in changed) {
+                        addWageContribution(bills, old, -1L)
+                        addWageContribution(bills, player, 1L)
+                    }
+                    cachedPlayersMap = players
+                    cachedPlayersSize = players.size
+                    cachedWageBills = bills
+                    return bills[clubId] ?: 0L
+                }
+            }
+            val bills = HashMap<ClubId, Long>()
+            for (player in players.values) {
+                addWageContribution(bills, player, 1L)
             }
             cachedPlayersMap = players
             cachedPlayersSize = players.size
@@ -221,11 +272,37 @@ object FinanceEngine {
         }
     }
 
+    // Cache de uma entrada do reservado por comprador, por identidade
+    // da lista de negociações (mesma ressalva do ValidationCache):
+    // orçamento disponível é lido por tentativa da IA e varria todas
+    // as negociações do mundo a cada leitura.
+    private var cachedNegotiations: List<NegotiationState>? = null
+    private var cachedNegotiationsSize: Int = -1
+    private var cachedReservedByBuyer: Map<ClubId, Long> = emptyMap()
+
     /** Total reservado pelas negociações ativas em que [clubId] é comprador. */
-    fun reservedTransferEur(career: CareerState, clubId: ClubId): Long =
-        career.market.negotiations
-            .filter { it.buyerClubId == clubId }
-            .sumOf { reservedByNegotiationEur(it) }
+    fun reservedTransferEur(career: CareerState, clubId: ClubId): Long {
+        val negotiations = career.market.negotiations
+        synchronized(this) {
+            if (cachedNegotiations === negotiations &&
+                cachedNegotiationsSize == negotiations.size
+            ) {
+                return cachedReservedByBuyer[clubId] ?: 0L
+            }
+            val reserved = HashMap<ClubId, Long>()
+            for (negotiation in negotiations) {
+                val amount = reservedByNegotiationEur(negotiation)
+                if (amount != 0L) {
+                    reserved[negotiation.buyerClubId] =
+                        (reserved[negotiation.buyerClubId] ?: 0L) + amount
+                }
+            }
+            cachedNegotiations = negotiations
+            cachedNegotiationsSize = negotiations.size
+            cachedReservedByBuyer = reserved
+            return reserved[clubId] ?: 0L
+        }
+    }
 
     /**
      * Orçamento de transferência ainda livre: pote da temporada, menos o já
@@ -245,6 +322,17 @@ object FinanceEngine {
     // ------------------------------------------------------------------
     // Ledger
     // ------------------------------------------------------------------
+
+    /**
+     * Cache de uma entrada das chaves do ledger, por identidade da
+     * lista (mesma ressalva do ValidationCache): [post] conferia
+     * idempotência varrendo o ledger inteiro a cada lançamento, e o
+     * ledger cresce a dezenas de milhares por temporada. Ao lançar, o
+     * cache já avança para a lista nova com a chave incluída.
+     */
+    private var cachedLedger: List<FinanceLedgerEntry>? = null
+    private var cachedLedgerSize: Int = -1
+    private var cachedLedgerKeys: HashSet<String> = HashSet()
 
     /**
      * Lança [amountEur] (assinado: positivo entra, negativo sai) no caixa de
@@ -268,7 +356,19 @@ object FinanceEngine {
         detail: String = "",
     ): CareerState {
         require(key.isNotBlank()) { "FinanceEngine.post: chave vazia" }
-        if (career.financeLedger.any { it.key == key }) return career
+        synchronized(this) {
+            if (cachedLedger !== career.financeLedger ||
+                cachedLedgerSize != career.financeLedger.size
+            ) {
+                cachedLedgerKeys = HashSet(career.financeLedger.size * 2)
+                for (existing in career.financeLedger) {
+                    cachedLedgerKeys += existing.key
+                }
+                cachedLedger = career.financeLedger
+                cachedLedgerSize = career.financeLedger.size
+            }
+            if (key in cachedLedgerKeys) return career
+        }
         val club = requireNotNull(career.clubs[clubId]) {
             "FinanceEngine.post: clube desconhecido ${clubId.value}"
         }
@@ -285,9 +385,26 @@ object FinanceEngine {
             playerId = playerId,
             detail = detail,
         )
+        val newLedger = career.financeLedger + entry
+        synchronized(this) {
+            // Só avança o cache se ele ainda descreve o ledger de
+            // entrada (outra carreira pode ter passado no meio).
+            if (cachedLedger === career.financeLedger &&
+                cachedLedgerSize == career.financeLedger.size
+            ) {
+                cachedLedgerKeys += key
+                cachedLedger = newLedger
+                cachedLedgerSize = newLedger.size
+            }
+        }
+        // Substituição de um clube em mapa já validado: invariantes
+        // de clubes/táticas preservadas sem revarrer os mapas.
+        val newClubs = career.clubs + (clubId to club.copy(balanceEur = newBalance))
+        CareerState.markClubsValidated(newClubs)
+        CareerState.markTacticsSubsetValidated(career.tactics, newClubs)
         return career.copy(
-            clubs = career.clubs + (clubId to club.copy(balanceEur = newBalance)),
-            financeLedger = career.financeLedger + entry,
+            clubs = newClubs,
+            financeLedger = newLedger,
         )
     }
 
@@ -495,10 +612,40 @@ object FinanceEngine {
      * pagas pelo clube, com piso de €500 mil para clube pequeno não cair em
      * administração por trocado.
      */
+    // Cache de uma entrada das parcelas não pagas por pagador, por
+    // identidade da lista (mesma ressalva do ValidationCache): saúde
+    // financeira é lida por clube na elegibilidade da IA e varria
+    // todas as parcelas do mundo por clube.
+    private var cachedInstallments:
+        List<com.kaiser.promanager.core.model.InstallmentState>? = null
+    private var cachedInstallmentsSize: Int = -1
+    private var cachedUnpaidByPayer: Map<ClubId, Long> = emptyMap()
+
+    private fun unpaidInstallmentsEur(career: CareerState, clubId: ClubId): Long {
+        val installments = career.market.installments
+        synchronized(this) {
+            if (cachedInstallments === installments &&
+                cachedInstallmentsSize == installments.size
+            ) {
+                return cachedUnpaidByPayer[clubId] ?: 0L
+            }
+            val unpaid = HashMap<ClubId, Long>()
+            for (installment in installments) {
+                if (!installment.isPaid) {
+                    unpaid[installment.payerClubId] =
+                        (unpaid[installment.payerClubId] ?: 0L) +
+                        installment.amountEur
+                }
+            }
+            cachedInstallments = installments
+            cachedInstallmentsSize = installments.size
+            cachedUnpaidByPayer = unpaid
+            return unpaid[clubId] ?: 0L
+        }
+    }
+
     internal fun commitmentsReferenceEur(career: CareerState, clubId: ClubId): Long {
-        val unpaidInstallments = career.market.installments
-            .filter { it.payerClubId == clubId && !it.isPaid }
-            .sumOf { it.amountEur }
+        val unpaidInstallments = unpaidInstallmentsEur(career, clubId)
         val reference = weeklyNetBurnEur(career, clubId) * HEALTH_HORIZON_WEEKS + unpaidInstallments
         return max(reference, HEALTH_REFERENCE_FLOOR_EUR)
     }
