@@ -44,10 +44,10 @@ android {
         applicationId = "com.kaiser.promanager"
         minSdk = 33
         targetSdk = 35
-        // Scaffold interno: versionCode/versionName definitivos são da
-        // entrega completa assinada, não deste módulo em staging.
+        // Primeira entrega completa (18 dez 2026): versão definitiva.
+        // versionCode só sobe a partir daqui, nunca reutilizar.
         versionCode = 1
-        versionName = "0.1.0-scaffold"
+        versionName = "1.0.0"
     }
 
     // Assinatura de release: keystore única via secrets do CI, nunca no
