@@ -24,4 +24,9 @@ dependencies {
 tasks.test {
     // JUnit 4 (não JUnit Platform/Jupiter).
     useJUnit()
+    // Testes de integração simulam o mundo completo (170 clubes,
+    // ~5 mil jogadores) e fazem round-trip de save de dezenas de MB
+    // na mesma JVM dos demais testes; heap padrão (512 MB) estourou
+    // no CI mesmo após remover as cópias do encode/decode.
+    maxHeapSize = "1g"
 }

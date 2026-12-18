@@ -6,6 +6,7 @@ import com.kaiser.promanager.core.competition.GameDate
 import com.kaiser.promanager.core.finance.FinanceEngine
 import com.kaiser.promanager.core.market.MarketEngine
 import com.kaiser.promanager.core.model.ClubId
+import com.kaiser.promanager.core.model.CompetitionId
 import com.kaiser.promanager.core.model.FinanceEntryType
 import com.kaiser.promanager.core.model.FinancialHealth
 import com.kaiser.promanager.core.model.PlayerExitReason
@@ -324,85 +325,48 @@ object SeasonHarness {
         provider: MatchResultProvider,
         options: AdvanceOptions = AdvanceOptions(),
     ): SeasonHarnessReport {
-        // Avança em trechos anuais para fotografar a distribuição de
-        // força; o resultado final é o mesmo de um avanço único.
+        // Avança em trechos até as vésperas das sobrescritas de temporada
+        // (31/dez e 30/jun) e 1º/jul para a foto de força. O estado guarda
+        // uma temporada por competição: medir só o estado final subconta
+        // temporadas já encerradas e sobrescritas. O acumulador observa
+        // cada trecho e soma só partidas novas (dedup por id), sem reter
+        // as partidas; ids guardados são só da temporada corrente de
+        // cada competição.
         var current = world
         val snapshots = mutableListOf(strengthSnapshot(current))
+        val accumulator = MatchAccumulator()
+        accumulator.observe(current)
         while (current.currentDate < until) {
-            val nextJulyFirst = GameDate(current.currentDate.year + 1, 7, 1)
-            val chunkEnd = minOf(until, nextJulyFirst)
+            val chunkEnd = minOf(until, nextBoundary(current.currentDate))
             current = SeasonProgression.advanceTo(
                 current,
                 chunkEnd,
                 provider,
                 options,
             ).world
-            snapshots += strengthSnapshot(current)
-        }
-        val newWorld = current
-
-        val allMatches = newWorld.competitions.values.flatMap { it.matches }
-        val played = allMatches.filter { it.isPlayed }
-        val leagueMatchesPerClub = mutableMapOf<ClubId, Int>()
-        for (match in allMatches) {
-            if (match.stage != MatchStage.LEAGUE) continue
-            leagueMatchesPerClub[match.homeClubId] =
-                (leagueMatchesPerClub[match.homeClubId] ?: 0) + 1
-            leagueMatchesPerClub[match.awayClubId] =
-                (leagueMatchesPerClub[match.awayClubId] ?: 0) + 1
-        }
-
-        val duplicateProblems = mutableListOf<String>()
-        val duplicateIds = allMatches.groupBy { it.id }.filterValues { it.size > 1 }
-        for ((id, matches) in duplicateIds) {
-            duplicateProblems += "ID duplicado $id (${matches.size} jogos)"
-        }
-        val byRound = allMatches.groupBy {
-            // Ida e volta do playoff são jogos distintos da mesma fase:
-            // a perna entra na chave para não acusar duplicidade falsa.
-            Triple(it.competitionId, it.seasonYear, Triple(it.stage, it.round, it.leg))
-        }
-        for ((key, matches) in byRound) {
-            val playing = matches.flatMap { listOf(it.homeClubId, it.awayClubId) }
-            val duplicated = playing.groupBy { it }.filterValues { it.size > 1 }.keys
-            for (clubId in duplicated) {
-                duplicateProblems +=
-                    "Clube ${clubId.value} duas vezes na rodada ${key.third.second} " +
-                    "da competição ${key.first.value}/${key.second}"
+            accumulator.observe(current)
+            if (chunkEnd.month == 7 && chunkEnd.day == 1) {
+                snapshots += strengthSnapshot(current)
             }
         }
+        val newWorld = current
 
         return SeasonHarnessReport(
             world = newWorld,
             simulatedUntil = until,
-            matchesPlayed = played.size,
+            matchesPlayed = accumulator.matchesPlayed,
             champions = newWorld.completedSeasons,
             promotionRelegationEvents = newWorld.eventLedger.filter {
                 it.type == SeasonEventType.PROMOTION_RELEGATION
             },
-            leagueMatchesPerClub = leagueMatchesPerClub,
-            outOfWindowMatches = allMatches.filter { isOutOfWindow(it) },
-            duplicateProblems = duplicateProblems,
-            totalGoals = played.sumOf {
-                val outcome = requireNotNull(it.outcome)
-                outcome.homeGoals + outcome.awayGoals
-            },
-            homeWins = played.count {
-                val outcome = requireNotNull(it.outcome)
-                outcome.homeGoals > outcome.awayGoals
-            },
-            draws = played.count {
-                val outcome = requireNotNull(it.outcome)
-                outcome.homeGoals == outcome.awayGoals
-            },
-            awayWins = played.count {
-                val outcome = requireNotNull(it.outcome)
-                outcome.homeGoals < outcome.awayGoals
-            },
-            totalXgMilli = played.sumOf {
-                val outcome = requireNotNull(it.outcome)
-                outcome.homeXgMilli + outcome.awayXgMilli
-            },
+            leagueMatchesPerClub = accumulator.leagueMatchesPerClub,
+            outOfWindowMatches = accumulator.outOfWindowMatches,
+            duplicateProblems = accumulator.duplicateProblems,
+            totalGoals = accumulator.totalGoals,
+            homeWins = accumulator.homeWins,
+            draws = accumulator.draws,
+            awayWins = accumulator.awayWins,
+            totalXgMilli = accumulator.totalXgMilli,
             marketWindows = marketWindowReports(newWorld),
             wageBillByClub = newWorld.career.clubs.keys.associateWith { clubId ->
                 FinanceEngine.wageBillWeeklyEur(newWorld.career, clubId)
@@ -419,6 +383,112 @@ object SeasonHarness {
             management = managementReport(newWorld),
             retirement = retirementReport(world, newWorld),
         )
+    }
+
+    /** Próxima fronteira de observação depois de [date]. */
+    private fun nextBoundary(date: GameDate): GameDate {
+        val candidates = listOf(
+            GameDate(date.year, 6, 30),
+            GameDate(date.year, 7, 1),
+            GameDate(date.year, 12, 31),
+            GameDate(date.year + 1, 6, 30),
+        )
+        return candidates.first { it > date }
+    }
+
+    /**
+     * Agregados de partidas observadas ao longo da simulação, sem reter
+     * as partidas: só ids da temporada corrente de cada competição
+     * (descartados quando a temporada avança), contadores e infratores.
+     * [leagueMatchesPerClub] é cumulativo entre temporadas observadas.
+     */
+    private class MatchAccumulator {
+        var matchesPlayed: Int = 0
+            private set
+        var totalGoals: Int = 0
+            private set
+        var homeWins: Int = 0
+            private set
+        var draws: Int = 0
+            private set
+        var awayWins: Int = 0
+            private set
+        var totalXgMilli: Int = 0
+            private set
+        val leagueMatchesPerClub: MutableMap<ClubId, Int> = mutableMapOf()
+        val outOfWindowMatches: MutableList<ScheduledMatch> = mutableListOf()
+        val duplicateProblems: MutableList<String> = mutableListOf()
+
+        private val seasonByCompetition: MutableMap<CompetitionId, Int> =
+            mutableMapOf()
+        private val scheduledIds: MutableMap<CompetitionId, MutableSet<String>> =
+            mutableMapOf()
+        private val playedIds: MutableMap<CompetitionId, MutableSet<String>> =
+            mutableMapOf()
+        private val reportedProblems: MutableSet<String> = mutableSetOf()
+
+        fun observe(world: SeasonWorldState) {
+            for (competition in world.competitions.values) {
+                val competitionId = competition.competitionId
+                if (seasonByCompetition[competitionId] != competition.seasonYear) {
+                    seasonByCompetition[competitionId] = competition.seasonYear
+                    scheduledIds[competitionId] = mutableSetOf()
+                    playedIds[competitionId] = mutableSetOf()
+                }
+                val scheduled = scheduledIds.getValue(competitionId)
+                val played = playedIds.getValue(competitionId)
+                for (match in competition.matches) {
+                    if (scheduled.add(match.id)) {
+                        if (match.stage == MatchStage.LEAGUE) {
+                            leagueMatchesPerClub[match.homeClubId] =
+                                (leagueMatchesPerClub[match.homeClubId] ?: 0) + 1
+                            leagueMatchesPerClub[match.awayClubId] =
+                                (leagueMatchesPerClub[match.awayClubId] ?: 0) + 1
+                        }
+                        if (isOutOfWindow(match)) {
+                            outOfWindowMatches += match
+                        }
+                    }
+                    val outcome = match.outcome
+                    if (outcome != null && played.add(match.id)) {
+                        matchesPlayed++
+                        totalGoals += outcome.homeGoals + outcome.awayGoals
+                        totalXgMilli += outcome.homeXgMilli + outcome.awayXgMilli
+                        when {
+                            outcome.homeGoals > outcome.awayGoals -> homeWins++
+                            outcome.homeGoals == outcome.awayGoals -> draws++
+                            else -> awayWins++
+                        }
+                    }
+                }
+                reportDuplicates(competition.matches)
+            }
+        }
+
+        private fun reportDuplicates(matches: List<ScheduledMatch>) {
+            val duplicateIds = matches.groupBy { it.id }
+                .filterValues { it.size > 1 }
+            for ((id, group) in duplicateIds) {
+                val problem = "ID duplicado $id (${group.size} jogos)"
+                if (reportedProblems.add(problem)) duplicateProblems += problem
+            }
+            val byRound = matches.groupBy {
+                Triple(it.competitionId, it.seasonYear, Triple(it.stage, it.round, it.leg))
+            }
+            for ((key, group) in byRound) {
+                val playing = group.flatMap { listOf(it.homeClubId, it.awayClubId) }
+                val duplicated = playing.groupBy { it }
+                    .filterValues { it.size > 1 }.keys
+                for (clubId in duplicated) {
+                    val problem =
+                        "Clube ${clubId.value} duas vezes na rodada ${key.third.second} " +
+                            "da competição ${key.first.value}/${key.second}"
+                    if (reportedProblems.add(problem)) {
+                        duplicateProblems += problem
+                    }
+                }
+            }
+        }
     }
 
     private fun retirementReport(

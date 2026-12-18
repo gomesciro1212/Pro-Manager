@@ -3,6 +3,7 @@ package com.kaiser.promanager.core.season
 import com.kaiser.promanager.core.competition.CompetitionDefinitions
 import com.kaiser.promanager.core.competition.GameDate
 import com.kaiser.promanager.core.finance.FinanceEngine
+import com.kaiser.promanager.core.market.MarketEngine
 import com.kaiser.promanager.core.model.CareerState
 import com.kaiser.promanager.core.model.ClubBase
 import com.kaiser.promanager.core.model.ClubCareerState
@@ -239,10 +240,16 @@ class PeopleMarketFinanceIntegrationTest {
             "movimentações: ${career.market.history.size}",
             career.market.history.size > 50,
         )
-        // Nenhum elenco esvaziou abaixo do mínimo nem passou do teto.
+        // Nenhum elenco profissional esvaziou abaixo do mínimo nem
+        // passou do teto (jovem YOUTH não ocupa vaga profissional).
+        val seniorSizes = MarketEngine.squadSizesByClub(career)
         for (clubId in career.clubs.keys) {
-            val squad = career.players.values.count { it.clubId == clubId }
-            assertTrue("elenco do clube ${clubId.value}: $squad", squad in 18..28)
+            val senior = seniorSizes[clubId] ?: 0
+            val total = career.players.values.count { it.clubId == clubId }
+            assertTrue(
+                "profissional do clube ${clubId.value}: $senior (total $total)",
+                senior in MarketEngine.MIN_SQUAD_SIZE..MarketEngine.MAX_SQUAD_SIZE,
+            )
         }
 
         // Finanças: folha, patrocínio e bilheteria no ledger único, e o

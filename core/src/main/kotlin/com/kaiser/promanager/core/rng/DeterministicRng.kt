@@ -266,7 +266,54 @@ class DeterministicRng private constructor(
         }
 
         /** FNV-1a 64 bits sobre UTF-8. Também usado no checksum do save. */
-        internal fun fnv1a64(text: String): Long = fnv1a64(text.encodeToByteArray())
+        internal fun fnv1a64(text: String): Long = fnv1a64(text as CharSequence)
+
+        /**
+         * Mesmo FNV-1a sobre UTF-8, sem materializar o array de bytes:
+         * payload de save de mundo completo tem dezenas de MB e a cópia
+         * em bytes somava ao pico de memória do encode.
+         */
+        internal fun fnv1a64(text: CharSequence): Long =
+            fnv1a64Continue(FNV_OFFSET_BASIS, text)
+
+        /** Continua um FNV-1a já iniciado sobre mais texto UTF-8. */
+        internal fun fnv1a64Continue(initial: Long, text: CharSequence): Long {
+            var hash = initial
+            fun mix(byte: Int) {
+                hash = hash xor (byte.toLong() and 0xFFL)
+                hash *= FNV_PRIME
+            }
+            var i = 0
+            while (i < text.length) {
+                val c = text[i].code
+                when {
+                    c < 0x80 -> mix(c)
+                    c < 0x800 -> {
+                        mix(0xC0 or (c shr 6))
+                        mix(0x80 or (c and 0x3F))
+                    }
+                    c in 0xD800..0xDBFF && i + 1 < text.length &&
+                        text[i + 1].code in 0xDC00..0xDFFF -> {
+                        val cp = 0x10000 +
+                            ((c - 0xD800) shl 10) +
+                            (text[i + 1].code - 0xDC00)
+                        mix(0xF0 or (cp shr 18))
+                        mix(0x80 or ((cp shr 12) and 0x3F))
+                        mix(0x80 or ((cp shr 6) and 0x3F))
+                        mix(0x80 or (cp and 0x3F))
+                        i++
+                    }
+                    c in 0xD800..0xDFFF -> mix(0x3F)
+                    else -> {
+                        mix(0xE0 or (c shr 12))
+                        mix(0x80 or ((c shr 6) and 0x3F))
+                        mix(0x80 or (c and 0x3F))
+                    }
+                }
+                i++
+            }
+            return hash
+        }
 
         internal fun fnv1a64(bytes: ByteArray): Long {
             var hash = FNV_OFFSET_BASIS

@@ -39,9 +39,9 @@ import kotlin.math.min
  *   própria negociação não bloqueia a si mesma);
  * - margem salarial cobre o aumento de folha (descontando a fatia que o
  *   comprador já pagava por um emprestado que ele compra em definitivo);
- * - elenco físico do comprador não passa de [MAX_SQUAD_SIZE] e o do
+ * - elenco profissional do comprador não passa de [MAX_SQUAD_SIZE] e o do
  *   vendedor não cai abaixo de [MIN_SQUAD_SIZE] por causa da saída —
- *   empréstimo conta nos dois lados pelo elenco físico: quem recebe ganha
+ *   empréstimo conta nos dois lados pelo elenco profissional: quem recebe ganha
  *   um jogador no elenco, quem empresta perde um enquanto durar;
  * - saúde financeira permite: taxa/bônus exigem
  *   `FinancialHealth.canPayTransferFees`, aumento de folha exige
@@ -72,10 +72,10 @@ object MarketEngine {
         data class Failure(val reason: String) : MarketResult
     }
 
-    /** Teto do elenco físico de um clube. */
+    /** Teto do elenco profissional de um clube (YOUTH não ocupa vaga). */
     const val MAX_SQUAD_SIZE: Int = 28
 
-    /** Piso do elenco físico: ninguém vende/empresta abaixo disto. */
+    /** Piso do elenco profissional: ninguém vende/empresta abaixo disto. */
     const val MIN_SQUAD_SIZE: Int = 18
 
     private const val SUMMER_EXPIRY_DAYS: Int = 14
@@ -1648,18 +1648,25 @@ object MarketEngine {
      * melhores é titular absoluto, entre os 11 é titular, até o 18º é
      * rotação; abaixo disso, reserva (ou base, se jovem).
      */
+    /** Quantos profissionais do clube estão acima do jogador. */
+    private fun projectedRank(
+        career: CareerState,
+        clubId: ClubId,
+        player: PlayerCareerState,
+    ): Int = career.players.values.count {
+        it.clubId == clubId &&
+            it.squadRole != SquadRole.YOUTH &&
+            it.playerId != player.playerId &&
+            it.currentOverall > player.currentOverall
+    }
+
     internal fun projectedRole(
         career: CareerState,
         clubId: ClubId,
         player: PlayerCareerState,
         age: Int,
     ): SquadRole {
-        val rank = career.players.values.count {
-            it.clubId == clubId &&
-                it.squadRole != SquadRole.YOUTH &&
-                it.playerId != player.playerId &&
-                it.currentOverall > player.currentOverall
-        }
+        val rank = projectedRank(career, clubId, player)
         return when {
             rank <= 2 -> SquadRole.KEY_PLAYER
             rank <= 10 -> SquadRole.FIRST_TEAM
@@ -2041,9 +2048,12 @@ object MarketEngine {
         // Elencos físicos depois do movimento.
         if (kind != NegotiationKind.RENEWAL) {
             val buyerBefore = squadSize(career, buyerClubId)
-            // Jovem da base (papel YOUTH) não ocupa vaga profissional.
+            // Jovem da base (papel YOUTH) não ocupa vaga profissional —
+            // salvo se o papel projetado na chegada for profissional
+            // (entre os 18 melhores), caso em que ocupa sim.
             val incomingSenior = player.clubId != buyerClubId &&
-                player.squadRole != SquadRole.YOUTH
+                (player.squadRole != SquadRole.YOUTH ||
+                    projectedRank(career, buyerClubId, player) <= 17)
             val buyerAfter = buyerBefore + if (incomingSenior) 1 else 0
             if (buyerAfter > buyerBefore && buyerAfter > MAX_SQUAD_SIZE) {
                 return "Elenco do comprador passaria de $MAX_SQUAD_SIZE jogadores."

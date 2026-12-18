@@ -1034,8 +1034,11 @@ class MarketEngineTest {
 
     private fun assertWorldInvariants(career: CareerState) {
         for (clubId in career.clubs.keys) {
-            val size = career.players.values.count { it.clubId == clubId }
-            assertTrue("elenco $size fora de 18..28", size in 18..28)
+            val size = MarketEngine.squadSize(career, clubId)
+            assertTrue(
+                "elenco profissional $size fora de 18..28",
+                size in MarketEngine.MIN_SQUAD_SIZE..MarketEngine.MAX_SQUAD_SIZE,
+            )
             assertTrue(
                 "folha acima do teto no clube ${clubId.value}",
                 FinanceEngine.wageBillWeeklyEur(career, clubId) <=

@@ -216,6 +216,30 @@ object TacticsEngine {
         return merged
     }
 
+    /**
+     * Bases efetivas só do elenco de [clubId]: caminho quente da partida
+     * não copia o mapa do mundo inteiro (milhares de bases) por clube.
+     */
+    fun effectiveBases(
+        career: CareerState,
+        playerBases: Map<PlayerId, PlayerBase>,
+        clubId: ClubId,
+    ): Map<PlayerId, PlayerBase> {
+        val merged = LinkedHashMap<PlayerId, PlayerBase>()
+        for ((playerId, state) in career.players) {
+            if (state.clubId != clubId) continue
+            val base = career.generatedPlayers[playerId]
+                ?: playerBases[playerId] ?: continue
+            val attributes = state.currentAttributes
+            merged[playerId] = if (attributes == null) {
+                base
+            } else {
+                base.copy(attributes = attributes)
+            }
+        }
+        return merged
+    }
+
     fun presetOf(career: CareerState, clubId: ClubId): TacticalPreset =
         career.clubs[clubId]?.let { TacticalPresets.byId(it.tacticalPresetId) }
             ?: TacticalPresets.BALANCED
@@ -324,7 +348,7 @@ object TacticsEngine {
     ): TacticsResult {
         val club = career.clubs[command.clubId]
             ?: return failure(TacticsError.ClubNotFound(command.clubId))
-        val bases = effectiveBases(career, playerBases)
+        val bases = effectiveBases(career, playerBases, command.clubId)
         val current = tacticsOf(career, command.clubId)
         val preset = presetOf(career, command.clubId)
 
@@ -684,7 +708,7 @@ object TacticsEngine {
         clubId: ClubId,
         competitionId: CompetitionId?,
     ): List<TacticsIssue> {
-        val bases = effectiveBases(career, playerBases)
+        val bases = effectiveBases(career, playerBases, clubId)
         val tactics = tacticsOf(career, clubId)
         val issues = mutableListOf<TacticsIssue>()
         if (tactics.starters.size < 11) {
@@ -808,7 +832,7 @@ object TacticsEngine {
         competitionId: CompetitionId?,
         formation: Formation? = null,
     ): Pair<ClubTacticsState, List<String>>? {
-        val bases = effectiveBases(career, playerBases)
+        val bases = effectiveBases(career, playerBases, clubId)
         val preset = presetOf(career, clubId)
         val chosenFormation = formation ?: tacticsOf(career, clubId).formation
         val pool = availablePlayers(career, bases, clubId, competitionId)
@@ -1004,7 +1028,7 @@ object TacticsEngine {
         clubId: ClubId,
         competitionId: CompetitionId,
     ): MatchLineupResult {
-        val bases = effectiveBases(career, playerBases)
+        val bases = effectiveBases(career, playerBases, clubId)
         if (career.clubs[clubId] == null) {
             return MatchLineupResult.Failure(TacticsError.ClubNotFound(clubId))
         }

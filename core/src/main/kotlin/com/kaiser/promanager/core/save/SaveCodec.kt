@@ -366,9 +366,10 @@ object SaveCodec {
         contentVersion: Int = CURRENT_CONTENT_VERSION,
         engineVersion: Int = CURRENT_ENGINE_VERSION,
     ): String {
-        val payload = (listOf("save.kind=$KIND_CAREER") + buildCareerLines(state))
-            .joinToString("\n")
-        return wrapPayload(payload, contentVersion, engineVersion)
+        val lines = LineSink(estimatedCapacity(state))
+        lines += "save.kind=$KIND_CAREER"
+        buildCareerLines(state, lines)
+        return wrapPayload(lines, contentVersion, engineVersion)
     }
 
     /**
@@ -383,30 +384,59 @@ object SaveCodec {
         contentVersion: Int = CURRENT_CONTENT_VERSION,
         engineVersion: Int = CURRENT_ENGINE_VERSION,
     ): String {
-        val payload = (
-            listOf("save.kind=$KIND_WORLD") +
-                buildCareerLines(world.career) +
-                buildWorldLines(world)
-            ).joinToString("\n")
-        return wrapPayload(payload, contentVersion, engineVersion)
+        val lines = LineSink(estimatedCapacity(world.career))
+        lines += "save.kind=$KIND_WORLD"
+        buildCareerLines(world.career, lines)
+        buildWorldLines(world, lines)
+        return wrapPayload(lines, contentVersion, engineVersion)
     }
 
-    private fun wrapPayload(payload: String, contentVersion: Int, engineVersion: Int): String {
+    private fun wrapPayload(payload: LineSink, contentVersion: Int, engineVersion: Int): String {
         require(contentVersion >= 1) { "encode: contentVersion < 1" }
         require(engineVersion >= 1) { "encode: engineVersion < 1" }
-        return buildString {
+        // Cabeçalho inserido no próprio buffer do payload: sem segunda
+        // cópia de dezenas de MB só para prefixar seis linhas.
+        val header = buildString {
             appendLine(MAGIC)
             appendLine("schemaVersion=$CURRENT_SCHEMA_VERSION")
             appendLine("contentVersion=$contentVersion")
             appendLine("engineVersion=$engineVersion")
             appendLine("rngVersion=${DeterministicRng.RNG_VERSION}")
-            appendLine("checksum=${checksumHex(payload)}")
-            append(payload)
+            appendLine("checksum=${checksumHex(payload.builder)}")
+        }
+        payload.builder.insert(0, header)
+        return payload.builder.toString()
+    }
+
+    /** Estimativa de tamanho do payload para o buffer não dobrar. */
+    private fun estimatedCapacity(state: CareerState): Int {
+        val estimate = 1_000_000L +
+            state.players.size * 1_200L +
+            state.financeLedger.size * 550L +
+            state.development.scouting.knowledge.size * 900L +
+            state.development.trainingReports.size * 4_500L +
+            state.generatedPlayers.size * 600L
+        return estimate.coerceIn(1_000_000L, 48_000_000L).toInt()
+    }
+
+    /**
+     * Destino das linhas do payload sem reter uma lista de strings:
+     * cada linha é escrita direto no buffer final. Mundo completo gera
+     * centenas de milhares de linhas; a lista intermediária mais o
+     * join duplicava o pico de memória do encode (OOM no CI).
+     */
+    private class LineSink(capacity: Int) {
+        val builder: StringBuilder = StringBuilder(capacity)
+        private var first: Boolean = true
+
+        operator fun plusAssign(line: String) {
+            if (!first) builder.append('\n')
+            first = false
+            builder.append(line)
         }
     }
 
-    private fun buildCareerLines(state: CareerState): List<String> {
-        val lines = mutableListOf<String>()
+    private fun buildCareerLines(state: CareerState, lines: LineSink) {
         lines += "career.id=${encodeText(state.careerId)}"
         lines += "career.managerName=${encodeText(state.managerName)}"
         lines += "career.managerAvatar=${state.managerAvatar?.let { encodeText(it) } ?: "-"}"
@@ -516,13 +546,12 @@ object SaveCodec {
             lines += "$prefix.financialHealth=${f.health.name}"
         }
 
-        lines += buildTacticsLines(state)
-        lines += buildMarketLines(state)
-        lines += buildFinanceLedgerLines(state)
-        lines += buildDevelopmentLines(state)
-        lines += buildManagementLines(state)
-        lines += buildRetirementLines(state)
-        return lines
+        buildTacticsLines(state, lines)
+        buildMarketLines(state, lines)
+        buildFinanceLedgerLines(state, lines)
+        buildDevelopmentLines(state, lines)
+        buildManagementLines(state, lines)
+        buildRetirementLines(state, lines)
     }
 
     private fun statsCsv(stats: SeasonStats): String = listOf(
@@ -531,8 +560,7 @@ object SaveCodec {
         stats.cleanSheets, stats.ratingMilliTotal, stats.ratedAppearances,
     ).joinToString(",")
 
-    private fun buildRetirementLines(state: CareerState): List<String> {
-        val lines = mutableListOf<String>()
+    private fun buildRetirementLines(state: CareerState, lines: LineSink) {
         val retirement = state.retirement
         val announcements = retirement.announcements.values
             .sortedBy { it.playerId.value }
@@ -577,7 +605,6 @@ object SaveCodec {
         for ((index, key) in exitKeys.withIndex()) {
             lines += "retirement.processedExitKey.$index=${encodeText(key)}"
         }
-        return lines
     }
 
     private fun termsCsv(terms: NegotiationTerms): String = listOf(
@@ -598,8 +625,7 @@ object SaveCodec {
     ).joinToString(",")
 
 
-    private fun buildTacticsLines(state: CareerState): List<String> {
-        val lines = mutableListOf<String>()
+    private fun buildTacticsLines(state: CareerState, lines: LineSink) {
         val tactics = state.tactics.entries.sortedBy { it.key.value }
         lines += "tactics.count=${tactics.size}"
         for ((clubId, clubTactics) in tactics) {
@@ -617,11 +643,9 @@ object SaveCodec {
                 .sortedBy { it.key.name }
                 .joinToString(";") { "${it.key.name},${it.value.value}" }
         }
-        return lines
     }
 
-    private fun buildMarketLines(state: CareerState): List<String> {
-        val lines = mutableListOf<String>()
+    private fun buildMarketLines(state: CareerState, lines: LineSink) {
         val market = state.market
         lines += "market.nextNegotiationId=${market.nextNegotiationId}"
         lines += "market.nextInstallmentId=${market.nextInstallmentId}"
@@ -676,11 +700,9 @@ object SaveCodec {
                 record.weeklyWageEur,
             ).joinToString(",")
         }
-        return lines
     }
 
-    private fun buildFinanceLedgerLines(state: CareerState): List<String> {
-        val lines = mutableListOf<String>()
+    private fun buildFinanceLedgerLines(state: CareerState, lines: LineSink) {
         lines += "finance.ledger.count=${state.financeLedger.size}"
         for ((index, entry) in state.financeLedger.withIndex()) {
             val prefix = "finance.ledger.$index"
@@ -697,22 +719,20 @@ object SaveCodec {
                 (entry.detail.takeIf { it.isNotEmpty() }
                     ?.let { encodeText(it) } ?: "-")
         }
-        return lines
     }
 
-    private fun buildWorldLines(world: SeasonWorldState): List<String> {
-        val lines = mutableListOf<String>()
+    private fun buildWorldLines(world: SeasonWorldState, lines: LineSink) {
         lines += "world.currentDate=${world.currentDate}"
 
         val competitions = world.competitions.values.sortedBy { it.competitionId.value }
         lines += "world.competition.count=${competitions.size}"
         for (competition in competitions) {
-            lines += buildCompetitionLines(competition)
+            buildCompetitionLines(competition, lines)
         }
 
-        lines += buildMembershipLines("world.leagueMembership", world.leagueMemberships)
-        lines += buildMembershipLines("world.nextLeagueMembership", world.nextLeagueMemberships)
-        lines += buildMembershipLines("world.estadualMembership", world.estadualMemberships)
+        buildMembershipLines("world.leagueMembership", world.leagueMemberships, lines)
+        buildMembershipLines("world.nextLeagueMembership", world.nextLeagueMemberships, lines)
+        buildMembershipLines("world.estadualMembership", world.estadualMemberships, lines)
 
         lines += "world.mlsDivision.count=${world.mlsDivisionClubIds.size}"
         for ((index, division) in world.mlsDivisionClubIds.withIndex()) {
@@ -771,11 +791,9 @@ object SaveCodec {
 
         lines += "world.annualRolloverYears=${world.annualRolloverYears.sorted().joinToString(",")}"
         lines += "world.movementSeasonYears=${world.movementSeasonYears.sorted().joinToString(",")}"
-        return lines
     }
 
-    private fun buildCompetitionLines(competition: CompetitionSeasonState): List<String> {
-        val lines = mutableListOf<String>()
+    private fun buildCompetitionLines(competition: CompetitionSeasonState, lines: LineSink) {
         val prefix = "world.competition.${competition.competitionId.value}"
         lines += "$prefix.seasonYear=${competition.seasonYear}"
         lines += "$prefix.phase=${competition.phase.name}"
@@ -819,21 +837,19 @@ object SaveCodec {
                 "${row.drawn},${row.lost},${row.goalsFor},${row.goalsAgainst}," +
                 "${row.points},${row.fairPlayPoints}"
         }
-        return lines
     }
 
     private fun buildMembershipLines(
         prefix: String,
         memberships: Map<CompetitionId, List<ClubId>>,
-    ): List<String> {
-        val lines = mutableListOf<String>()
+        lines: LineSink,
+    ) {
         val entries = memberships.entries.sortedBy { it.key.value }
         lines += "$prefix.count=${entries.size}"
         for ((competitionId, clubIds) in entries) {
             requireKnownCompetition(competitionId, prefix)
             lines += "$prefix.${competitionId.value}=${clubIdsCsv(clubIds)}"
         }
-        return lines
     }
 
     /**
@@ -943,7 +959,12 @@ object SaveCodec {
                 ),
             )
         }
-        val normalized = text.replace("\r\n", "\n").trimEnd('\n')
+        // Sem cópia quando o save já vem normalizado (caso do encode).
+        val normalized = if ("\r\n" in text || text.endsWith('\n')) {
+            text.replace("\r\n", "\n").trimEnd('\n')
+        } else {
+            text
+        }
         if (normalized.isBlank()) fail(SaveError.NotASave)
         val allLines = normalized.split("\n")
         if (allLines.firstOrNull() != MAGIC) fail(SaveError.NotASave)
@@ -1029,14 +1050,16 @@ object SaveCodec {
             )
         }
 
-        val payload = allLines.drop(checksumIndex + 1).joinToString("\n")
-        if (payload.isBlank()) fail(SaveError.Malformed("payload vazio"))
-        val actualChecksum = checksumHex(payload)
+        val payloadLines = allLines.subList(checksumIndex + 1, allLines.size)
+        if (payloadLines.all { it.isBlank() }) {
+            fail(SaveError.Malformed("payload vazio"))
+        }
+        val actualChecksum = checksumHexLines(payloadLines)
         if (actualChecksum != declaredChecksum) {
             fail(SaveError.CorruptedChecksum(expected = declaredChecksum, actual = actualChecksum))
         }
 
-        val fields = parsePayload(payload)
+        val fields = parsePayload(payloadLines)
         val consumed = mutableSetOf<String>()
 
         // v0/v1 não tinham save.kind: eram sempre carreira apenas. Do v2
@@ -1077,9 +1100,9 @@ object SaveCodec {
         )
     }
 
-    private fun parsePayload(payload: String): Map<String, String> {
+    private fun parsePayload(payloadLines: List<String>): Map<String, String> {
         val fields = LinkedHashMap<String, String>()
-        for (line in payload.split("\n")) {
+        for (line in payloadLines) {
             val eq = line.indexOf('=')
             if (eq <= 0) fail(SaveError.Malformed("linha de payload sem '=': '$line'"))
             val key = line.substring(0, eq)
@@ -2510,8 +2533,7 @@ object SaveCodec {
         return result
     }
 
-    private fun buildDevelopmentLines(state: CareerState): List<String> {
-        val lines = mutableListOf<String>()
+    private fun buildDevelopmentLines(state: CareerState, lines: LineSink) {
         val generated = state.generatedPlayers.values.sortedBy { it.id.value }
         lines += "generatedPlayer.count=${generated.size}"
         for (player in generated) {
@@ -2711,7 +2733,6 @@ object SaveCodec {
             lines += "$prefix.priority=${entry.priority}"
             lines += "$prefix.note=${encodeText(entry.note)}"
         }
-        return lines
     }
 
     // ------------------------------------------------------- gestão v5
@@ -2748,8 +2769,7 @@ object SaveCodec {
      * ordenados pela chave; listas saem na ordem do estado. Null é
      * sempre explícito (`-`, -1 ou [Long.MIN_VALUE], conforme o tipo).
      */
-    private fun buildManagementLines(state: CareerState): List<String> {
-        val lines = mutableListOf<String>()
+    private fun buildManagementLines(state: CareerState, lines: LineSink) {
         val management = state.management
         lines += "management.lastProcessedEpochDay=${management.lastProcessedEpochDay}"
         val effectKeys = management.processedEffectKeys.sorted()
@@ -3082,7 +3102,6 @@ object SaveCodec {
                     nullableLongText(offer.decidedEpochDay)
             }
         }
-        return lines
     }
 
     private fun readGeneratedPlayers(
@@ -4355,7 +4374,19 @@ object SaveCodec {
     // ---------------------------------------------------------------- helpers
 
     /** Checksum FNV-1a 64 do payload, 16 dígitos hex minúsculos. */
-    fun checksumHex(payload: String): String {
+    fun checksumHex(payload: String): String = checksumHex(payload as CharSequence)
+
+    /** Checksum do payload a partir das linhas, sem remontar a string. */
+    private fun checksumHexLines(lines: List<String>): String {
+        var hash = DeterministicRng.fnv1a64("")
+        for ((index, line) in lines.withIndex()) {
+            if (index > 0) hash = DeterministicRng.fnv1a64Continue(hash, "\n")
+            hash = DeterministicRng.fnv1a64Continue(hash, line)
+        }
+        return hash.toULong().toString(16).padStart(16, '0')
+    }
+
+    private fun checksumHex(payload: CharSequence): String {
         val hash = DeterministicRng.fnv1a64(payload)
         return hash.toULong().toString(16).padStart(16, '0')
     }

@@ -169,7 +169,12 @@ class ScreenReadModelsTest {
             buyerClubId = clubId,
             sellerClubId = otherClubId,
             status = NegotiationStatus.OPEN,
-            terms = NegotiationTerms(feeEur = 1_000_000L),
+            terms = NegotiationTerms(
+                feeEur = 1_000_000L,
+                upfrontEur = 1_000_000L,
+                weeklyWageEur = 20_000L,
+                contractYears = 3,
+            ),
             openedEpochDay = today,
             expiresEpochDay = today + 2,
             lastOfferFromClubId = clubId,
