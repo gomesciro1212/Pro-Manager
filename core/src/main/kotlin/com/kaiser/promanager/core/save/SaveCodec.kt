@@ -504,7 +504,7 @@ object SaveCodec {
                     if (loan.recallAllowed) 1 else 0,
                 ).joinToString(",")
             } ?: "-")
-            val suspensions = player.suspensions.sortedBy { it.competitionId.value }
+            val suspensions = player.suspensions
             lines += "$prefix.suspension.count=${suspensions.size}"
             for ((index, suspension) in suspensions.withIndex()) {
                 lines += "$prefix.suspension.$index=" +
@@ -650,7 +650,7 @@ object SaveCodec {
         lines += "market.nextNegotiationId=${market.nextNegotiationId}"
         lines += "market.nextInstallmentId=${market.nextInstallmentId}"
         lines += "market.lastProcessedEpochDay=${market.lastProcessedEpochDay}"
-        val negotiations = market.negotiations.sortedBy { it.id }
+        val negotiations = market.negotiations
         lines += "market.negotiation.count=${negotiations.size}"
         for ((index, negotiation) in negotiations.withIndex()) {
             val prefix = "market.negotiation.$index"
@@ -674,7 +674,7 @@ object SaveCodec {
                     "${termsCsv(offer.terms)},${encodeText(offer.response)}"
             }
         }
-        val installments = market.installments.sortedBy { it.id }
+        val installments = market.installments
         lines += "market.installment.count=${installments.size}"
         for ((index, installment) in installments.withIndex()) {
             lines += "market.installment.$index=" + listOf(

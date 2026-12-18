@@ -199,6 +199,29 @@ class ScreenReadModelsTest {
                         messages = career.management.inbox.messages + urgent,
                     ),
                     managerMarket = market.copy(
+                        // Proposta pendente só existe para clube vago:
+                        // demite o treinador da CPU do clube alvo.
+                        clubs = market.clubs.map { employment ->
+                            if (employment.clubId == otherClubId) {
+                                employment.copy(
+                                    managerId = null,
+                                    vacancySinceEpochDay = today,
+                                    lastManagerChangeEpochDay = today,
+                                )
+                            } else {
+                                employment
+                            }
+                        },
+                        cpuManagers = market.cpuManagers.map { cpu ->
+                            if (cpu.currentClubId == otherClubId) {
+                                cpu.copy(
+                                    currentClubId = null,
+                                    unemployedSinceEpochDay = today,
+                                )
+                            } else {
+                                cpu
+                            }
+                        },
                         userOffers = market.userOffers + offer,
                     ),
                 ),

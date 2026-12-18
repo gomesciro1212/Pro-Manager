@@ -342,7 +342,54 @@ class DevelopmentIntegrationTest {
         val decoded = SaveCodec.decode(encoded)
         assertTrue(decoded is SaveDecodeResult.Success)
         decoded as SaveDecodeResult.Success
-        assertEquals(career, decoded.state)
+        // Diagnóstico por componente: se o round trip perder algo, a
+        // falha nomeia a seção em vez de só dizer "carreiras diferem".
+        val restored = decoded.state
+        val differingPlayer = career.players.entries.firstOrNull { (id, player) ->
+            restored.players[id] != player
+        }
+        assertTrue(
+            "players diferem em ${differingPlayer?.key}: " +
+                "antes=${differingPlayer?.value} " +
+                "depois=${differingPlayer?.let { restored.players[it.key] }} " +
+                "tamanhos=${career.players.size}/${restored.players.size}",
+            differingPlayer == null && career.players.size == restored.players.size,
+        )
+        assertEquals("clubs", career.clubs, restored.clubs)
+        assertEquals("rng", career.rng, restored.rng)
+        assertEquals("market", career.market, restored.market)
+        assertEquals("financeLedger", career.financeLedger, restored.financeLedger)
+        assertEquals(
+            "generatedPlayers",
+            career.generatedPlayers,
+            restored.generatedPlayers,
+        )
+        assertEquals("management", career.management, restored.management)
+        assertEquals("tactics", career.tactics, restored.tactics)
+        assertEquals("retirement", career.retirement, restored.retirement)
+        val restoredDevelopment = restored.development
+        assertEquals(
+            "trainingPlans",
+            development.trainingPlans,
+            restoredDevelopment.trainingPlans,
+        )
+        assertEquals(
+            "trainingReports",
+            development.trainingReports,
+            restoredDevelopment.trainingReports,
+        )
+        assertEquals(
+            "developmentClubs",
+            development.clubs,
+            restoredDevelopment.clubs,
+        )
+        assertEquals("academy", development.academy, restoredDevelopment.academy)
+        assertEquals(
+            "scouting",
+            development.scouting,
+            restoredDevelopment.scouting,
+        )
+        assertEquals(career, restored)
         assertEquals(report.world, decoded.world)
     }
 }
