@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Tema de janela mínimo: só a cor de fundo antes do primeiro frame Compose
+  (background do tema Dark Volt, #090909, de VisualThemes.kt) para a
+  abertura não piscar branco. Todo o resto é token do núcleo via Compose.
+-->
+<resources>
+    <style name="Theme.ProManager" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#090909</item>
+        <item name="android:statusBarColor">#090909</item>
+        <item name="android:navigationBarColor">#090909</item>
+    </style>
+</resources>
