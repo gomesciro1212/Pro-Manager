@@ -33,6 +33,40 @@ class ManagerAvatarTest {
     }
 
     @Test
+    fun `idFor e options cobrem todos os eixos incluindo cor da roupa`() {
+        val selection = ManagerAvatarSelection(
+            skinToneId = "skin-03",
+            hairStyleId = "hair-raspado",
+            hairColorId = "hair-color-red",
+            facialHairId = "facial-beard",
+            outfitId = "outfit-casual",
+            outfitColorId = "outfit-color-navy",
+            accessoryId = "accessory-cap-tactical",
+        )
+        val expected = mapOf(
+            AvatarAxis.SKIN_TONE to "skin-03",
+            AvatarAxis.HAIR_STYLE to "hair-raspado",
+            AvatarAxis.HAIR_COLOR to "hair-color-red",
+            AvatarAxis.FACIAL_HAIR to "facial-beard",
+            AvatarAxis.OUTFIT to "outfit-casual",
+            AvatarAxis.OUTFIT_COLOR to "outfit-color-navy",
+            AvatarAxis.ACCESSORY to "accessory-cap-tactical",
+        )
+        assertEquals(AvatarAxis.values().toSet(), expected.keys)
+        for ((axis, id) in expected) {
+            assertEquals(axis.toString(), id, selection.idFor(axis))
+            assertTrue(
+                "$axis sem a opcao selecionada no catalogo",
+                ManagerAvatarCatalog.options(axis).any { it.id == id },
+            )
+        }
+        assertEquals(
+            ManagerAvatarCatalog.outfitColors,
+            ManagerAvatarCatalog.options(AvatarAxis.OUTFIT_COLOR),
+        )
+    }
+
+    @Test
     fun `ids conhecidos continuam existindo`() {
         // Trava contra renomear id que save antigo já gravou.
         val known = listOf(

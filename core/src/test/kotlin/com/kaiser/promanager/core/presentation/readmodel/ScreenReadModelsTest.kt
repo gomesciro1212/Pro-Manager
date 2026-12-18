@@ -226,6 +226,73 @@ class ScreenReadModelsTest {
     }
 
     @Test
+    fun `mensagem expoe ids das opcoes de decisao pareados com rotulos`() {
+        val world = fixture.createdEnglish.world
+        val today = world.currentDate.epochDay
+        val pending = InboxMessage(
+            sourceKey = "test:decision-ids",
+            sourceKind = MessageSourceKind.BOARD,
+            title = "Decida",
+            body = "Corpo",
+            createdEpochDay = today,
+            expiresEpochDay = today + 7,
+            priority = MessagePriority.URGENT,
+            read = false,
+            decision = MessageDecision(
+                kind = MessageDecisionKind.BOARD_RESPONSE,
+                options = listOf(
+                    MessageDecisionOption(
+                        id = "aceitar-meta",
+                        label = "Aceitar a meta",
+                        effects = listOf(
+                            MessageEffect(MessageEffectKind.BOARD_CONFIDENCE, 1),
+                        ),
+                    ),
+                    MessageDecisionOption(
+                        id = "recusar-meta",
+                        label = "Recusar a meta",
+                        effects = listOf(
+                            MessageEffect(MessageEffectKind.BOARD_CONFIDENCE, -1),
+                        ),
+                    ),
+                ),
+                expiresEpochDay = today + 3,
+            ),
+        )
+        val mutated = world.copy(
+            career = world.career.copy(
+                management = world.career.management.copy(
+                    inbox = InboxState(
+                        messages = world.career.management.inbox.messages + pending,
+                    ),
+                ),
+            ),
+        )
+
+        val screen = ScreenReadModelBuilder.messages(context(mutated))
+        val rows = (screen.messages as ScreenContent.Available).value
+        val row = rows.first { it.sourceKey == "test:decision-ids" }
+
+        // Ids na ordem das opções: é o que decideInbox(sourceKey, optionId) consome.
+        assertEquals(
+            listOf(
+                MessageDecisionOptionRow("aceitar-meta", "Aceitar a meta"),
+                MessageDecisionOptionRow("recusar-meta", "Recusar a meta"),
+            ),
+            row.decisionOptions,
+        )
+        assertEquals(
+            listOf("Aceitar a meta", "Recusar a meta"),
+            row.decisionOptionLabels,
+        )
+        // Sem decisão pendente, nenhuma opção vaza.
+        assertTrue(
+            rows.filter { it.pendingDecisionKind == null }
+                .all { it.decisionOptions.isEmpty() && it.decisionOptionLabels.isEmpty() },
+        )
+    }
+
+    @Test
     fun `telas do mundo criado sao coerentes com o estado`() {
         val world = fixture.createdEnglish.world
         val ctx = context(world)

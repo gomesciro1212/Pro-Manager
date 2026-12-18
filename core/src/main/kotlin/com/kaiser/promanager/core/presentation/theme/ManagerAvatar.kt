@@ -84,6 +84,7 @@ data class ManagerAvatarSelection(
         AvatarAxis.HAIR_COLOR -> hairColorId
         AvatarAxis.FACIAL_HAIR -> facialHairId
         AvatarAxis.OUTFIT -> outfitId
+        AvatarAxis.OUTFIT_COLOR -> outfitColorId
         AvatarAxis.ACCESSORY -> accessoryId
     }
 
@@ -246,6 +247,7 @@ object ManagerAvatarCatalog {
         AvatarAxis.HAIR_COLOR -> hairColors
         AvatarAxis.FACIAL_HAIR -> facialHair
         AvatarAxis.OUTFIT -> outfits
+        AvatarAxis.OUTFIT_COLOR -> outfitColors
         AvatarAxis.ACCESSORY -> accessories
     }
 

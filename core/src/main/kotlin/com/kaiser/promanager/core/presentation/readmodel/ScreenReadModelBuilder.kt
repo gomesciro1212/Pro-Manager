@@ -812,10 +812,15 @@ object ScreenReadModelBuilder {
                     decisionExpiresDate = message.decision
                         ?.takeIf { it.isPending }
                         ?.let { GameDate.fromEpochDay(it.expiresEpochDay) },
-                    decisionOptionLabels = message.decision
+                    decisionOptions = message.decision
                         ?.takeIf { it.isPending }
                         ?.options
-                        ?.map { it.label }
+                        ?.map { option ->
+                            MessageDecisionOptionRow(
+                                id = option.id,
+                                label = option.label,
+                            )
+                        }
                         ?: emptyList(),
                 )
             }

@@ -403,6 +403,16 @@ data class StaffScreen(
 
 // ------------------------------------------------------ Mensagens/Notícias
 
+/**
+ * Opção de decisão como a UI precisa dela: o [id] que
+ * `ManagementEngine.decideInbox` exige e o [label] para exibir. Os
+ * efeitos internos da opção não vazam para o modelo de leitura.
+ */
+data class MessageDecisionOptionRow(
+    val id: String,
+    val label: String,
+)
+
 data class MessageRow(
     val sourceKey: String,
     val sourceKind: MessageSourceKind,
@@ -418,8 +428,13 @@ data class MessageRow(
     val amountEur: Long,
     val pendingDecisionKind: MessageDecisionKind?,
     val decisionExpiresDate: GameDate?,
-    val decisionOptionLabels: List<String>,
-)
+    /** Opções da decisão pendente, com id para decidir; vazio sem pendência. */
+    val decisionOptions: List<MessageDecisionOptionRow>,
+) {
+    /** Só os rótulos, na mesma ordem de [decisionOptions] (compatibilidade). */
+    val decisionOptionLabels: List<String>
+        get() = decisionOptions.map { it.label }
+}
 
 data class MessagesScreen(
     val unreadCount: Int,
