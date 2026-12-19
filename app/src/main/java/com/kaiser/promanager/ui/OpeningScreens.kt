@@ -2624,7 +2624,8 @@ private fun preSeasonChoices(
 ): List<PreSeasonChoice> {
     val strengthByClub: Map<ClubId, Int> = draft.input.playerBases.values
         .groupBy { it.clubId }
-        .mapNotNull { (clubId, players) ->
+        .mapNotNull { (clubIdOrNull, players) ->
+            val clubId = clubIdOrNull ?: return@mapNotNull null
             val top = players.map { it.overall }.sortedDescending().take(11)
             if (top.size < 11) {
                 null

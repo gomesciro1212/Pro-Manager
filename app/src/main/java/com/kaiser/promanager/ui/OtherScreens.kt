@@ -1051,7 +1051,7 @@ fun TrainingScreen(holder: AppHolder) {
     }
     // Focos individuais editáveis: playerId -> (foco, ajuste -2..2).
     var individual by remember(plan?.weekStartDate, plan?.individualFocuses) {
-        mutableStateOf(
+        mutableStateOf<Map<PlayerId, Pair<TrainingFocus, Int>>>(
             plan?.individualFocuses?.associate {
                 it.playerId to (it.focus to it.intensityOffset)
             } ?: emptyMap(),

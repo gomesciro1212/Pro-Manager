@@ -627,8 +627,8 @@ private fun PitchView(
                     )
                 }
             }
-            val marginX = size.width * PITCH_MARGIN_X
-            val marginY = size.height * PITCH_MARGIN_Y
+            val marginX = (size.width * PITCH_MARGIN_X).toFloat()
+            val marginY = (size.height * PITCH_MARGIN_Y).toFloat()
             val fieldW = size.width - marginX * 2
             val fieldH = size.height - marginY * 2
             fun px(x: Double) = (marginX + x * fieldW).toFloat()
