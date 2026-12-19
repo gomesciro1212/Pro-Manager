@@ -27,10 +27,12 @@ import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Leaderboard
+import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Mail
@@ -56,6 +58,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -63,6 +66,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kaiser.promanager.core.model.ClubId
+import com.kaiser.promanager.core.presentation.career.DashboardInboxSection
+import com.kaiser.promanager.core.presentation.career.DashboardNextMatchSection
 import com.kaiser.promanager.core.presentation.readmodel.NavigationState
 import com.kaiser.promanager.core.presentation.readmodel.ScreenDestination
 import com.kaiser.promanager.core.text.PtBrFormat
@@ -134,6 +139,55 @@ private fun ClubTintOrPlain(
     }
 }
 
+
+/**
+ * Chip da barra superior do antigo (`TopCareerIdentityRow`): contexto
+ * real clicável (data, caixa de entrada, próximo jogo) em 36dp, sem
+ * roubar altura do conteúdo. Sem [onClick], é só leitura.
+ */
+@Composable
+private fun TopBarChip(
+    icon: ImageVector,
+    label: String,
+    description: String,
+    onClick: (() -> Unit)? = null,
+) {
+    val tokens = LocalTokens.current
+    val shape = RoundedCornerShape(999.dp)
+    var chipModifier = Modifier
+        .heightIn(min = 36.dp)
+        .clip(shape)
+        .background(tokens.surface.toComposeColor())
+        .border(1.dp, tokens.border.toComposeColor(), shape)
+    if (onClick != null) {
+        chipModifier = chipModifier.clickable(
+            role = Role.Button,
+            onClick = onClick,
+        )
+    }
+    Row(
+        modifier = chipModifier
+            .semantics { contentDescription = description }
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tokens.accent.toComposeColor(),
+            modifier = Modifier.size(18.dp),
+        )
+        Text(
+            label,
+            style = PmType.bodyStrong,
+            color = tokens.textPrimary.toComposeColor(),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
 /**
  * Shell dentro da carreira com drawer que abre e fecha (item 10 do
  * relatório): aberto, o menu lateral completo de 216dp; fechado, um
@@ -152,7 +206,23 @@ fun CareerShell(holder: AppHolder) {
     val navigation = holder.navigation()
     val world = holder.world
     if (navigation == null || world == null) {
-        EmptyState("Nenhuma carreira aberta.")
+        Box(
+            modifier = Modifier.fillMaxSize().padding(PmLayout.edgeInset),
+            contentAlignment = Alignment.Center,
+        ) {
+            GlassSurface(contentPadding = 16.dp) {
+                SectionHeader(
+                    title = "Nenhuma carreira aberta",
+                    icon = Icons.Filled.SportsSoccer,
+                )
+                Text(
+                    "Abra ou crie uma carreira no menu inicial " +
+                        "para entrar no clube.",
+                    style = PmType.body,
+                    color = tokens.textSecondary.toComposeColor(),
+                )
+            }
+        }
         return
     }
     holder.fullProfilePlayerId?.let { playerId ->
@@ -165,7 +235,16 @@ fun CareerShell(holder: AppHolder) {
         animationSpec = tween(240),
         label = "careerDrawerWidth",
     )
-    val club = holder.dashboard()?.club
+    val dashboard = holder.dashboard()
+    val club = dashboard?.club
+    val unreadCount = (dashboard?.inbox as? DashboardInboxSection.Available)
+        ?.unreadCount ?: 0
+    val pendingDecisions =
+        (dashboard?.inbox as? DashboardInboxSection.Available)
+            ?.pendingDecisionCount ?: 0
+    val nextMatchDays =
+        (dashboard?.nextMatch as? DashboardNextMatchSection.Scheduled)
+            ?.match?.daysUntil
     val clubColor = clubPrimaryColor(holder, holder.userClubId)
     ClubTintOrPlain(primary = clubColor, modifier = Modifier.fillMaxSize()) {
         Row(modifier = Modifier.fillMaxSize()) {
@@ -178,6 +257,11 @@ fun CareerShell(holder: AppHolder) {
                 clubShortName = club?.shortName,
                 clubColor = clubColor,
                 managerName = world.career.managerName,
+                pendingCount = navigation.sections
+                    .sumOf { section ->
+                        section.entries.sumOf { it.totalBadgeCount }
+                    },
+                onExitCareer = holder::openSlotsFromCareer,
                 onToggle = { drawerOpen = !drawerOpen },
                 onSelect = { destination ->
                     holder.destination = destination
@@ -189,15 +273,15 @@ fun CareerShell(holder: AppHolder) {
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .padding(horizontal = PmLayout.edgeInset, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .padding(horizontal = PmLayout.edgeInset, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = PmLayout.topBarHeight),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Row(
                         modifier = Modifier
@@ -268,19 +352,44 @@ fun CareerShell(holder: AppHolder) {
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.Filled.CalendarMonth,
-                            contentDescription = null,
-                            tint = tokens.textSecondary.toComposeColor(),
-                            modifier = Modifier.size(18.dp),
+                    TopBarChip(
+                        icon = Icons.Filled.CalendarMonth,
+                        label = PtBrFormat.date(world.currentDate),
+                        description = "Data atual, abrir calendário",
+                        onClick = {
+                            holder.destination =
+                                ScreenDestination.CALENDAR
+                        },
+                    )
+                    if (unreadCount > 0) {
+                        TopBarChip(
+                            icon = Icons.Filled.Mail,
+                            label = if (pendingDecisions > 0) {
+                                "$unreadCount ($pendingDecisions)"
+                            } else {
+                                unreadCount.toString()
+                            },
+                            description = "$unreadCount mensagem(ns) " +
+                                "não lida(s), abrir mensagens",
+                            onClick = {
+                                holder.destination =
+                                    ScreenDestination.MESSAGES
+                            },
                         )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            PtBrFormat.date(world.currentDate),
-                            style = PmType.bodyStrong,
-                            color = tokens.textSecondary.toComposeColor(),
-                            maxLines = 1,
+                    }
+                    if (nextMatchDays != null) {
+                        TopBarChip(
+                            icon = Icons.Filled.Event,
+                            label = when (nextMatchDays) {
+                                0L -> "Hoje"
+                                1L -> "Amanhã"
+                                else -> "Em ${nextMatchDays}d"
+                            },
+                            description = "Próximo jogo, abrir calendário",
+                            onClick = {
+                                holder.destination =
+                                    ScreenDestination.CALENDAR
+                            },
                         )
                     }
                     // Ação primária sempre visível, em qualquer destino:
@@ -345,6 +454,8 @@ private fun CareerDrawerPm(
     clubShortName: String?,
     clubColor: Color?,
     managerName: String,
+    pendingCount: Int,
+    onExitCareer: () -> Unit,
     onToggle: () -> Unit,
     onSelect: (ScreenDestination) -> Unit,
 ) {
@@ -388,6 +499,27 @@ private fun CareerDrawerPm(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
+                    }
+                    if (pendingCount > 0) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement =
+                                Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                Icons.Filled.Mail,
+                                contentDescription = null,
+                                tint = tokens.warning.toComposeColor(),
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                "$pendingCount pendência(s) no menu",
+                                style = PmType.meta,
+                                color = tokens.warning.toComposeColor(),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
@@ -433,14 +565,46 @@ private fun CareerDrawerPm(
             navigation.sections.forEach { section ->
                 if (open) {
                     item(key = "group-" + section.group.name) {
-                        Text(
-                            section.labelPt.uppercase(),
-                            style = PmType.meta.copy(letterSpacing = 1.sp),
-                            color = tokens.textSecondary.toComposeColor(),
+                        val sectionBadges = section.entries
+                            .sumOf { it.totalBadgeCount }
+                        Row(
                             modifier = Modifier.padding(
                                 top = 10.dp, bottom = 4.dp, start = 8.dp,
+                                end = 8.dp,
                             ),
-                        )
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                section.labelPt.uppercase(),
+                                style = PmType.meta
+                                    .copy(letterSpacing = 1.sp),
+                                color = tokens.textSecondary
+                                    .toComposeColor(),
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (sectionBadges > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(
+                                            tokens.error.toComposeColor(),
+                                        )
+                                        .padding(
+                                            horizontal = 6.dp,
+                                            vertical = 1.dp,
+                                        ),
+                                ) {
+                                    Text(
+                                        sectionBadges.toString(),
+                                        style = PmType.meta,
+                                        color = tokens.textOnAccent
+                                            .toComposeColor(),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
                 items(
@@ -571,6 +735,43 @@ private fun CareerDrawerPm(
                         }
                     }
                 }
+            }
+        }
+        // Sair da carreira do antigo (`NavigationSidebar`): autosave
+        // e volta aos slots, sem perder a carreira.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = PmLayout.minTouchTarget)
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(onClick = onExitCareer)
+                .semantics {
+                    contentDescription =
+                        "Sair da carreira, com salvamento automático"
+                }
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = if (open) {
+                Arrangement.Start
+            } else {
+                Arrangement.Center
+            },
+        ) {
+            Icon(
+                Icons.Filled.Logout,
+                contentDescription = null,
+                tint = tokens.textSecondary.toComposeColor(),
+                modifier = Modifier.size(20.dp),
+            )
+            if (open) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "Sair da carreira",
+                    style = PmType.body,
+                    color = tokens.textSecondary.toComposeColor(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
         // Alternância também no rodapé do próprio drawer.

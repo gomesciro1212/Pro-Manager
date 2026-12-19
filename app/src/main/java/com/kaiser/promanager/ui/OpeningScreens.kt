@@ -3,11 +3,13 @@ package com.kaiser.promanager.ui
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -41,6 +43,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.BusinessCenter
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
@@ -48,6 +51,7 @@ import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Face
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.Info
@@ -58,6 +62,7 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SportsSoccer
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -489,6 +494,240 @@ private fun LoadingBar(progress: Float, modifier: Modifier = Modifier) {
     }
 }
 
+
+/**
+ * Tag de cena do antigo (`SaveSlotTag`/`impactBadge`): pílula curta de
+ * contexto real (temporada, liga, tema), sem clique fingido. Altura
+ * fixa de 28dp para caber nas barras compactas do horizontal.
+ */
+@Composable
+private fun SceneTag(
+    label: String,
+    icon: ImageVector? = null,
+    warning: Boolean = false,
+) {
+    val tokens = LocalTokens.current
+    val shape = RoundedCornerShape(999.dp)
+    val foreground = if (warning) {
+        tokens.warning.toComposeColor()
+    } else {
+        tokens.textPrimary.toComposeColor()
+    }
+    Row(
+        modifier = Modifier
+            .height(28.dp)
+            .clip(shape)
+            .background(tokens.surfaceElevated.toComposeColor())
+            .border(
+                1.dp,
+                if (warning) {
+                    tokens.warning.toComposeColor().copy(alpha = 0.6f)
+                } else {
+                    tokens.border.toComposeColor()
+                },
+                shape,
+            )
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (warning) {
+                    foreground
+                } else {
+                    tokens.accent.toComposeColor()
+                },
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        Text(
+            label,
+            style = PmType.meta,
+            color = foreground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * Cabeçalho de cena do antigo (`ClubHeroHeader`/`TopCareerIdentityRow`
+ * enxutos): ícone em caixa de acento, título e subtítulo numa linha de
+ * 44dp — identidade sem comer a altura escassa do horizontal.
+ */
+@Composable
+private fun SceneHeader(
+    icon: ImageVector,
+    title: String,
+    subtitle: String? = null,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalTokens.current
+    Row(
+        modifier = modifier.heightIn(min = PmLayout.minTouchTarget),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(tokens.accent.toComposeColor().copy(alpha = 0.16f))
+                .border(
+                    1.dp,
+                    tokens.accent.toComposeColor().copy(alpha = 0.45f),
+                    RoundedCornerShape(10.dp),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tokens.accent.toComposeColor(),
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                style = PmType.screenTitle,
+                color = tokens.textPrimary.toComposeColor(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitle != null) {
+                Text(
+                    subtitle,
+                    style = PmType.meta,
+                    color = tokens.textSecondary.toComposeColor(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Linha de ação do menu do antigo (`MenuShortcutRow`): ícone, título,
+ * subtítulo real e seta, em superfície de vidro compacta de 52dp.
+ */
+@Composable
+private fun MenuActionRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val tokens = LocalTokens.current
+    val shape = RoundedCornerShape(14.dp)
+    val background by animateColorAsState(
+        targetValue = tokens.surface.toComposeColor()
+            .copy(alpha = if (enabled) 0.82f else 0.45f),
+        animationSpec = tween(220),
+        label = "menuActionBackground",
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .clip(shape)
+            .background(background)
+            .border(
+                1.dp,
+                tokens.accent.toComposeColor().copy(alpha = 0.35f),
+                shape,
+            )
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tokens.accent.toComposeColor(),
+            modifier = Modifier.size(24.dp),
+        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                style = PmType.bodyStrong,
+                color = tokens.textPrimary.toComposeColor(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                subtitle,
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Icon(
+            imageVector = Icons.Filled.ChevronRight,
+            contentDescription = null,
+            tint = tokens.textSecondary.toComposeColor(),
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+/** Estado vazio desenhado do antigo: ícone, título e motivo real. */
+@Composable
+private fun EmptyScene(
+    icon: ImageVector,
+    title: String,
+    body: String,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalTokens.current
+    Column(
+        modifier = modifier.padding(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(tokens.surfaceElevated.toComposeColor())
+                .border(1.dp, tokens.border.toComposeColor(), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tokens.accent.toComposeColor(),
+                modifier = Modifier.size(24.dp),
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            title,
+            style = PmType.blockTitle,
+            color = tokens.textPrimary.toComposeColor(),
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            body,
+            style = PmType.body,
+            color = tokens.textSecondary.toComposeColor(),
+            textAlign = TextAlign.Center,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
 /**
  * Abertura: fundo do antigo, o sinal desenha-se em ~900 ms (animação
  * mantida), nome abaixo e barra de carregamento melhorada. Toque pula
@@ -517,17 +756,17 @@ fun SplashScreen(busyLabel: String?) {
             modifier = Modifier.align(Alignment.Center),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            PitchMark(width = 340.dp, progress = progress.value)
-            Spacer(Modifier.height(14.dp))
+            PitchMark(width = 320.dp, progress = progress.value)
+            Spacer(Modifier.height(10.dp))
             Text(
                 "Pro Manager",
                 style = PmType.display,
                 color = tokens.textPrimary.toComposeColor()
                     .copy(alpha = progress.value),
             )
-            Spacer(Modifier.height(10.dp))
-            LoadingBar(progress = progress.value)
             Spacer(Modifier.height(8.dp))
+            LoadingBar(progress = progress.value)
+            Spacer(Modifier.height(6.dp))
             Text(
                 busyLabel ?: "Carregando…",
                 style = PmType.meta,
@@ -608,8 +847,8 @@ fun MenuScreen(holder: AppHolder) {
                     }
                 }
             }
-            // Ações: coluna com rolagem — continuar, nova carreira,
-            // carreiras e sobre/créditos sempre alcançáveis.
+            // Ações compactadas para os ~393dp: continuar, nova
+            // carreira, carreiras e sobre/créditos sem rolagem.
             Column(
                 modifier = Modifier
                     .width(392.dp)
@@ -619,7 +858,7 @@ fun MenuScreen(holder: AppHolder) {
                 if (recent != null && meta != null) {
                     GlassSurface(
                         modifier = Modifier.fillMaxWidth(),
-                        contentPadding = 12.dp,
+                        contentPadding = 10.dp,
                     ) {
                         SectionHeader(
                             title = "Continuar carreira",
@@ -632,7 +871,7 @@ fun MenuScreen(holder: AppHolder) {
                             CrestSlot(
                                 name = meta.userClubName ?: meta.managerName,
                                 primaryColor = primary,
-                                size = 48.dp,
+                                size = 40.dp,
                             )
                             Column(Modifier.weight(1f)) {
                                 Text(
@@ -656,22 +895,27 @@ fun MenuScreen(holder: AppHolder) {
                                 )
                             }
                         }
-                        Text(
-                            "Data no jogo ${meta.gameDate} · " +
-                                recent.slot.labelPtBr,
-                            style = PmType.meta,
-                            color = tokens.textSecondary.toComposeColor(),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(
+                            horizontalArrangement =
+                                Arrangement.spacedBy(6.dp),
+                        ) {
+                            SceneTag(
+                                label = "Temporada ${meta.seasonLabel}",
+                                icon = Icons.Filled.EmojiEvents,
+                            )
+                            SceneTag(label = recent.slot.labelPtBr)
+                            SceneTag(label = "Data ${meta.gameDate}")
+                        }
                         PrimaryButton(
                             label = "Continuar",
                             enabled = !holder.isBusy,
                         ) { holder.loadSlot(recent.slot) }
                     }
-                    Spacer(Modifier.height(10.dp))
-                    PrimaryButton(
-                        label = "Nova carreira",
+                    Spacer(Modifier.height(8.dp))
+                    MenuActionRow(
+                        icon = Icons.Filled.AddCircle,
+                        title = "Nova carreira",
+                        subtitle = "Criar treinador e escolher um clube",
                         enabled = !holder.isBusy,
                         onClick = holder::startCreation,
                     )
@@ -698,13 +942,15 @@ fun MenuScreen(holder: AppHolder) {
                         )
                     }
                 }
-                Spacer(Modifier.height(10.dp))
-                SecondaryButton(
-                    "Carreiras",
+                Spacer(Modifier.height(8.dp))
+                MenuActionRow(
+                    icon = Icons.Filled.FolderOpen,
+                    title = "Carreiras",
+                    subtitle = "Slots, exportar e importar saves",
                     enabled = !holder.isBusy,
                     onClick = holder::openSlots,
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PmChip(
                         label = "Sobre",
@@ -818,6 +1064,8 @@ fun SlotsScreen(holder: AppHolder) {
     var importPreview by remember {
         mutableStateOf<Pair<String, SaveMetadata>?>(null)
     }
+    // Filtro de slots do antigo (`SaveFilterChips`), sobre estado real.
+    var slotFilter by remember { mutableStateOf(0) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream"),
@@ -864,30 +1112,93 @@ fun SlotsScreen(holder: AppHolder) {
                 .padding(PmLayout.edgeInset),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Carreiras",
-                    style = PmType.screenTitle,
-                    color = tokens.textPrimary.toComposeColor(),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                SceneHeader(
+                    icon = Icons.Filled.FolderOpen,
+                    title = "Carreiras",
+                    subtitle = holder.slots.count {
+                        it is SaveSlotState.Occupied
+                    }.let { occupied ->
+                        "$occupied de ${holder.slots.size} slots ocupados"
+                    },
                     modifier = Modifier.weight(1f),
                 )
+                val filterLabels = listOf("Todos", "Ocupados", "Vazios")
+                filterLabels.forEachIndexed { index, label ->
+                    PmChip(
+                        label = label,
+                        selected = slotFilter == index,
+                        onClick = { slotFilter = index },
+                    )
+                }
                 SecondaryButton("Voltar", onClick = holder::backToMenu)
             }
             // Slots em linha única: texto à esquerda, ações à direita —
             // os três cabem na altura sem rolagem.
-            LazyColumn(
+            val visibleSlots = holder.slots.filter { slot ->
+                when (slotFilter) {
+                    1 -> slot is SaveSlotState.Occupied ||
+                        slot is SaveSlotState.Unreadable
+                    2 -> slot is SaveSlotState.Empty
+                    else -> true
+                }
+            }
+            if (visibleSlots.isEmpty()) {
+                GlassSurface(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = 12.dp,
+                ) {
+                    EmptyScene(
+                        icon = Icons.Filled.FolderOpen,
+                        title = "Nenhum slot neste filtro",
+                        body = "Troque o filtro acima para ver os " +
+                            "outros slots.",
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                    )
+                }
+            } else LazyColumn(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(holder.slots, key = { it.slot.number }) { slot ->
+                items(visibleSlots, key = { it.slot.number }) { slot ->
                     when (slot) {
-                        is SaveSlotState.Empty -> PmCard {
+                        is SaveSlotState.Empty -> GlassSurface(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = 10.dp,
+                        ) {
                             Row(
                                 verticalAlignment =
                                     Alignment.CenterVertically,
                                 horizontalArrangement =
                                     Arrangement.spacedBy(10.dp),
                             ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            tokens.surfaceElevated
+                                                .toComposeColor(),
+                                        )
+                                        .border(
+                                            1.dp,
+                                            tokens.border.toComposeColor(),
+                                            CircleShape,
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector =
+                                            Icons.Filled.AddCircle,
+                                        contentDescription = null,
+                                        tint = tokens.accent
+                                            .toComposeColor(),
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
                                 Column(Modifier.weight(1f)) {
                                     Text(
                                         "${slot.slot.labelPtBr} · vazio",
@@ -918,13 +1229,21 @@ fun SlotsScreen(holder: AppHolder) {
                                 }
                             }
                         }
-                        is SaveSlotState.Occupied -> PmCard(highlight = true) {
+                        is SaveSlotState.Occupied -> GlassSurface(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = 10.dp,
+                        ) {
                             Row(
                                 verticalAlignment =
                                     Alignment.CenterVertically,
                                 horizontalArrangement =
                                     Arrangement.spacedBy(10.dp),
                             ) {
+                                CrestSlot(
+                                    name = slot.metadata.userClubName
+                                        ?: slot.metadata.managerName,
+                                    size = 40.dp,
+                                )
                                 Column(Modifier.weight(1f)) {
                                     Text(
                                         slot.metadata.summaryPtBr(),
@@ -934,16 +1253,26 @@ fun SlotsScreen(holder: AppHolder) {
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                    Text(
-                                        "${slot.slot.labelPtBr} · " +
-                                            "${slot.metadata.clubCount} clubes · " +
-                                            "${slot.metadata.playerCount} jogadores",
-                                        style = PmType.meta,
-                                        color = tokens.textSecondary
-                                            .toComposeColor(),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                    Row(
+                                        horizontalArrangement =
+                                            Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        SceneTag(
+                                            label = "Temporada " +
+                                                slot.metadata.seasonLabel,
+                                            icon =
+                                                Icons.Filled.EmojiEvents,
+                                        )
+                                        if (slot.metadata
+                                                .migratedFromSchemaVersion !=
+                                            null
+                                        ) {
+                                            SceneTag(
+                                                label = "Save migrado",
+                                                icon = Icons.Filled.Info,
+                                            )
+                                        }
+                                    }
                                 }
                                 PrimaryButton("Jogar") {
                                     holder.loadSlot(slot.slot)
@@ -969,13 +1298,22 @@ fun SlotsScreen(holder: AppHolder) {
                                 }
                             }
                         }
-                        is SaveSlotState.Unreadable -> PmCard {
+                        is SaveSlotState.Unreadable -> GlassSurface(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = 10.dp,
+                        ) {
                             Row(
                                 verticalAlignment =
                                     Alignment.CenterVertically,
                                 horizontalArrangement =
                                     Arrangement.spacedBy(10.dp),
                             ) {
+                                Icon(
+                                    imageVector = Icons.Filled.WarningAmber,
+                                    contentDescription = null,
+                                    tint = tokens.error.toComposeColor(),
+                                    modifier = Modifier.size(28.dp),
+                                )
                                 Column(Modifier.weight(1f)) {
                                     Text(
                                         "${slot.slot.labelPtBr} · save ilegível",
@@ -1052,6 +1390,11 @@ fun SlotsScreen(holder: AppHolder) {
     }
 }
 
+/**
+ * Diálogo de decisão como sheet de cena do antigo
+ * (`SaveDeleteSheet`): ícone, título, corpo real e ações lado a lado.
+ * Mesma assinatura — quem chama não muda.
+ */
 @Composable
 fun DecisionDialog(
     title: String,
@@ -1061,26 +1404,22 @@ fun DecisionDialog(
     onDismiss: () -> Unit,
 ) {
     val tokens = LocalTokens.current
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = tokens.surfaceElevated.toComposeColor(),
-        title = {
-            Text(
-                title,
-                style = PmType.blockTitle,
-                color = tokens.textPrimary.toComposeColor(),
-            )
-        },
-        text = {
-            Text(
-                body,
-                style = PmType.body,
-                color = tokens.textSecondary.toComposeColor(),
-            )
-        },
-        confirmButton = { PrimaryButton(confirmLabel, onClick = onConfirm) },
-        dismissButton = { SecondaryButton("Cancelar", onClick = onDismiss) },
-    )
+    PmSheet(onDismiss = onDismiss) {
+        SceneHeader(
+            icon = Icons.Filled.WarningAmber,
+            title = title,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            body,
+            style = PmType.body,
+            color = tokens.textSecondary.toComposeColor(),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            SecondaryButton("Cancelar", onClick = onDismiss)
+            PrimaryButton(confirmLabel, onClick = onConfirm)
+        }
+    }
 }
 
 // ---------------------------------------------------------- nova carreira
@@ -1721,7 +2060,7 @@ private fun ManagerProfileStep(holder: AppHolder, draft: CareerCreationDraft) {
                         maxLines = 1,
                     )
                     Spacer(Modifier.height(10.dp))
-                    ManagerAvatarCanvas(avatar, 148.dp)
+                    ManagerAvatarCanvas(avatar, 132.dp)
                     Spacer(Modifier.height(10.dp))
                         Text(
                             fullName.ifBlank { "Novo treinador" },
@@ -1743,6 +2082,19 @@ private fun ManagerProfileStep(holder: AppHolder, draft: CareerCreationDraft) {
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
+                    Spacer(Modifier.height(8.dp))
+                    if (fullName.isNotBlank()) {
+                        SceneTag(
+                            label = "Identidade pronta",
+                            icon = Icons.Filled.CheckCircle,
+                        )
+                    } else {
+                        SceneTag(
+                            label = "Informe nome e sobrenome",
+                            icon = Icons.Filled.WarningAmber,
+                            warning = true,
+                        )
+                    }
                 }
             }
             Column(
@@ -2060,12 +2412,11 @@ private fun ClubSelectionStep(holder: AppHolder, draft: CareerCreationDraft) {
                     }
                 }
                 if (league != null) {
-                    Text(
-                        "${leagueIndex + 1}/${leagues.size} · " +
+                    SceneTag(
+                        label = "${league.countryCode} · " +
+                            "${leagueIndex + 1}/${leagues.size} · " +
                             "${league.clubs.size} clubes",
-                        style = PmType.meta,
-                        color = tokens.textSecondary.toComposeColor(),
-                        maxLines = 1,
+                        icon = Icons.Filled.EmojiEvents,
                     )
                 }
                 LeagueNavButton(
@@ -2174,13 +2525,14 @@ private fun ClubSelectionStep(holder: AppHolder, draft: CareerCreationDraft) {
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = 12.dp,
                         ) {
-                            SectionHeader(
-                                title = "Resumo do clube",
+                            EmptyScene(
                                 icon = Icons.Filled.Shield,
-                            )
-                            EmptyState(
-                                "Escolha um clube no grid para ver o " +
-                                    "resumo honesto dele.",
+                                title = "Resumo do clube",
+                                body = "Escolha um clube no grid para " +
+                                    "ver força, orçamento, elenco e " +
+                                    "expectativa reais dele.",
+                                modifier = Modifier.fillMaxWidth()
+                                    .weight(1f),
                             )
                         }
                     } else {
@@ -2460,13 +2812,17 @@ private fun ClubSummaryPanel(
                         color = tokens.textPrimary.toComposeColor(),
                         maxLines = 2,
                     )
-                    Text(
-                        club.leagueName +
-                            (club.expectationLabel?.let { " · $it" } ?: ""),
-                        style = PmType.meta,
-                        color = tokens.textSecondary.toComposeColor(),
-                        maxLines = 2,
-                    )
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        SceneTag(
+                            label = club.leagueName,
+                            icon = Icons.Filled.EmojiEvents,
+                        )
+                        club.expectationLabel?.let { expectation ->
+                            SceneTag(label = expectation)
+                        }
+                    }
                 }
                 club.bestElevenStrengthTenths?.let { tenths ->
                     RingGauge(
@@ -2930,7 +3286,18 @@ private fun InterviewStep(holder: AppHolder, draft: CareerCreationDraft) {
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (questions.isEmpty()) {
-                EmptyState("Nenhuma pergunta de entrevista para este clube.")
+                GlassSurface(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = 12.dp,
+                ) {
+                    EmptyScene(
+                        icon = Icons.Filled.Handshake,
+                        title = "Entrevista indisponível",
+                        body = "Nenhuma pergunta de entrevista " +
+                            "para este clube.",
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                    )
+                }
             } else {
                 Row(
                     modifier = Modifier.weight(1f),
@@ -2971,6 +3338,16 @@ private fun InterviewStep(holder: AppHolder, draft: CareerCreationDraft) {
                                     .toComposeColor(),
                                 maxLines = 1,
                             )
+                            val progressFraction by animateFloatAsState(
+                                targetValue = if (questions.isEmpty()) {
+                                    0f
+                                } else {
+                                    answeredCount.toFloat() /
+                                        questions.size
+                                },
+                                animationSpec = tween(350),
+                                label = "interviewProgress",
+                            )
                             Box(
                                 Modifier
                                     .weight(1f)
@@ -2983,10 +3360,7 @@ private fun InterviewStep(holder: AppHolder, draft: CareerCreationDraft) {
                             ) {
                                 Box(
                                     Modifier
-                                        .fillMaxWidth(
-                                            answeredCount.toFloat() /
-                                                questions.size,
-                                        )
+                                        .fillMaxWidth(progressFraction)
                                         .height(6.dp)
                                         .clip(RoundedCornerShape(999.dp))
                                         .background(
@@ -3230,7 +3604,6 @@ private fun InterviewStep(holder: AppHolder, draft: CareerCreationDraft) {
                                         Text(
                                             "Revise o resumo ao lado. " +
                                                 "Depois vêm a " +
-                                                "ao lado. Depois vêm a " +
                                                 "pré-temporada e a " +
                                                 "apresentação da primeira " +
                                                 "competição.",
@@ -3250,13 +3623,18 @@ private fun InterviewStep(holder: AppHolder, draft: CareerCreationDraft) {
                                         )
                                     }
                                 }
-                                SecondaryButton("Revisar respostas") {
-                                    phase = InterviewPhase.QUESTIONS
-                                    index = 0
+                                Row(
+                                    horizontalArrangement =
+                                        Arrangement.spacedBy(10.dp),
+                                ) {
+                                    SecondaryButton("Revisar respostas") {
+                                        phase = InterviewPhase.QUESTIONS
+                                        index = 0
+                                    }
+                                    PrimaryButton(
+                                        label = "Pré-temporada e Estadual",
+                                    ) { phase = InterviewPhase.PRESEASON }
                                 }
-                                PrimaryButton(
-                                    label = "Pré-temporada e Estadual",
-                                ) { phase = InterviewPhase.PRESEASON }
                             }
                             InterviewPhase.PRESEASON -> {
                                 // Apresentação do Estadual no painel
@@ -3326,11 +3704,15 @@ private fun InterviewStep(holder: AppHolder, draft: CareerCreationDraft) {
                                         )
                                         }
                                 }
-                                SecondaryButton("Voltar ao resumo") {
-                                    phase = InterviewPhase.SUMMARY
-                                }
-                                PrimaryButton(
-                                    label = "Enviar respostas",
+                                Row(
+                                    horizontalArrangement =
+                                        Arrangement.spacedBy(10.dp),
+                                ) {
+                                    SecondaryButton("Voltar ao resumo") {
+                                        phase = InterviewPhase.SUMMARY
+                                    }
+                                    PrimaryButton(
+                                        label = "Enviar respostas",
                                     enabled =
                                         answers.size == questions.size &&
                                             preSeasonChoice != null,
@@ -3345,18 +3727,24 @@ private fun InterviewStep(holder: AppHolder, draft: CareerCreationDraft) {
                                         else -> null
                                     },
                                 ) {
-                                    when (
-                                        val result = CareerCreationEngine
-                                            .submitInterviewAnswers(
-                                                draft,
-                                                answers,
-                                            )
-                                    ) {
-                                        is CareerCreationResult.Success ->
-                                            holder.updateDraft(result.value)
-                                        is CareerCreationResult.Failure ->
-                                            holder.errorMessage =
-                                                result.error.message
+                                        when (
+                                            val result =
+                                                CareerCreationEngine
+                                                    .submitInterviewAnswers(
+                                                        draft,
+                                                        answers,
+                                                    )
+                                        ) {
+                                            is CareerCreationResult
+                                                .Success ->
+                                                holder.updateDraft(
+                                                    result.value,
+                                                )
+                                            is CareerCreationResult
+                                                .Failure ->
+                                                holder.errorMessage =
+                                                    result.error.message
+                                        }
                                     }
                                 }
                             }
@@ -4019,11 +4407,14 @@ private fun ConfirmationStep(holder: AppHolder, draft: CareerCreationDraft) {
                 .padding(horizontal = PmLayout.edgeInset, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                "Pronto para começar",
-                style = PmType.screenTitle,
-                color = tokens.textPrimary.toComposeColor(),
-                maxLines = 1,
+            SceneHeader(
+                icon = Icons.Filled.CheckCircle,
+                title = "Pronto para começar",
+                subtitle = listOfNotNull(
+                    profile?.name,
+                    club?.name,
+                ).joinToString(" · ").ifBlank { null },
+                modifier = Modifier.fillMaxWidth(),
             )
             GlassSurface(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -4039,7 +4430,7 @@ private fun ConfirmationStep(holder: AppHolder, draft: CareerCreationDraft) {
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     profile?.avatar?.let { avatar ->
-                        ManagerAvatarCanvas(avatar, 128.dp)
+                        ManagerAvatarCanvas(avatar, 116.dp)
                     }
                     Column(
                         modifier = Modifier.weight(1f),

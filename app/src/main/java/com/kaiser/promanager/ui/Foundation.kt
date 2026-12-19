@@ -2,7 +2,11 @@ package com.kaiser.promanager.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -35,6 +39,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -50,9 +64,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -69,6 +85,14 @@ import com.kaiser.promanager.theme.toComposeColor
  * 2026): a camada de apresentação que faltava ao remaster — vidro, chips,
  * abas, sheet, gauges, slot de escudo, forma, cabeçalho de seção, transição
  * de tela e fundo com a cor do clube.
+ *
+ * Mega transporte (19 dez 2026): famílias compartilhadas do antigo que ainda
+ * faltavam ou estavam privadas/duplicadas por tela — tom semântico único
+ * ([PmTone]), pill de estado/tendência, divisor rotulado, skeleton/loading,
+ * stepper, célula de opção e botão de ícone com badge — dimensionadas para
+ * os ~393dp de altura útil do Redmi horizontal (controles de 44dp, linhas
+ * de 48–56dp, fonte mínima 12sp). Os compostos (banner, KPI, linha genérica,
+ * busca, diálogo largo) vivem em Components.kt sobre estes primitivos.
  *
  * Geometria herdada do `GlassSurface` do antigo (raio L = 16dp, borda 1dp em
  * gradiente do acento 0,45 -> 0,05, fundo vertical translúcido com brilho no
@@ -104,6 +128,42 @@ private fun gaugeColor(fraction: Float): Color {
     }
 }
 
+/** Tom semântico compartilhado (pills, banner, KPI, gauges): um só mapa
+ * tom -> cor para o app inteiro, em vez das cópias privadas por tela. */
+enum class PmTone { NEUTRAL, ACCENT, SUCCESS, WARNING, ERROR }
+
+/** Preenchimento do tom; neutro é superfície elevada, nunca cor inventada. */
+@Composable
+internal fun PmTone.containerColor(): Color {
+    val tokens = LocalTokens.current
+    return when (this) {
+        PmTone.NEUTRAL -> tokens.surfaceElevated.toComposeColor()
+        PmTone.ACCENT -> tokens.accent.toComposeColor()
+        PmTone.SUCCESS -> tokens.success.toComposeColor()
+        PmTone.WARNING -> tokens.warning.toComposeColor()
+        PmTone.ERROR -> tokens.error.toComposeColor()
+    }
+}
+
+/** Texto legível sobre [containerColor] em qualquer tema (luminância). */
+@Composable
+internal fun PmTone.contentColor(): Color {
+    val tokens = LocalTokens.current
+    return when (this) {
+        PmTone.NEUTRAL -> tokens.textSecondary.toComposeColor()
+        PmTone.ACCENT -> tokens.textOnAccent.toComposeColor()
+        else -> onColorFor(containerColor())
+    }
+}
+
+/** Ícone padrão do tom (banner/pill sem ícone explícito). */
+internal fun PmTone.defaultIcon(): ImageVector = when (this) {
+    PmTone.NEUTRAL, PmTone.ACCENT -> Icons.Filled.Info
+    PmTone.SUCCESS -> Icons.Filled.CheckCircle
+    PmTone.WARNING -> Icons.Filled.Warning
+    PmTone.ERROR -> Icons.Filled.Error
+}
+
 /**
  * Superfície de vidro: gradiente vertical translúcido, brilho radial do
  * acento no canto superior e borda em gradiente — a assinatura visual do
@@ -114,14 +174,20 @@ private fun gaugeColor(fraction: Float): Color {
 fun GlassSurface(
     modifier: Modifier = Modifier,
     contentPadding: Dp = 16.dp,
+    accentColor: Color? = null,
+    onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val tokens = LocalTokens.current
     val shape = RoundedCornerShape(16.dp)
-    val accent = tokens.accent.toComposeColor()
+    // Cor do clube quando dada (hero/detalhe); senão acento do tema.
+    val accent = accentColor ?: tokens.accent.toComposeColor()
+    var surfaceModifier = modifier.clip(shape)
+    if (onClick != null) {
+        surfaceModifier = surfaceModifier.clickable(role = Role.Button, onClick = onClick)
+    }
     Box(
-        modifier = modifier
-            .clip(shape)
+        modifier = surfaceModifier
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
@@ -173,23 +239,25 @@ fun PmChip(
     label: String,
     selected: Boolean = false,
     icon: ImageVector? = null,
+    count: Int? = null,
+    enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
 ) {
     val tokens = LocalTokens.current
     val shape = RoundedCornerShape(999.dp)
     val background by animateColorAsState(
-        targetValue = if (selected) {
-            tokens.accent.toComposeColor()
-        } else {
-            tokens.surface.toComposeColor()
+        targetValue = when {
+            !enabled -> tokens.disabledBackground.toComposeColor()
+            selected -> tokens.accent.toComposeColor()
+            else -> tokens.surface.toComposeColor()
         },
         animationSpec = tween(MOTION_SELECT_MS),
         label = "pmChipBackground",
     )
-    val foreground = if (selected) {
-        tokens.textOnAccent.toComposeColor()
-    } else {
-        tokens.textPrimary.toComposeColor()
+    val foreground = when {
+        !enabled -> tokens.disabledText.toComposeColor()
+        selected -> tokens.textOnAccent.toComposeColor()
+        else -> tokens.textPrimary.toComposeColor()
     }
     var chipModifier = Modifier
         .heightIn(min = PmLayout.minTouchTarget)
@@ -206,8 +274,11 @@ fun PmChip(
         )
     if (onClick != null) {
         chipModifier = chipModifier
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { this.selected = selected }
+            .clickable(role = Role.Button, enabled = enabled, onClick = onClick)
+            .semantics {
+                this.selected = selected
+                if (!enabled) disabled()
+            }
     }
     Row(
         modifier = chipModifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -230,6 +301,29 @@ fun PmChip(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        // Contagem ao vivo do filtro (antigo PlayerFilterLiveCount).
+        if (count != null) {
+            Spacer(Modifier.width(6.dp))
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(
+                        if (selected) {
+                            tokens.textOnAccent.toComposeColor().copy(alpha = 0.22f)
+                        } else {
+                            tokens.surfaceElevated.toComposeColor()
+                        },
+                    )
+                    .padding(horizontal = 6.dp, vertical = 1.dp),
+            ) {
+                Text(
+                    text = count.toString(),
+                    style = PmType.meta,
+                    color = foreground,
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }
 
@@ -243,6 +337,7 @@ fun PmTabs(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    counts: List<Int?> = emptyList(),
 ) {
     val tokens = LocalTokens.current
     val railShape = RoundedCornerShape(999.dp)
@@ -277,17 +372,43 @@ fun PmTabs(
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = label,
-                    style = if (isSelected) PmType.bodyStrong else PmType.body,
-                    color = if (isSelected) {
-                        tokens.textOnAccent.toComposeColor()
-                    } else {
-                        tokens.textSecondary.toComposeColor()
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = label,
+                        style = if (isSelected) PmType.bodyStrong else PmType.body,
+                        color = if (isSelected) {
+                            tokens.textOnAccent.toComposeColor()
+                        } else {
+                            tokens.textSecondary.toComposeColor()
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val count = counts.getOrNull(index)
+                    if (count != null && count > 0) {
+                        Spacer(Modifier.width(5.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(
+                                    if (isSelected) {
+                                        tokens.textOnAccent.toComposeColor()
+                                            .copy(alpha = 0.22f)
+                                    } else {
+                                        tokens.error.toComposeColor()
+                                    },
+                                )
+                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                        ) {
+                            Text(
+                                text = if (count > 99) "99+" else count.toString(),
+                                style = PmType.meta,
+                                color = tokens.textOnAccent.toComposeColor(),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -303,6 +424,8 @@ fun PmTabs(
 @Composable
 fun PmSheet(
     onDismiss: () -> Unit,
+    title: String? = null,
+    subtitle: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val tokens = LocalTokens.current
@@ -320,8 +443,29 @@ fun PmSheet(
                 .padding(horizontal = PmLayout.edgeInset)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
-            content = content,
-        )
+        ) {
+            if (title != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = title,
+                        style = PmType.blockTitle,
+                        color = tokens.textPrimary.toComposeColor(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (subtitle != null) {
+                        Text(
+                            text = subtitle,
+                            style = PmType.meta,
+                            color = tokens.textSecondary.toComposeColor(),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            content()
+        }
     }
 }
 
@@ -335,6 +479,8 @@ fun GaugeBar(
     fraction: Float,
     valueLabel: String? = null,
     modifier: Modifier = Modifier,
+    invert: Boolean = false,
+    tone: PmTone? = null,
 ) {
     val tokens = LocalTokens.current
     val clamped = fraction.coerceIn(0f, 1f)
@@ -343,6 +489,9 @@ fun GaugeBar(
         animationSpec = tween(MOTION_GAUGE_MS),
         label = "gaugeBar",
     )
+    // invert: menor é melhor (fadiga, risco); tone fixa a cor semântica.
+    val barColor = tone?.containerColor()
+        ?: gaugeColor(if (invert) 1f - clamped else clamped)
     Column(
         modifier = modifier.semantics {
             contentDescription = label + (valueLabel?.let { ", $it" } ?: "")
@@ -386,8 +535,8 @@ fun GaugeBar(
                     .background(
                         Brush.horizontalGradient(
                             colors = listOf(
-                                gaugeColor(clamped).copy(alpha = 0.65f),
-                                gaugeColor(clamped),
+                                barColor.copy(alpha = 0.65f),
+                                barColor,
                             ),
                         ),
                     ),
@@ -406,6 +555,9 @@ fun RingGauge(
     centerLabel: String,
     size: Dp = 72.dp,
     modifier: Modifier = Modifier,
+    label: String? = null,
+    invert: Boolean = false,
+    tone: PmTone? = null,
 ) {
     val tokens = LocalTokens.current
     val clamped = fraction.coerceIn(0f, 1f)
@@ -414,12 +566,18 @@ fun RingGauge(
         animationSpec = tween(MOTION_GAUGE_MS),
         label = "ringGauge",
     )
-    val arcColor = gaugeColor(clamped)
+    val arcColor = tone?.containerColor()
+        ?: gaugeColor(if (invert) 1f - clamped else clamped)
     val trackColor = tokens.surfaceElevated.toComposeColor()
+    Column(
+        modifier = modifier.semantics {
+            contentDescription = listOfNotNull(label, centerLabel).joinToString(", ")
+        },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
     Box(
-        modifier = modifier
-            .size(size)
-            .semantics { contentDescription = centerLabel },
+        modifier = Modifier.size(size),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {
@@ -455,6 +613,16 @@ fun RingGauge(
             maxLines = 1,
         )
     }
+    if (label != null) {
+        Text(
+            text = label,
+            style = PmType.meta,
+            color = tokens.textSecondary.toComposeColor(),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+    }
 }
 
 /**
@@ -469,6 +637,7 @@ fun CrestSlot(
     primaryColor: Color? = null,
     size: Dp = 48.dp,
     modifier: Modifier = Modifier,
+    secondaryColor: Color? = null,
 ) {
     val tokens = LocalTokens.current
     val fill = primaryColor ?: tokens.surfaceElevated.toComposeColor()
@@ -511,6 +680,19 @@ fun CrestSlot(
                 close()
             }
             drawPath(path = shield, color = fill)
+            // Faixa diagonal na cor secundária do clube, cortada pelo escudo.
+            if (secondaryColor != null) {
+                clipPath(shield) {
+                    val sash = Path().apply {
+                        moveTo(w * 0.10f, h * 0.72f)
+                        lineTo(w * 0.90f, h * 0.28f)
+                        lineTo(w * 0.90f, h * 0.48f)
+                        lineTo(w * 0.10f, h * 0.92f)
+                        close()
+                    }
+                    drawPath(path = sash, color = secondaryColor.copy(alpha = 0.85f))
+                }
+            }
             // Faixa diagonal de brilho, cortada pelo próprio escudo via
             // desenho contido: faixa translúcida sobre o preenchimento.
             drawPath(
@@ -551,6 +733,7 @@ fun CrestSlot(
 fun FormDots(
     results: List<Char>,
     modifier: Modifier = Modifier,
+    dotSize: Dp = 22.dp,
 ) {
     val tokens = LocalTokens.current
     Row(
@@ -570,7 +753,7 @@ fun FormDots(
             }
             Box(
                 modifier = Modifier
-                    .size(22.dp)
+                    .size(dotSize)
                     .clip(CircleShape)
                     .background(fill),
                 contentAlignment = Alignment.Center,
@@ -595,6 +778,9 @@ fun SectionHeader(
     title: String,
     icon: ImageVector? = null,
     modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
 ) {
     val tokens = LocalTokens.current
     Row(
@@ -610,13 +796,24 @@ fun SectionHeader(
             )
             Spacer(Modifier.width(8.dp))
         }
-        Text(
-            text = title,
-            style = PmType.blockTitle,
-            color = tokens.textPrimary.toComposeColor(),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Column {
+            Text(
+                text = title,
+                style = PmType.blockTitle,
+                color = tokens.textPrimary.toComposeColor(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    style = PmType.meta,
+                    color = tokens.textSecondary.toComposeColor(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
         Spacer(Modifier.width(12.dp))
         Box(
             modifier = Modifier
@@ -631,6 +828,24 @@ fun SectionHeader(
                     ),
                 ),
         )
+        if (actionLabel != null && onAction != null) {
+            Spacer(Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .heightIn(min = PmLayout.minTouchTarget)
+                    .clip(RoundedCornerShape(999.dp))
+                    .clickable(role = Role.Button, onClick = onAction)
+                    .padding(horizontal = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = actionLabel,
+                    style = PmType.bodyStrong,
+                    color = tokens.accent.toComposeColor(),
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }
 
@@ -642,10 +857,12 @@ fun SectionHeader(
 @Composable
 fun AnimatedScreen(
     key: Any,
+    modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
     AnimatedContent(
         targetState = key,
+        modifier = modifier,
         transitionSpec = {
             (fadeIn(tween(MOTION_SCREEN_MS)) +
                 slideInHorizontally(tween(MOTION_SCREEN_MS)) { it / 12 })
@@ -708,5 +925,402 @@ fun ClubTintBackground(
             )
         }
         content()
+    }
+}
+
+// ------------------------------------------------- primitivos transportados
+// Famílias do antigo que viviam privadas/duplicadas por tela (PmPill 52
+// refs, MessagePillPm, OptionCellPm, LoadingBar) ou faltavam (tendência,
+// divisor rotulado, skeleton, stepper, ícone com badge). Nome StatusPill
+// (não PmPill) para não colidir/ambiguar com a cópia privada existente em
+// ClubMarketScreens até a migração dela pelo coordenador.
+
+/**
+ * Pill de estado/rótulo sem clique (lesionado, shortlist, impacto, status
+ * de proposta — `ProfileStatusPill`/`InboxImpactPill` do antigo). Altura
+ * compacta de rótulo; ação continua sendo [PmChip]/botão de 44dp.
+ */
+@Composable
+fun StatusPill(
+    text: String,
+    tone: PmTone = PmTone.NEUTRAL,
+    icon: ImageVector? = null,
+    modifier: Modifier = Modifier,
+) {
+    val foreground = tone.contentColor()
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(tone.containerColor())
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .semantics { contentDescription = text },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = foreground,
+                modifier = Modifier.size(14.dp),
+            )
+            Spacer(Modifier.width(4.dp))
+        }
+        Text(
+            text = text,
+            style = PmType.meta,
+            color = foreground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * Pill de tendência: variação com sinal e seta (evolução de atributo,
+ * posição na tabela, finanças). Zero é neutro; [invert] quando subir é
+ * ruim (dívida, gols sofridos). [suffix] ex.: " pos", "%".
+ */
+@Composable
+fun TrendPill(
+    delta: Int,
+    modifier: Modifier = Modifier,
+    suffix: String = "",
+    invert: Boolean = false,
+) {
+    val good = if (invert) delta < 0 else delta > 0
+    val tone = when {
+        delta == 0 -> PmTone.NEUTRAL
+        good -> PmTone.SUCCESS
+        else -> PmTone.ERROR
+    }
+    val icon = when {
+        delta > 0 -> Icons.Filled.KeyboardArrowUp
+        delta < 0 -> Icons.Filled.KeyboardArrowDown
+        else -> Icons.Filled.Remove
+    }
+    val signed = if (delta > 0) "+$delta" else delta.toString()
+    StatusPill(
+        text = signed + suffix,
+        tone = tone,
+        icon = icon,
+        modifier = modifier.semantics {
+            contentDescription = "Variação $signed$suffix"
+        },
+    )
+}
+
+/** Divisor com rótulo central (grupos em sheet/diálogo/formulário). */
+@Composable
+fun LabeledDivider(
+    label: String,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalTokens.current
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .weight(1f)
+                .height(1.dp)
+                .background(tokens.border.toComposeColor()),
+        )
+        Text(
+            text = label.uppercase(),
+            style = PmType.meta,
+            color = tokens.textSecondary.toComposeColor(),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 10.dp),
+        )
+        Box(
+            Modifier
+                .weight(1f)
+                .height(1.dp)
+                .background(tokens.border.toComposeColor()),
+        )
+    }
+}
+
+/**
+ * Bloco skeleton pulsante para carregamento real (holder ocupado), sem
+ * dado falso: superfície elevada com alfa animado. [height] padrão de
+ * linha de lista; compor 2–3 para simular a lista que vem.
+ */
+@Composable
+fun PmSkeleton(
+    modifier: Modifier = Modifier,
+    height: Dp = PmLayout.listRowHeight,
+) {
+    val tokens = LocalTokens.current
+    val transition = rememberInfiniteTransition(label = "pmSkeleton")
+    val alpha by transition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 0.9f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(700),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "pmSkeletonAlpha",
+    )
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .clip(RoundedCornerShape(PmLayout.cardRadius))
+            .background(
+                tokens.surfaceElevated.toComposeColor().copy(alpha = alpha),
+            )
+            .semantics { contentDescription = "Carregando" },
+    )
+}
+
+/** Estado de carregamento nomeado: spinner + etapa real, nunca mudo. */
+@Composable
+fun LoadingState(
+    label: String = "Carregando…",
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalTokens.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 12.dp)
+            .semantics { contentDescription = label },
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(22.dp),
+            color = tokens.accent.toComposeColor(),
+            strokeWidth = 2.5.dp,
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = label,
+            style = PmType.body,
+            color = tokens.textSecondary.toComposeColor(),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * Stepper compacto de fluxo em etapas (criação, proposta encenada):
+ * segmentos preenchidos até a etapa atual + rótulo opcional "2 de 4".
+ * [currentStep] é 1-based e limitado ao intervalo válido.
+ */
+@Composable
+fun PmStepper(
+    currentStep: Int,
+    totalSteps: Int,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+) {
+    val tokens = LocalTokens.current
+    val total = totalSteps.coerceAtLeast(1)
+    val current = currentStep.coerceIn(1, total)
+    Column(
+        modifier = modifier.semantics {
+            contentDescription = label ?: "Etapa $current de $total"
+        },
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            repeat(total) { index ->
+                val filled = index < current
+                val segmentColor by animateColorAsState(
+                    targetValue = if (filled) {
+                        tokens.accent.toComposeColor()
+                    } else {
+                        tokens.surfaceElevated.toComposeColor()
+                    },
+                    animationSpec = tween(MOTION_SELECT_MS),
+                    label = "pmStepperSegment",
+                )
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(segmentColor),
+                )
+            }
+        }
+        if (label != null) {
+            Text(
+                text = label,
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * Célula de opção em grade (instruções táticas, foco de treino, presets):
+ * 44dp, rótulo em até 2 linhas, selecionada em acento. Substitui fileiras
+ * de chips que estouravam a altura do Redmi deitado.
+ */
+@Composable
+fun PmOptionCell(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val tokens = LocalTokens.current
+    val shape = RoundedCornerShape(10.dp)
+    val background by animateColorAsState(
+        targetValue = when {
+            !enabled -> tokens.disabledBackground.toComposeColor()
+            selected -> tokens.accent.toComposeColor()
+            else -> tokens.surface.toComposeColor()
+        },
+        animationSpec = tween(MOTION_SELECT_MS),
+        label = "pmOptionCellBackground",
+    )
+    Box(
+        modifier = modifier
+            .heightIn(min = PmLayout.minTouchTarget)
+            .clip(shape)
+            .background(background)
+            .border(
+                1.dp,
+                if (selected && enabled) {
+                    tokens.accent.toComposeColor()
+                } else {
+                    tokens.border.toComposeColor()
+                },
+                shape,
+            )
+            .clickable(role = Role.Button, enabled = enabled, onClick = onClick)
+            .semantics {
+                this.selected = selected
+                if (!enabled) disabled()
+            }
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = PmType.bodyStrong,
+            color = when {
+                !enabled -> tokens.disabledText.toComposeColor()
+                selected -> tokens.textOnAccent.toComposeColor()
+                else -> tokens.textPrimary.toComposeColor()
+            },
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+    }
+}
+
+/**
+ * Botão de ícone de 44dp com badge opcional (topbar/drawer/ações de card):
+ * superfície, selecionado em acento, contagem real no canto. Sem badge
+ * quando [badgeCount] é nulo ou zero — nada de ponto decorativo.
+ */
+@Composable
+fun PmIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    enabled: Boolean = true,
+    badgeCount: Int? = null,
+) {
+    val tokens = LocalTokens.current
+    Box(modifier = modifier.size(PmLayout.minTouchTarget)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(CircleShape)
+                .background(
+                    when {
+                        !enabled -> tokens.disabledBackground.toComposeColor()
+                        selected -> tokens.accent.toComposeColor()
+                        else -> tokens.surface.toComposeColor()
+                    },
+                )
+                .border(
+                    1.dp,
+                    if (selected && enabled) {
+                        tokens.accent.toComposeColor()
+                    } else {
+                        tokens.border.toComposeColor()
+                    },
+                    CircleShape,
+                )
+                .clickable(role = Role.Button, enabled = enabled, onClick = onClick)
+                .semantics {
+                    this.contentDescription = contentDescription
+                    this.selected = selected
+                    if (!enabled) disabled()
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = when {
+                    !enabled -> tokens.disabledText.toComposeColor()
+                    selected -> tokens.textOnAccent.toComposeColor()
+                    else -> tokens.textPrimary.toComposeColor()
+                },
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        if (badgeCount != null && badgeCount > 0) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .clip(CircleShape)
+                    .background(tokens.error.toComposeColor())
+                    .padding(horizontal = 5.dp, vertical = 1.dp),
+            ) {
+                Text(
+                    text = if (badgeCount > 99) "99+" else badgeCount.toString(),
+                    style = PmType.meta,
+                    color = tokens.textOnAccent.toComposeColor(),
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+/** Fechar padrão de banner/diálogo/sheet: alvo de 44dp, ícone de 18dp. */
+@Composable
+internal fun PmCloseButton(
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalTokens.current
+    Box(
+        modifier = modifier
+            .size(PmLayout.minTouchTarget)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Close,
+            contentDescription = null,
+            tint = tokens.textSecondary.toComposeColor(),
+            modifier = Modifier.size(18.dp),
+        )
     }
 }

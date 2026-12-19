@@ -1,5 +1,8 @@
 package com.kaiser.promanager.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -7,7 +10,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,9 +23,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -34,7 +39,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -884,6 +891,7 @@ fun PositionChipPm(position: Position, modifier: Modifier = Modifier) {
         modifier = modifier
             .clip(RoundedCornerShape(6.dp))
             .background(tone.copy(alpha = 0.18f))
+            .border(1.dp, tone.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
             .padding(horizontal = 6.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -928,22 +936,34 @@ fun OvrSealPm(overall: Int, modifier: Modifier = Modifier) {
     }
 }
 
-/** Barra fina de condição 0..100 com cor semântica. */
+/**
+ * Barra fina de condição 0..100 com cor semântica, animada como os
+ * gauges do antigo (a largura persegue o valor, não salta).
+ */
 @Composable
-fun ConditionBar(condition: Int, modifier: Modifier = Modifier) {
+fun ConditionBar(
+    condition: Int,
+    modifier: Modifier = Modifier,
+    height: Dp = 5.dp,
+) {
     val tokens = LocalTokens.current
     val fraction = (condition.coerceIn(0, 100)) / 100f
+    val animated by animateFloatAsState(
+        targetValue = fraction,
+        animationSpec = tween(450),
+        label = "conditionBar",
+    )
     Box(
         modifier = modifier
-            .height(5.dp)
+            .height(height)
             .clip(RoundedCornerShape(999.dp))
             .background(tokens.surfaceElevated.toComposeColor())
             .semantics { contentDescription = "condição $condition" },
     ) {
         Box(
             Modifier
-                .fillMaxWidth(fraction)
-                .height(5.dp)
+                .fillMaxWidth(animated)
+                .height(height)
                 .clip(RoundedCornerShape(999.dp))
                 .background(valueColor(condition)),
         )
@@ -964,26 +984,43 @@ fun OvrDiamond(overall: Int, size: Dp = 34.dp, modifier: Modifier = Modifier) {
                 .rotate(45f)
                 .clip(RoundedCornerShape(5.dp))
                 .background(tokens.accent.toComposeColor())
-                .border(1.dp, tokens.border.toComposeColor(), RoundedCornerShape(5.dp)),
+                .border(
+                    1.dp,
+                    valueColor((overall - 40).coerceIn(0, 100)),
+                    RoundedCornerShape(5.dp),
+                ),
         )
         Text(
             text = overall.toString(),
-            style = PmType.bodyStrong,
+            style = if (size >= 28.dp) PmType.bodyStrong else PmType.meta,
             color = tokens.textOnAccent.toComposeColor(),
             maxLines = 1,
         )
     }
 }
 
+/** Medidas do card compacto do campo/banco (ver [PitchPlayerCard]). */
+const val PITCH_CARD_WIDTH_DP: Float = 62f
+const val PITCH_CARD_HEIGHT_DP: Float = 48f
+
+/** Sobrenome para o card do campo: nome inteiro não cabe em 62dp. */
+private fun pitchShortName(name: String): String {
+    val parts = name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    return if (parts.size <= 1) name.trim() else parts.last()
+}
+
 /**
- * Card de jogador da referência EA FC 27: miniface gerada, posição,
- * overall em losango, barra de condição e nome. Mesmo componente no
- * campo (titulares), na grade de reservas e na de fora da lista.
- * [badge] é o marcador opcional (capitão, cobrança, indisponível) e
- * vai em overlay no canto: nunca aumenta a altura do card, senão as
- * linhas do campo se sobrepõem na altura curta do Redmi deitado.
- * Compacto: 76x~62dp. [fillWidth] deixa a grade mandar na largura
- * (reservas), em vez de largura fixa que corta com o drawer aberto.
+ * Card de jogador da referência EA FC 27, redesenhado para caber no
+ * Redmi deitado: o compacto mede 62x48dp (antes ~76x75dp, e as quatro
+ * linhas do campo se sobrepunham com o goleiro cortado embaixo).
+ * Miniface no topo, posição em pill no canto esquerdo, overall em
+ * losango no direito, sobrenome e barra de condição na base — tudo em
+ * overlay sobre a mesma caixa de 48dp, que continua acima do alvo de
+ * toque de 44dp. O nome inteiro fica na descrição acessível.
+ * [badge] (capitão, cobrança, indisponível) vai em selo na base
+ * direita: nunca aumenta a altura do card. [fillWidth] deixa a grade
+ * mandar na largura (reservas/fora), mantendo os 48dp de altura —
+ * 3 fileiras de reservas cabem na coluna sem rolagem.
  */
 @Composable
 fun PitchPlayerCard(
@@ -1000,67 +1037,112 @@ fun PitchPlayerCard(
     modifier: Modifier = Modifier,
 ) {
     val tokens = LocalTokens.current
-    val borderColor = when {
-        selected -> tokens.accent.toComposeColor()
-        unavailable -> tokens.error.toComposeColor()
-        else -> tokens.border.toComposeColor()
-    }
-    val cardWidth = if (compact) 76.dp else 88.dp
-    Box(modifier = modifier.then(if (fillWidth) Modifier.fillMaxWidth() else Modifier.width(cardWidth))) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(
-                    if (selected) {
-                        tokens.surfaceElevated.toComposeColor()
-                    } else {
-                        tokens.surface.toComposeColor()
-                    },
-                )
-                .border(
-                    if (selected) 2.dp else 1.dp,
-                    borderColor,
-                    RoundedCornerShape(10.dp),
-                )
-                .clickable(onClick = onClick)
-                .padding(horizontal = 4.dp, vertical = 4.dp)
-                .semantics {
-                    contentDescription = "$name, ${position.labelPt}, " +
-                        "overall $overall, condição $condition" +
-                        (badge?.let { ", $it" } ?: "")
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            selected -> tokens.accent.toComposeColor()
+            unavailable -> tokens.error.toComposeColor()
+            else -> tokens.border.toComposeColor()
+        },
+        animationSpec = tween(220),
+        label = "pitchCardBorder",
+    )
+    val cardScale by animateFloatAsState(
+        targetValue = if (selected) 1.05f else 1f,
+        animationSpec = tween(220),
+        label = "pitchCardScale",
+    )
+    val cardHeight = if (compact) PITCH_CARD_HEIGHT_DP.dp else 64.dp
+    val faceSize = if (compact) 24.dp else 38.dp
+    Box(
+        modifier = modifier
+            .then(
+                if (fillWidth) {
+                    Modifier.fillMaxWidth()
+                } else if (compact) {
+                    Modifier.width(PITCH_CARD_WIDTH_DP.dp)
+                } else {
+                    Modifier.width(88.dp)
                 },
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            )
+            .height(cardHeight)
+            .scale(cardScale)
+            .clip(RoundedCornerShape(10.dp))
+            .background(
+                if (selected) {
+                    tokens.surfaceElevated.toComposeColor()
+                } else {
+                    tokens.surface.toComposeColor()
+                },
+            )
+            .border(
+                if (selected) 2.dp else 1.dp,
+                borderColor,
+                RoundedCornerShape(10.dp),
+            )
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics {
+                this.selected = selected
+                contentDescription = "$name, ${position.labelPt}, " +
+                    "overall $overall, condição $condition" +
+                    (badge?.let { ", $it" } ?: "")
+            },
+    ) {
+        GeneratedMiniface(
+            name,
+            faceSize,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .offset(y = 1.dp)
+                .alpha(if (unavailable) 0.5f else 1f),
+        )
+        // Posição em pill sobre o canto: cor do setor, fundo do card.
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .offset(x = 2.dp, y = 2.dp)
+                .clip(RoundedCornerShape(5.dp))
+                .background(
+                    sectorColor(position).copy(alpha = 0.22f),
+                )
+                .padding(horizontal = 3.dp, vertical = 1.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                GeneratedMiniface(name, if (compact) 30.dp else 38.dp)
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    OvrDiamond(overall, size = if (compact) 28.dp else 32.dp)
-                    Text(
-                        text = position.labelPt,
-                        style = PmType.meta,
-                        color = sectorColor(position),
-                        maxLines = 1,
-                    )
-                }
-            }
-            ConditionBar(condition, Modifier.fillMaxWidth())
             Text(
-                text = name,
+                text = position.labelPt,
                 style = PmType.meta,
-                color = tokens.textPrimary.toComposeColor(),
+                color = sectorColor(position),
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
             )
         }
+        OvrDiamond(
+            overall,
+            size = if (compact) 22.dp else 28.dp,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .offset(x = (-1).dp, y = 1.dp),
+        )
+        Text(
+            text = pitchShortName(name),
+            style = if (compact) PmType.meta else PmType.bodyStrong,
+            color = tokens.textPrimary.toComposeColor(),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp)
+                .offset(y = (-5).dp)
+                .alpha(if (unavailable) 0.6f else 1f),
+        )
+        ConditionBar(
+            condition,
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth(),
+            height = 3.dp,
+        )
         if (badge != null) {
-            // Overlay curto: C capitão, ! indisponível, iniciais das
+            // Selo curto: C capitão, ! indisponível, iniciais das
             // cobranças (P/F/E). O texto inteiro fica na descrição
             // acessível e na aba Funções.
             val badgeText = when {
@@ -1072,8 +1154,8 @@ fun PitchPlayerCard(
             }
             Box(
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .offset(x = (-2).dp, y = 2.dp)
+                    .align(Alignment.CenterEnd)
+                    .offset(x = (-2).dp, y = 8.dp)
                     .clip(RoundedCornerShape(999.dp))
                     .background(
                         if (unavailable) {
@@ -1082,7 +1164,7 @@ fun PitchPlayerCard(
                             tokens.accent.toComposeColor()
                         },
                     )
-                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                    .padding(horizontal = 4.dp, vertical = 0.dp),
             ) {
                 Text(
                     text = badgeText,
@@ -1173,6 +1255,46 @@ fun PerspectivePitch(
                 size = Size(w * 0.44f, h * 0.16f),
                 style = stroke,
             )
+            // Pequenas áreas e pontos de pênalti/central.
+            drawRect(
+                color = line.copy(alpha = 0.55f),
+                topLeft = Offset(w * 0.42f, 0f),
+                size = Size(w * 0.16f, h * 0.055f),
+                style = stroke,
+            )
+            drawRect(
+                color = line.copy(alpha = 0.55f),
+                topLeft = Offset(w * 0.39f, h * 0.925f),
+                size = Size(w * 0.22f, h * 0.075f),
+                style = stroke,
+            )
+            drawCircle(
+                color = line.copy(alpha = 0.8f),
+                radius = 2.5f,
+                center = Offset(w / 2f, h / 2f),
+            )
+            drawCircle(
+                color = line.copy(alpha = 0.8f),
+                radius = 2.5f,
+                center = Offset(w / 2f, h * 0.095f),
+            )
+            drawCircle(
+                color = line.copy(alpha = 0.8f),
+                radius = 2.5f,
+                center = Offset(w / 2f, h * 0.905f),
+            )
+            // Vinheta leve na base: profundidade sem escurecer os cards.
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color.Black.copy(alpha = 0.14f),
+                    ),
+                    startY = h * 0.55f,
+                    endY = h,
+                ),
+                size = Size(w, h),
+            )
         }
         content(maxWidth.value, maxHeight.value)
     }
@@ -1188,21 +1310,23 @@ fun pitchSlotFractions(slots: List<Position>): List<Pair<Float, Float>> {
     val byLine = slots.withIndex().groupBy { it.value.line }
     val result = MutableList(slots.size) { 0.5f to 0.5f }
     for ((line, entries) in byLine) {
-        // Linhas bem espalhadas: com ~250dp de campo e card de ~62dp,
-        // cada linha precisa de ~63dp só para si (sem sobreposição).
+        // Centros das linhas para o card de 48dp num campo de ~259dp
+        // (aba de Táticas no Redmi deitado): ataque ~30dp, meio ~91dp,
+        // defesa ~153dp, goleiro ~220dp — folga de ~12dp entre linhas
+        // e ~15dp até a borda inferior, sem sobreposição nem corte.
         val y = when (line) {
-            PositionLine.GOALKEEPER -> 0.87f
-            PositionLine.DEFENCE -> 0.64f
-            PositionLine.MIDFIELD -> 0.39f
-            PositionLine.ATTACK -> 0.13f
+            PositionLine.GOALKEEPER -> 0.85f
+            PositionLine.DEFENCE -> 0.59f
+            PositionLine.MIDFIELD -> 0.35f
+            PositionLine.ATTACK -> 0.115f
         }
         // Ordena esquerda->direita pela lateralidade da posição.
         val ordered = entries.sortedBy { lateralRank(it.value) }
         val spread = when (line) {
             PositionLine.GOALKEEPER -> 0.0f
-            PositionLine.DEFENCE -> 0.78f
-            PositionLine.MIDFIELD -> 0.74f
-            PositionLine.ATTACK -> 0.60f
+            PositionLine.DEFENCE -> 0.80f
+            PositionLine.MIDFIELD -> 0.76f
+            PositionLine.ATTACK -> 0.62f
         }
         ordered.forEachIndexed { index, entry ->
             val x = if (ordered.size == 1) {
@@ -1211,14 +1335,16 @@ fun pitchSlotFractions(slots: List<Position>): List<Pair<Float, Float>> {
                 0.5f - spread / 2f + spread * index / (ordered.size - 1)
             }
             // Laterais/meias de lado sobem um pouco; volantes descem.
+            // Deslocamentos curtos (<=5dp em 259dp) para a folga entre
+            // linhas continuar maior que a altura do card.
             val yOffset = when (entry.value) {
-                Position.RWB, Position.LWB -> -0.04f
-                Position.RM, Position.LM -> -0.03f
-                Position.DM -> 0.04f
-                Position.AM, Position.CF -> 0.035f
+                Position.RWB, Position.LWB -> -0.018f
+                Position.RM, Position.LM -> -0.014f
+                Position.DM -> 0.018f
+                Position.AM, Position.CF -> 0.016f
                 else -> 0f
             }
-            result[entry.index] = x to (y + yOffset).coerceIn(0.06f, 0.92f)
+            result[entry.index] = x to (y + yOffset).coerceIn(0.10f, 0.88f)
         }
     }
     return result
@@ -1261,12 +1387,15 @@ fun MetricBarRow(
                 .clip(RoundedCornerShape(999.dp))
                 .background(tokens.surfaceElevated.toComposeColor()),
         ) {
+            val animatedFraction by animateFloatAsState(
+                targetValue = (value.toFloat() / maxValue.coerceAtLeast(1))
+                    .coerceIn(0f, 1f),
+                animationSpec = tween(500),
+                label = "metricBar",
+            )
             Box(
                 Modifier
-                    .fillMaxWidth(
-                        (value.toFloat() / maxValue.coerceAtLeast(1))
-                            .coerceIn(0f, 1f),
-                    )
+                    .fillMaxWidth(animatedFraction)
                     .height(7.dp)
                     .clip(RoundedCornerShape(999.dp))
                     .background(valueColor(value * 100 / maxValue.coerceAtLeast(1))),
@@ -1280,4 +1409,110 @@ fun MetricBarRow(
             textAlign = TextAlign.End,
         )
     }
+}
+
+/** Tom semântico das pills de status (antigo: ProfileStatusPill). */
+enum class PillTonePm { SUCCESS, WARNING, ERROR, ACCENT, NEUTRAL }
+
+/**
+ * Pill de status com ponto colorido: capitão/indisponível na tática,
+ * risco no treino, nível na base, atual nas configurações. Só rótulo —
+ * sem fingir alvo de toque.
+ */
+@Composable
+fun StatusPillPm(
+    label: String,
+    tone: PillTonePm = PillTonePm.NEUTRAL,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalTokens.current
+    val dot = when (tone) {
+        PillTonePm.SUCCESS -> tokens.success.toComposeColor()
+        PillTonePm.WARNING -> tokens.warning.toComposeColor()
+        PillTonePm.ERROR -> tokens.error.toComposeColor()
+        PillTonePm.ACCENT -> tokens.accent.toComposeColor()
+        PillTonePm.NEUTRAL -> tokens.textSecondary.toComposeColor()
+    }
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(tokens.surfaceElevated.toComposeColor())
+            .border(1.dp, dot.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
+            .padding(horizontal = 8.dp, vertical = 3.dp)
+            .semantics { contentDescription = label },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(dot),
+        )
+        Text(
+            text = label,
+            style = PmType.meta,
+            color = tokens.textPrimary.toComposeColor(),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * Gauge segmentado do antigo (nível 1..5, carga da semana): segmentos
+ * acesos até a fração, com animação de entrada. [filled] é a contagem
+ * real (nível da academia/instalações); [fraction] serve para carga.
+ */
+@Composable
+fun SegmentedGaugePm(
+    filled: Int,
+    segments: Int = 5,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalTokens.current
+    val lit = filled.coerceIn(0, segments)
+    val animated by animateFloatAsState(
+        targetValue = lit.toFloat(),
+        animationSpec = tween(550),
+        label = "segmentedGauge",
+    )
+    Row(
+        modifier = modifier.semantics {
+            contentDescription = "$lit de $segments"
+        },
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        repeat(segments) { index ->
+            val on = animated > index + 0.5f
+            val segmentColor by animateColorAsState(
+                targetValue = if (on) {
+                    tokens.accent.toComposeColor()
+                } else {
+                    tokens.surfaceElevated.toComposeColor()
+                },
+                animationSpec = tween(300),
+                label = "segmentedGaugeSegment",
+            )
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(7.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(segmentColor),
+            )
+        }
+    }
+}
+
+/** Pill de variação (relatório de treino/base): seta + delta colorido. */
+@Composable
+fun DeltaPillPm(delta: Int, modifier: Modifier = Modifier) {
+    val tokens = LocalTokens.current
+    val (label, tone) = when {
+        delta > 0 -> "↑ +$delta" to PillTonePm.SUCCESS
+        delta < 0 -> "↓ $delta" to PillTonePm.ERROR
+        else -> "→ 0" to PillTonePm.NEUTRAL
+    }
+    StatusPillPm(label = label, tone = tone, modifier = modifier)
 }

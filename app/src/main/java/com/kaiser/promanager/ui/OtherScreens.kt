@@ -1,5 +1,13 @@
 package com.kaiser.promanager.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,23 +22,44 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.Healing
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.SportsSoccer
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kaiser.promanager.core.academy.AcademyEngine
@@ -145,17 +174,26 @@ private fun OptionCellPm(
     onClick: () -> Unit,
 ) {
     val tokens = LocalTokens.current
+    val cellBackground by animateColorAsState(
+        targetValue = if (selected) {
+            tokens.accent.toComposeColor()
+        } else {
+            tokens.surface.toComposeColor()
+        },
+        animationSpec = tween(220),
+        label = "optionCellBackground",
+    )
+    val cellScale by animateFloatAsState(
+        targetValue = if (selected) 1.02f else 1f,
+        animationSpec = tween(220),
+        label = "optionCellScale",
+    )
     Box(
         modifier = modifier
             .height(44.dp)
+            .scale(cellScale)
             .clip(RoundedCornerShape(10.dp))
-            .background(
-                if (selected) {
-                    tokens.accent.toComposeColor()
-                } else {
-                    tokens.surface.toComposeColor()
-                },
-            )
+            .background(cellBackground)
             .border(
                 1.dp,
                 if (selected) {
@@ -165,7 +203,8 @@ private fun OptionCellPm(
                 },
                 RoundedCornerShape(10.dp),
             )
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { this.selected = selected }
             .padding(horizontal = 6.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -189,7 +228,7 @@ private fun OptionCellPm(
 private fun MiniMetricPm(label: String, value: Int) {
     val tokens = LocalTokens.current
     Row(
-        Modifier.fillMaxWidth().height(16.dp),
+        Modifier.fillMaxWidth().height(15.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -225,35 +264,58 @@ private fun CompactPlayerRowPm(
     trailing: String? = null,
     highlighted: Boolean = false,
     faceName: String? = null,
+    stripeColor: Color? = null,
+    delta: Int? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val tokens = LocalTokens.current
+    val rowBackground by animateColorAsState(
+        targetValue = if (highlighted) {
+            tokens.surfaceElevated.toComposeColor()
+        } else {
+            tokens.surface.toComposeColor()
+        },
+        animationSpec = tween(220),
+        label = "compactRowBackground",
+    )
+    val rowBorder by animateColorAsState(
+        targetValue = if (highlighted) {
+            tokens.accent.toComposeColor()
+        } else {
+            tokens.border.toComposeColor()
+        },
+        animationSpec = tween(220),
+        label = "compactRowBorder",
+    )
     var modifier = Modifier
         .fillMaxWidth()
         .height(48.dp)
         .clip(RoundedCornerShape(10.dp))
-        .background(
-            if (highlighted) {
-                tokens.surfaceElevated.toComposeColor()
-            } else {
-                tokens.surface.toComposeColor()
-            },
-        )
+        .background(rowBackground)
         .border(
-            1.dp,
-            if (highlighted) {
-                tokens.accent.toComposeColor()
-            } else {
-                tokens.border.toComposeColor()
-            },
+            if (highlighted) 2.dp else 1.dp,
+            rowBorder,
             RoundedCornerShape(10.dp),
         )
-    if (onClick != null) modifier = modifier.clickable(onClick = onClick)
+    if (onClick != null) {
+        modifier = modifier
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { this.selected = highlighted }
+    }
     Row(
         modifier = modifier.padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        if (stripeColor != null) {
+            Box(
+                Modifier
+                    .width(4.dp)
+                    .height(32.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(stripeColor),
+            )
+        }
         if (faceName != null) {
             GeneratedMiniface(faceName, 36.dp)
         }
@@ -272,6 +334,9 @@ private fun CompactPlayerRowPm(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+        if (delta != null) {
+            DeltaPillPm(delta)
         }
         if (trailing != null) {
             Text(
@@ -292,13 +357,26 @@ private fun SummaryTilePm(
     modifier: Modifier = Modifier,
     note: String? = null,
     barValue: Int? = null,
+    segmentsFilled: Int? = null,
+    segmentsTotal: Int = 5,
 ) {
     val tokens = LocalTokens.current
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(tokens.surface.toComposeColor())
-            .border(1.dp, tokens.border.toComposeColor(), RoundedCornerShape(12.dp))
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        tokens.surfaceElevated.toComposeColor(),
+                        tokens.surface.toComposeColor(),
+                    ),
+                ),
+            )
+            .border(
+                1.dp,
+                tokens.accent.toComposeColor().copy(alpha = 0.35f),
+                RoundedCornerShape(12.dp),
+            )
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -319,6 +397,13 @@ private fun SummaryTilePm(
         if (barValue != null) {
             ConditionBar(barValue, Modifier.fillMaxWidth())
         }
+        if (segmentsFilled != null) {
+            SegmentedGaugePm(
+                filled = segmentsFilled,
+                segments = segmentsTotal,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         if (note != null) {
             Text(
                 note,
@@ -327,6 +412,260 @@ private fun SummaryTilePm(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+    }
+}
+
+
+/**
+ * Abas segmentadas compactas de 44dp no total (o `PmTabs` da fundação
+ * soma 52dp com o respiro): no cabeçalho de Táticas/Treino cada dp
+ * roubado é dp a menos de campo/conteúdo no Redmi deitado. A aba ativa
+ * é pílula de acento animada, como no antigo.
+ */
+@Composable
+private fun CompactTabsPm(
+    labels: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalTokens.current
+    Row(
+        modifier = modifier
+            .height(44.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(tokens.surface.toComposeColor())
+            .border(1.dp, tokens.border.toComposeColor(), RoundedCornerShape(999.dp))
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        labels.forEachIndexed { index, label ->
+            val isSelected = index == selectedIndex
+            val tabBackground by animateColorAsState(
+                targetValue = if (isSelected) {
+                    tokens.accent.toComposeColor()
+                } else {
+                    Color.Transparent
+                },
+                animationSpec = tween(220),
+                label = "compactTabBackground",
+            )
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(tabBackground)
+                    .clickable(role = Role.Tab) { onSelect(index) }
+                    .semantics { selected = isSelected }
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    style = if (isSelected) {
+                        PmType.bodyStrong
+                    } else {
+                        PmType.body
+                    },
+                    color = if (isSelected) {
+                        tokens.textOnAccent.toComposeColor()
+                    } else {
+                        tokens.textSecondary.toComposeColor()
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Gauge de cabeçalho (familiaridade/coesão): rótulo, barra animada e
+ * valor numa pílula de 44dp — o termômetro do antigo sem roubar a
+ * altura de um card.
+ */
+@Composable
+private fun HeaderGaugePillPm(label: String, value: Int) {
+    val tokens = LocalTokens.current
+    Column(
+        modifier = Modifier
+            .width(104.dp)
+            .height(44.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(tokens.surface.toComposeColor())
+            .border(1.dp, tokens.border.toComposeColor(), RoundedCornerShape(10.dp))
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                label,
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                value.toString(),
+                style = PmType.tableNumber,
+                color = tokens.textPrimary.toComposeColor(),
+                maxLines = 1,
+            )
+        }
+        ConditionBar(value, Modifier.fillMaxWidth(), height = 6.dp)
+    }
+}
+
+/** Cabeçalho de seção com contagem em pill (setores da base, médico). */
+@Composable
+private fun CountSectionHeaderPm(
+    title: String,
+    count: Int,
+    tone: PillTonePm = PillTonePm.ACCENT,
+    icon: ImageVector? = null,
+) {
+    val tokens = LocalTokens.current
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (icon != null) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = tokens.accent.toComposeColor(),
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        Text(
+            title,
+            style = PmType.blockTitle,
+            color = tokens.textPrimary.toComposeColor(),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        StatusPillPm(label = count.toString(), tone = tone)
+        Box(
+            Modifier
+                .weight(1f)
+                .height(1.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            tokens.border.toComposeColor(),
+                            Color.Transparent,
+                        ),
+                    ),
+                ),
+        )
+    }
+}
+
+/**
+ * Estado vazio desenhado (vidro + ícone + ação opcional), no lugar da
+ * linha de texto solta: banco vazio, médico sem ninguém, base vazia.
+ * O motivo continua sendo o dado real da tela, nunca exemplo.
+ */
+@Composable
+private fun RichEmptyStatePm(
+    title: String,
+    body: String,
+    icon: ImageVector = Icons.Filled.SportsSoccer,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalTokens.current
+    GlassSurface(modifier = modifier.fillMaxWidth(), contentPadding = 12.dp) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        tokens.accent.toComposeColor().copy(alpha = 0.16f),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    tint = tokens.accent.toComposeColor(),
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    title,
+                    style = PmType.bodyStrong,
+                    color = tokens.textPrimary.toComposeColor(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    body,
+                    style = PmType.meta,
+                    color = tokens.textSecondary.toComposeColor(),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (actionLabel != null && onAction != null) {
+                PmChip(label = actionLabel, selected = true, onClick = onAction)
+            }
+        }
+    }
+}
+
+/** Mini-barras de parâmetro do preset (ritmo/pressão/risco) no card. */
+@Composable
+private fun PresetSparkPm(
+    preset: com.kaiser.promanager.core.model.TacticalPreset,
+) {
+    val tokens = LocalTokens.current
+    val p = preset.parameters
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        listOf(
+            "Ritmo" to p.tempo,
+            "Pressão" to p.pressingIntensity,
+            "Risco" to p.riskTaking,
+        ).forEach { (label, value) ->
+            Row(
+                Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Text(
+                    label,
+                    style = PmType.meta,
+                    color = tokens.textSecondary.toComposeColor(),
+                    maxLines = 1,
+                )
+                ConditionBar(value, Modifier.weight(1f), height = 4.dp)
+                Text(
+                    value.toString(),
+                    style = PmType.meta,
+                    color = tokens.textPrimary.toComposeColor(),
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -564,17 +903,17 @@ fun TacticsScreen(holder: AppHolder) {
 
     Column(
         Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        // Cabeçalho de 44dp: cada dp aqui é dp de campo abaixo.
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    "${model.presetName} · ${model.formation.label} · " +
-                        "familiaridade ${model.presetFamiliarity}/100 · " +
-                        "coesão ${model.cohesion}/100" +
+                    "${model.presetName} · ${model.formation.label}" +
                         if (model.assistantManaged) {
                             " · auxiliar monta"
                         } else {
@@ -607,12 +946,17 @@ fun TacticsScreen(holder: AppHolder) {
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            PmTabs(
+            if (maxWidth > 700.dp) {
+                HeaderGaugePillPm("Familiaridade", model.presetFamiliarity)
+                HeaderGaugePillPm("Coesão", model.cohesion)
+            }
+            CompactTabsPm(
                 labels = TacticsTabPm.entries.map { it.label },
                 selectedIndex = tab.ordinal,
                 onSelect = { tab = TacticsTabPm.entries[it] },
-                modifier = Modifier.width(330.dp),
+                modifier = Modifier.width(300.dp),
             )
+        }
         }
 
         when (tab) {
@@ -626,10 +970,7 @@ fun TacticsScreen(holder: AppHolder) {
                 selectedId = selectedId,
                 editMode = editMode,
                 acknowledge = acknowledge,
-                onToggleEdit = {
-                    editMode = !editMode
-                    selectedId = null
-                },
+                onToggleEdit = { editMode = !editMode },
                 onToggleAcknowledge = { acknowledge = !acknowledge },
                 onCardTap = ::onCardTap,
                 selected = selected,
@@ -654,6 +995,18 @@ fun TacticsScreen(holder: AppHolder) {
     }
 }
 
+private enum class BenchGroupPm { BENCH, OUT }
+
+/**
+ * Aba principal de Táticas dimensionada para caber inteira no Redmi
+ * deitado (~259dp de altura útil depois do cabeçalho de 44dp), sem
+ * corte e sem rolagem: campo à esquerda com a altura toda (card de
+ * 62x48dp, linhas com folga — ver `pitchSlotFractions`), e na coluna
+ * da direita formação/edição/auto (44dp) + segmentado Reservas/Fora
+ * (44dp) + grade de até 3 fileiras de 48dp = 256dp. Formação e edição
+ * abrem em sheet (o drawer de formações do antigo), então nenhum
+ * controle rouba altura do campo nem das reservas.
+ */
 @Composable
 private fun TacticsFormationsTabPm(
     holder: AppHolder,
@@ -672,14 +1025,13 @@ private fun TacticsFormationsTabPm(
     starterRow: com.kaiser.promanager.core.tactics.TacticsPlayerRow?,
 ) {
     val tokens = LocalTokens.current
-    // Campo à esquerda com TODA a altura da aba; formação, edição,
-    // reservas e fora da lista na coluna da direita. Antes, chips e
-    // modo edição roubavam altura do campo e os cards se sobrepunham.
+    var group by remember { mutableStateOf(BenchGroupPm.BENCH) }
+    var formationSheet by remember { mutableStateOf(false) }
     Row(
         Modifier.fillMaxSize(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        PerspectivePitch(Modifier.weight(1.65f).fillMaxHeight()) { width, height ->
+        PerspectivePitch(Modifier.weight(1.62f).fillMaxHeight()) { width, height ->
             val fractions = pitchSlotFractions(formation.slots)
             val usedSlots = mutableSetOf<Int>()
             starterCards.forEach { card ->
@@ -690,166 +1042,295 @@ private fun TacticsFormationsTabPm(
                 } ?: return@forEach
                 usedSlots += slotIndex
                 val (fx, fy) = fractions[slotIndex]
-                PitchPlayerCard(
-                    name = card.name,
-                    position = card.position,
-                    overall = card.overall,
-                    condition = card.condition,
-                    selected = card.playerId == selectedId,
-                    badge = card.badge,
-                    unavailable = card.unavailable,
-                    compact = true,
-                    onClick = { onCardTap(card) },
-                    modifier = Modifier.offset(
-                        x = (fx * width - 38f)
-                            .coerceAtLeast(2f)
-                            .coerceAtMost((width - 78f).coerceAtLeast(2f)).dp,
-                        y = (fy * height - 31f)
-                            .coerceAtLeast(2f)
-                            .coerceAtMost((height - 64f).coerceAtLeast(2f)).dp,
-                    ),
-                )
+                // Centro da vaga -> canto do card, sempre dentro do
+                // campo; a posição anima ao trocar de formação/trocar
+                // jogadores, como o campo interativo do antigo.
+                val targetX = (fx * width - PITCH_CARD_WIDTH_DP / 2f)
+                    .coerceIn(
+                        2f,
+                        (width - PITCH_CARD_WIDTH_DP - 2f).coerceAtLeast(2f),
+                    )
+                val targetY = (fy * height - PITCH_CARD_HEIGHT_DP / 2f)
+                    .coerceIn(
+                        2f,
+                        (height - PITCH_CARD_HEIGHT_DP - 2f)
+                            .coerceAtLeast(2f),
+                    )
+                key(card.playerId.value) {
+                    val animatedX by animateDpAsState(
+                        targetValue = targetX.dp,
+                        animationSpec = tween(380),
+                        label = "pitchCardX",
+                    )
+                    val animatedY by animateDpAsState(
+                        targetValue = targetY.dp,
+                        animationSpec = tween(380),
+                        label = "pitchCardY",
+                    )
+                    PitchPlayerCard(
+                        name = card.name,
+                        position = card.position,
+                        overall = card.overall,
+                        condition = card.condition,
+                        selected = card.playerId == selectedId,
+                        badge = card.badge,
+                        unavailable = card.unavailable,
+                        compact = true,
+                        onClick = { onCardTap(card) },
+                        modifier = Modifier.offset(
+                            x = animatedX,
+                            y = animatedY,
+                        ),
+                    )
+                }
             }
             if (starterCards.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        "XI vazio: use Auto escalar ou monte pelo elenco.",
-                        style = PmType.bodyStrong,
-                        color = tokens.textPrimary.toComposeColor(),
+                Box(
+                    Modifier.fillMaxSize().padding(16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    RichEmptyStatePm(
+                        title = "XI vazio",
+                        body = "Use Auto para o auxiliar montar o time, " +
+                            "ou monte pelo elenco.",
+                        icon = Icons.Filled.SportsSoccer,
                     )
                 }
             }
         }
         Column(
             Modifier.weight(1f).fillMaxHeight(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                items(Formation.entries, key = { it.name }) { option ->
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val roomy = maxWidth > 270.dp
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     PmChip(
-                        label = option.label,
-                        selected = option == formation,
+                        label = "${formation.label} ▾",
+                        selected = true,
+                        icon = if (roomy) Icons.Filled.Tune else null,
+                        onClick = { formationSheet = true },
+                    )
+                    PmChip(
+                        label = "Editar",
+                        selected = editMode,
+                        icon = if (roomy) Icons.Filled.Edit else null,
+                        onClick = onToggleEdit,
+                    )
+                    PmChip(
+                        label = "Auto",
+                        selected = false,
+                        icon = if (roomy) {
+                            Icons.Filled.AutoFixHigh
+                        } else {
+                            null
+                        },
                         onClick = {
-                            if (option != formation) {
+                            if (!holder.isBusy) {
                                 holder.applyTactics(
-                                    TacticsCommand.SetFormation(clubId, option),
+                                    TacticsCommand.DelegateToAssistant(clubId),
                                 )
                             }
                         },
                     )
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                PmChip(
-                    label = if (editMode) "Sair da edição" else "Editar",
-                    selected = editMode,
-                    onClick = onToggleEdit,
-                )
-                PmChip(
-                    label = "Auto escalar",
-                    selected = false,
-                    onClick = {
-                        if (!holder.isBusy) {
-                            holder.applyTactics(
-                                TacticsCommand.DelegateToAssistant(clubId),
-                            )
-                        }
-                    },
-                )
-            }
-            if (editMode) {
-                Text(
-                    "Modo edição: troque jogadores entre vagas, mude a " +
-                        "formação acima e ajuste a instrução do titular " +
-                        "selecionado. Posição livre arrastada não é salva " +
-                        "pelo núcleo atual.",
-                    style = PmType.meta,
-                    color = tokens.textSecondary.toComposeColor(),
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    PmChip(
-                        label = "Reconhecer improviso",
-                        selected = acknowledge,
-                        onClick = onToggleAcknowledge,
+            CompactTabsPm(
+                labels = listOf(
+                    "Reservas (${benchCards.size})",
+                    "Fora (${outCards.size})",
+                ),
+                selectedIndex = group.ordinal,
+                onSelect = { group = BenchGroupPm.entries[it] },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            AnimatedContent(
+                targetState = group,
+                transitionSpec = {
+                    fadeIn(tween(220)).togetherWith(fadeOut(tween(160)))
+                },
+                label = "benchGroup",
+            ) { current ->
+                val cards = if (current == BenchGroupPm.BENCH) {
+                    benchCards
+                } else {
+                    outCards
+                }
+                if (cards.isEmpty()) {
+                    RichEmptyStatePm(
+                        title = if (current == BenchGroupPm.BENCH) {
+                            "Banco vazio"
+                        } else {
+                            "Ninguém fora da lista"
+                        },
+                        body = if (current == BenchGroupPm.BENCH) {
+                            "Toque num jogador de Fora e depois num " +
+                                "titular para relacionar."
+                        } else {
+                            "Todo o elenco está entre titulares e " +
+                                "reservas."
+                        },
+                        icon = Icons.Filled.SwapHoriz,
                     )
-                    if (selected != null) {
-                        PmChip(
-                            label = "Perfil",
-                            selected = false,
-                            onClick = {
-                                holder.fullProfilePlayerId =
-                                    selected.playerId
-                            },
+                } else {
+                    CardGridPm(cards, selectedId, onCardTap)
+                }
+            }
+            // Sobra de altura (banco com menos de 7): legenda de
+            // setores e contagem de indisponíveis, sem empurrar a grade.
+            BoxWithConstraints(
+                Modifier.weight(1f).fillMaxWidth(),
+                contentAlignment = Alignment.BottomStart,
+            ) {
+                if (maxHeight > 40.dp) {
+                    val unavailableCount =
+                        (starterCards + benchCards + outCards)
+                            .count { it.unavailable }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            StatusPillPm(
+                                "${starterCards.size} titulares",
+                                PillTonePm.ACCENT,
+                            )
+                            StatusPillPm(
+                                "${benchCards.size} reservas",
+                                PillTonePm.SUCCESS,
+                            )
+                            if (unavailableCount > 0) {
+                                StatusPillPm(
+                                    "$unavailableCount indisponível(is)",
+                                    PillTonePm.ERROR,
+                                )
+                            }
+                        }
+                        Text(
+                            "Toque em dois jogadores para trocar de " +
+                                "lugar, inclusive entre campo e banco.",
+                            style = PmType.meta,
+                            color = tokens.textSecondary.toComposeColor(),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
-                if (starterRow != null) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        RoleInstruction.entries.chunked(3).forEach { options ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                options.forEach { option ->
-                                    OptionCellPm(
-                                        label = instructionPt(option),
-                                        selected =
-                                            option == starterRow.instruction,
-                                        modifier = Modifier.weight(1f),
-                                        onClick = {
-                                            if (option != starterRow.instruction) {
-                                                holder.applyTactics(
-                                                    TacticsCommand.SetInstruction(
-                                                        clubId,
-                                                        starterRow.playerId,
-                                                        option,
-                                                    ),
-                                                )
-                                            }
-                                        },
+            }
+        }
+    }
+    if (formationSheet) {
+        PmSheet(onDismiss = { formationSheet = false }) {
+            SectionHeader("Formação", icon = Icons.Filled.Tune)
+            Text(
+                "Trocar a formação redistribui as vagas do campo; os " +
+                    "jogadores são reencaixados pelo núcleo.",
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+            )
+            Formation.entries.chunked(4).forEach { options ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    options.forEach { option ->
+                        OptionCellPm(
+                            label = option.label,
+                            selected = option == formation,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                formationSheet = false
+                                if (option != formation) {
+                                    holder.applyTactics(
+                                        TacticsCommand.SetFormation(
+                                            clubId,
+                                            option,
+                                        ),
                                     )
                                 }
-                                repeat(3 - options.size) {
-                                    Spacer(Modifier.weight(1f))
-                                }
-                            }
+                            },
+                        )
+                    }
+                    repeat(4 - options.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+    if (editMode) {
+        PmSheet(onDismiss = onToggleEdit) {
+            SectionHeader("Editar tática", icon = Icons.Filled.Edit)
+            Text(
+                "Troque jogadores tocando em dois cards do campo/banco, " +
+                    "mude a formação no chip ao lado do campo e ajuste a " +
+                    "instrução do titular selecionado abaixo. Posição " +
+                    "livre arrastada não é salva pelo núcleo atual.",
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PmChip(
+                    label = "Reconhecer improviso",
+                    selected = acknowledge,
+                    onClick = onToggleAcknowledge,
+                )
+                if (selected != null) {
+                    PmChip(
+                        label = "Perfil de ${selected.name}",
+                        selected = false,
+                        icon = Icons.Filled.Person,
+                        onClick = {
+                            holder.fullProfilePlayerId = selected.playerId
+                        },
+                    )
+                }
+            }
+            if (starterRow != null) {
+                Text(
+                    "Instrução de ${starterRow.name} " +
+                        "(${starterRow.position.labelPt} · " +
+                        "${fitPt(starterRow.fit)})",
+                    style = PmType.bodyStrong,
+                    color = tokens.textPrimary.toComposeColor(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                RoleInstruction.entries.chunked(3).forEach { options ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        options.forEach { option ->
+                            OptionCellPm(
+                                label = instructionPt(option),
+                                selected = option == starterRow.instruction,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    if (option != starterRow.instruction) {
+                                        holder.applyTactics(
+                                            TacticsCommand.SetInstruction(
+                                                clubId,
+                                                starterRow.playerId,
+                                                option,
+                                            ),
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                        repeat(3 - options.size) {
+                            Spacer(Modifier.weight(1f))
                         }
                     }
                 }
-            }
-            LazyColumn(
-                Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                item(key = "bench-header") {
-                    SectionHeader("Reservas (${benchCards.size})")
-                }
-                item(key = "bench-grid") {
-                    if (benchCards.isEmpty()) {
-                        EmptyState("Banco vazio.")
-                    } else {
-                        CardGridPm(benchCards, selectedId, onCardTap)
-                    }
-                }
-                item(key = "out-header") {
-                    SectionHeader("Fora da lista (${outCards.size})")
-                }
-                item(key = "out-grid") {
-                    if (outCards.isEmpty()) {
-                        EmptyState("Todo o elenco está relacionado.")
-                    } else {
-                        CardGridPm(outCards, selectedId, onCardTap)
-                    }
-                }
+            } else {
+                RichEmptyStatePm(
+                    title = "Nenhum titular selecionado",
+                    body = "Feche, toque num titular do campo e abra " +
+                        "Editar de novo para mudar a instrução dele.",
+                    icon = Icons.Filled.Person,
+                )
             }
         }
     }
 }
 
 /**
- * Grade de cards com colunas pela largura real (drawer aberto ou
- * fechado): nunca corta card na horizontal nem fixa 3 colunas.
+ * Grade de reservas/fora com no máximo 3 fileiras de 48dp: as colunas
+ * crescem com a contagem (3 até 9 jogadores, 4-6 acima disso) para a
+ * grade nunca rolar nem cortar na altura do Redmi deitado.
  */
 @Composable
 private fun CardGridPm(
@@ -857,29 +1338,27 @@ private fun CardGridPm(
     selectedId: PlayerId?,
     onCardTap: (TacticsCardPm) -> Unit,
 ) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val columns = ((maxWidth.value + 8f) / 84f).toInt().coerceIn(2, 4)
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            cards.chunked(columns).forEach { rowCards ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    rowCards.forEach { card ->
-                        PitchPlayerCard(
-                            name = card.name,
-                            position = card.position,
-                            overall = card.overall,
-                            condition = card.condition,
-                            selected = card.playerId == selectedId,
-                            badge = card.badge,
-                            unavailable = card.unavailable,
-                            compact = true,
-                            fillWidth = true,
-                            onClick = { onCardTap(card) },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    repeat(columns - rowCards.size) {
-                        Spacer(Modifier.weight(1f))
-                    }
+    val columns = ((cards.size + 2) / 3).coerceIn(3, 6)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        cards.chunked(columns).forEach { rowCards ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                rowCards.forEach { card ->
+                    PitchPlayerCard(
+                        name = card.name,
+                        position = card.position,
+                        overall = card.overall,
+                        condition = card.condition,
+                        selected = card.playerId == selectedId,
+                        badge = card.badge,
+                        unavailable = card.unavailable,
+                        compact = true,
+                        fillWidth = true,
+                        onClick = { onCardTap(card) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                repeat(columns - rowCards.size) {
+                    Spacer(Modifier.weight(1f))
                 }
             }
         }
@@ -922,7 +1401,7 @@ private fun TacticsInstructionsTabPm(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(52.dp)
+                            .height(66.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(
                                 if (isInspected) {
@@ -944,18 +1423,23 @@ private fun TacticsInstructionsTabPm(
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        Text(
-                            preset.name +
-                                if (preset.id == model.presetId) {
-                                    " · atual"
-                                } else {
-                                    ""
-                                },
-                            style = PmType.bodyStrong,
-                            color = tokens.textPrimary.toComposeColor(),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                preset.name,
+                                style = PmType.bodyStrong,
+                                color = tokens.textPrimary.toComposeColor(),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (preset.id == model.presetId) {
+                                StatusPillPm("atual", PillTonePm.SUCCESS)
+                            }
+                        }
+                        PresetSparkPm(preset)
                         Text(
                             presetCostPt(preset),
                             style = PmType.meta,
@@ -978,8 +1462,8 @@ private fun TacticsInstructionsTabPm(
                     tokens.accent.toComposeColor().copy(alpha = 0.45f),
                     RoundedCornerShape(12.dp),
                 )
-                .padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
+                .padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
                 "${inspected.name} · formação ${inspected.formation}",
@@ -1006,7 +1490,7 @@ private fun TacticsInstructionsTabPm(
                     },
                 style = PmType.meta,
                 color = tokens.textSecondary.toComposeColor(),
-                maxLines = 3,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.weight(1f))
@@ -1020,15 +1504,45 @@ private fun TacticsInstructionsTabPm(
                     )
                 }
             } else {
-                Text(
-                    "Estilo atual · familiaridade " +
-                        "${model.presetFamiliarity}/100 · coesão " +
-                        "${model.cohesion}/100",
-                    style = PmType.bodyStrong,
-                    color = tokens.accent.toComposeColor(),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        RingGauge(
+                            fraction = model.presetFamiliarity / 100f,
+                            centerLabel = model.presetFamiliarity.toString(),
+                            size = 40.dp,
+                        )
+                        Text(
+                            "familiaridade",
+                            style = PmType.meta,
+                            color = tokens.textSecondary.toComposeColor(),
+                            maxLines = 1,
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        RingGauge(
+                            fraction = model.cohesion / 100f,
+                            centerLabel = model.cohesion.toString(),
+                            size = 40.dp,
+                        )
+                        Text(
+                            "coesão",
+                            style = PmType.meta,
+                            color = tokens.textSecondary.toComposeColor(),
+                            maxLines = 1,
+                        )
+                    }
+                    Text(
+                        "Estilo atual do elenco",
+                        style = PmType.bodyStrong,
+                        color = tokens.accent.toComposeColor(),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
         Column(
@@ -1037,7 +1551,11 @@ private fun TacticsInstructionsTabPm(
         ) {
             SectionHeader("Instrução individual")
             if (model.starters.isEmpty()) {
-                EmptyState("Sem titulares para instruir: monte o XI primeiro.")
+                RichEmptyStatePm(
+                    title = "Sem titulares para instruir",
+                    body = "Monte o XI na aba Formações primeiro.",
+                    icon = Icons.Filled.Person,
+                )
             } else {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(model.starters, key = { it.playerId.value }) { row ->
@@ -1049,16 +1567,31 @@ private fun TacticsInstructionsTabPm(
                     }
                 }
                 if (starter != null) {
-                    Text(
-                        "${starter.name} · ${starter.position.labelPt} · " +
-                            "${fitPt(starter.fit)} · forma ${starter.form} · " +
-                            "condição ${starter.fitness}" +
-                            (starter.unavailableReason?.let { " · $it" } ?: ""),
-                        style = PmType.meta,
-                        color = tokens.textSecondary.toComposeColor(),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        PositionChipPm(starter.position)
+                        StatusPillPm(
+                            fitPt(starter.fit),
+                            PillTonePm.ACCENT,
+                        )
+                        StatusPillPm("forma ${starter.form}")
+                        StatusPillPm(
+                            "condição ${starter.fitness}",
+                            if (starter.fitness >= 65) {
+                                PillTonePm.SUCCESS
+                            } else {
+                                PillTonePm.WARNING
+                            },
+                        )
+                        if (starter.unavailableReason != null) {
+                            StatusPillPm(
+                                starter.unavailableReason,
+                                PillTonePm.ERROR,
+                            )
+                        }
+                    }
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         RoleInstruction.entries.chunked(3).forEach { options ->
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1192,7 +1725,12 @@ private fun TacticsRolesTabPm(
                 )
             }
             if (starterCards.isEmpty()) {
-                EmptyState("Sem titulares: monte o XI na aba Formações.")
+                RichEmptyStatePm(
+                    title = "Sem titulares",
+                    body = "Monte o XI na aba Formações para definir " +
+                        "capitão e cobradores.",
+                    icon = Icons.Filled.Person,
+                )
             } else {
                 LazyColumn(
                     Modifier.weight(1f),
@@ -1209,6 +1747,7 @@ private fun TacticsRolesTabPm(
                                 model.setPieceTakers.values
                                     .contains(card.playerId),
                             faceName = card.name,
+                            stripeColor = sectorColor(card.position),
                             onClick = {
                                 when (target) {
                                     "captain" -> holder.applyTactics(
@@ -1245,20 +1784,23 @@ private fun RoleRowPm(
     onClear: (() -> Unit)?,
 ) {
     val tokens = LocalTokens.current
+    val rowBackground by animateColorAsState(
+        targetValue = if (selected) {
+            tokens.surfaceElevated.toComposeColor()
+        } else {
+            tokens.surface.toComposeColor()
+        },
+        animationSpec = tween(220),
+        label = "roleRowBackground",
+    )
     Row(
         Modifier
             .fillMaxWidth()
-            .height(52.dp)
+            .height(50.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(
-                if (selected) {
-                    tokens.surfaceElevated.toComposeColor()
-                } else {
-                    tokens.surface.toComposeColor()
-                },
-            )
+            .background(rowBackground)
             .border(
-                1.dp,
+                if (selected) 2.dp else 1.dp,
                 if (selected) {
                     tokens.accent.toComposeColor()
                 } else {
@@ -1266,11 +1808,32 @@ private fun RoleRowPm(
                 },
                 RoundedCornerShape(10.dp),
             )
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { this.selected = selected }
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        if (holderName != null) {
+            GeneratedMiniface(holderName, 36.dp)
+        } else {
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        tokens.accent.toComposeColor().copy(alpha = 0.16f),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    title.take(1),
+                    style = PmType.bodyStrong,
+                    color = tokens.accent.toComposeColor(),
+                    maxLines = 1,
+                )
+            }
+        }
         Column(Modifier.weight(1f)) {
             Text(
                 title,
@@ -1286,6 +1849,14 @@ private fun RoleRowPm(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        StatusPillPm(
+            label = if (holderName != null) "definido" else "aberto",
+            tone = if (holderName != null) {
+                PillTonePm.SUCCESS
+            } else {
+                PillTonePm.WARNING
+            },
+        )
         if (onClear != null) {
             PmChip(label = "Limpar", selected = false, onClick = onClear)
         }
@@ -1464,11 +2035,11 @@ fun TrainingScreen(holder: AppHolder) {
 
     Column(
         Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
@@ -1502,18 +2073,34 @@ fun TrainingScreen(holder: AppHolder) {
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            PmTabs(
+            if (plan != null) {
+                StatusPillPm(
+                    label = if (plan.preparedByAssistant) {
+                        "plano do auxiliar"
+                    } else {
+                        "plano seu"
+                    },
+                    tone = if (plan.preparedByAssistant) {
+                        PillTonePm.NEUTRAL
+                    } else {
+                        PillTonePm.ACCENT
+                    },
+                )
+            }
+            CompactTabsPm(
                 labels = TrainingTabPm.entries.map { it.label },
                 selectedIndex = tab.ordinal,
                 onSelect = { tab = TrainingTabPm.entries[it] },
-                modifier = Modifier.width(400.dp),
+                modifier = Modifier.width(380.dp),
             )
         }
 
         if (clubId == null) {
-            EmptyState(
-                "Sem clube não há treino: assine com um clube para " +
-                    "montar o plano da semana.",
+            RichEmptyStatePm(
+                title = "Sem clube, sem treino",
+                body = "Assine com um clube para montar o plano da " +
+                    "semana.",
+                icon = Icons.Filled.FitnessCenter,
             )
             return@Column
         }
@@ -1614,9 +2201,11 @@ fun TrainingScreen(holder: AppHolder) {
                         SectionHeader("Estrutura e elenco")
                         SummaryTilePm(
                             label = "Nível das instalações",
-                            value = screen.facilitiesLevel?.toString()
+                            value = screen.facilitiesLevel?.let { "$it/5" }
                                 ?: "—",
                             modifier = Modifier.fillMaxWidth(),
+                            segmentsFilled = screen.facilitiesLevel,
+                            segmentsTotal = 5,
                         )
                         Column(
                             modifier = Modifier
@@ -1633,24 +2222,65 @@ fun TrainingScreen(holder: AppHolder) {
                         ) {
                             MiniMetricPm("Condição média", avgCondition)
                             MiniMetricPm("Forma média", avgForm)
-                            DetailLine(
-                                "Indisponíveis",
-                                unavailable.size.toString(),
-                            )
+                            Row(
+                                horizontalArrangement =
+                                    Arrangement.spacedBy(6.dp),
+                            ) {
+                                StatusPillPm(
+                                    "${squad.size} no elenco",
+                                    PillTonePm.ACCENT,
+                                )
+                                StatusPillPm(
+                                    "${unavailable.size} indisponível(is)",
+                                    if (unavailable.isEmpty()) {
+                                        PillTonePm.SUCCESS
+                                    } else {
+                                        PillTonePm.ERROR
+                                    },
+                                )
+                            }
                         }
                         if (report != null) {
-                            PmCard(
-                                title = "Último relatório · " +
-                                    PtBrFormat.date(report.weekStartDate),
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = { tab = TrainingTabPm.REPORTS },
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(
+                                        tokens.surface.toComposeColor(),
+                                    )
+                                    .border(
+                                        1.dp,
+                                        tokens.accent.toComposeColor()
+                                            .copy(alpha = 0.45f),
+                                        RoundedCornerShape(12.dp),
+                                    )
+                                    .clickable(
+                                        role = Role.Button,
+                                    ) { tab = TrainingTabPm.REPORTS }
+                                    .padding(
+                                        horizontal = 10.dp,
+                                        vertical = 8.dp,
+                                    ),
+                                verticalArrangement =
+                                    Arrangement.spacedBy(2.dp),
                             ) {
                                 Text(
-                                    report.summary,
-                                    style = PmType.body,
+                                    "Último relatório · " +
+                                        PtBrFormat.date(
+                                            report.weekStartDate,
+                                        ),
+                                    style = PmType.bodyStrong,
                                     color = tokens.textPrimary
                                         .toComposeColor(),
-                                    maxLines = 3,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    report.summary,
+                                    style = PmType.meta,
+                                    color = tokens.textSecondary
+                                        .toComposeColor(),
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
@@ -1660,11 +2290,21 @@ fun TrainingScreen(holder: AppHolder) {
                         Modifier.weight(1.1f).fillMaxHeight(),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        SectionHeader("Departamento médico / risco")
+                        CountSectionHeaderPm(
+                            title = "Departamento médico / risco",
+                            count = unavailable.size,
+                            tone = if (unavailable.isEmpty()) {
+                                PillTonePm.SUCCESS
+                            } else {
+                                PillTonePm.ERROR
+                            },
+                            icon = Icons.Filled.Healing,
+                        )
                         if (unavailable.isEmpty()) {
-                            EmptyState(
-                                "Ninguém indisponível: elenco inteiro " +
-                                    "treinando.",
+                            RichEmptyStatePm(
+                                title = "Elenco inteiro treinando",
+                                body = "Ninguém indisponível no momento.",
+                                icon = Icons.Filled.Healing,
                             )
                         } else {
                             LazyColumn(
@@ -1682,6 +2322,8 @@ fun TrainingScreen(holder: AppHolder) {
                                             (row.unavailableReason ?: ""),
                                         trailing = row.overall.toString(),
                                         faceName = row.name,
+                                        stripeColor =
+                                            sectorColor(row.position),
                                         onClick = {
                                             holder.fullProfilePlayerId =
                                                 row.playerId
@@ -1763,19 +2405,41 @@ fun TrainingScreen(holder: AppHolder) {
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     SectionHeader("Intensidade")
-                    TrainingIntensity.entries.forEach { option ->
-                        OptionCellPm(
-                            label = "${trainingIntensityPt(option)} · " +
-                                "carga ${option.loadPoints}",
-                            selected = option == intensity,
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = { intensity = option },
-                        )
+                    TrainingIntensity.entries.chunked(2).forEach { options ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            options.forEach { option ->
+                                OptionCellPm(
+                                    label = trainingIntensityPt(option),
+                                    selected = option == intensity,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { intensity = option },
+                                )
+                            }
+                        }
                     }
                     GaugeBar(
                         label = "Carga da semana",
                         fraction = intensity.loadPoints / 110f,
                         valueLabel = intensity.loadPoints.toString(),
+                    )
+                    SegmentedGaugePm(
+                        filled = intensity.ordinal + 1,
+                        segments = TrainingIntensity.entries.size,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    StatusPillPm(
+                        label = when (intensity) {
+                            TrainingIntensity.LOW -> "risco baixo"
+                            TrainingIntensity.MODERATE -> "risco moderado"
+                            TrainingIntensity.HIGH -> "risco alto"
+                            TrainingIntensity.VERY_HIGH -> "risco muito alto"
+                        },
+                        tone = when (intensity) {
+                            TrainingIntensity.LOW -> PillTonePm.SUCCESS
+                            TrainingIntensity.MODERATE -> PillTonePm.ACCENT
+                            TrainingIntensity.HIGH -> PillTonePm.WARNING
+                            TrainingIntensity.VERY_HIGH -> PillTonePm.ERROR
+                        },
                     )
                     if (intensity == TrainingIntensity.HIGH ||
                         intensity == TrainingIntensity.VERY_HIGH
@@ -1786,7 +2450,7 @@ fun TrainingScreen(holder: AppHolder) {
                                 "com jogo congestionado.",
                             style = PmType.meta,
                             color = tokens.warning.toComposeColor(),
-                            maxLines = 3,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
@@ -1806,18 +2470,54 @@ fun TrainingScreen(holder: AppHolder) {
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     SectionHeader("Resumo e salvar")
-                    SummaryTilePm(
-                        label = "Foco coletivo escolhido",
-                        value = trainingFocusPt(focus),
-                        modifier = Modifier.fillMaxWidth(),
-                        note = trainingFocusDescriptionPt(focus),
-                    )
-                    SummaryTilePm(
-                        label = "Focos individuais mantidos",
-                        value = individual.size.toString(),
-                        modifier = Modifier.fillMaxWidth(),
-                        note = "editáveis na aba Individual",
-                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        tokens.surfaceElevated
+                                            .toComposeColor(),
+                                        tokens.surface.toComposeColor(),
+                                    ),
+                                ),
+                            )
+                            .border(
+                                1.dp,
+                                tokens.accent.toComposeColor()
+                                    .copy(alpha = 0.35f),
+                                RoundedCornerShape(12.dp),
+                            )
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        DetailLine(
+                            "Foco coletivo",
+                            trainingFocusPt(focus),
+                        )
+                        Text(
+                            trainingFocusDescriptionPt(focus),
+                            style = PmType.meta,
+                            color = tokens.textSecondary.toComposeColor(),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        DetailLine(
+                            "Intensidade",
+                            trainingIntensityPt(intensity) +
+                                " · carga ${intensity.loadPoints}",
+                        )
+                        SegmentedGaugePm(
+                            filled = intensity.ordinal + 1,
+                            segments = TrainingIntensity.entries.size,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        DetailLine(
+                            "Focos individuais",
+                            "${individual.size} (aba Individual)",
+                        )
+                    }
                     Spacer(Modifier.weight(1f))
                     PrimaryButton(
                         "Salvar plano manual",
@@ -1875,6 +2575,7 @@ fun TrainingScreen(holder: AppHolder) {
                                     highlighted =
                                         row.playerId == selectedId,
                                     faceName = row.name,
+                                    stripeColor = sectorColor(row.position),
                                     onClick = { selectedId = row.playerId },
                                 )
                             }
@@ -1886,9 +2587,11 @@ fun TrainingScreen(holder: AppHolder) {
                     ) {
                         if (selected == null) {
                             SectionHeader("Foco individual")
-                            EmptyState(
-                                "Selecione um jogador para dar foco " +
-                                    "individual a ele.",
+                            RichEmptyStatePm(
+                                title = "Nenhum jogador selecionado",
+                                body = "Toque num jogador do elenco para " +
+                                    "dar foco individual a ele.",
+                                icon = Icons.Filled.Person,
                             )
                         } else {
                             val own = individual[selected.playerId]
@@ -1911,15 +2614,29 @@ fun TrainingScreen(holder: AppHolder) {
                                     Text(
                                         "${selected.position.labelPt} · " +
                                             "${selected.age} anos · " +
-                                            "OVR ${selected.overall} · " +
-                                            "condição ${selected.fitness} · " +
-                                            "forma ${selected.form}",
+                                            "OVR ${selected.overall}",
                                         style = PmType.meta,
                                         color = tokens.textSecondary
                                             .toComposeColor(),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
+                                    Row(
+                                        horizontalArrangement =
+                                            Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        StatusPillPm(
+                                            "condição ${selected.fitness}",
+                                            if (selected.fitness >= 65) {
+                                                PillTonePm.SUCCESS
+                                            } else {
+                                                PillTonePm.WARNING
+                                            },
+                                        )
+                                        StatusPillPm(
+                                            "forma ${selected.form}",
+                                        )
+                                    }
                                 }
                             }
                             Column(
@@ -2019,25 +2736,52 @@ fun TrainingScreen(holder: AppHolder) {
             }
             TrainingTabPm.REPORTS -> {
                 if (report == null) {
-                    EmptyState(
-                        screen.lastReport.let {
+                    RichEmptyStatePm(
+                        title = "Sem relatório ainda",
+                        body = screen.lastReport.let {
                             (it as? ScreenContent.Absent)?.reasonPt
                                 ?: "Nenhum relatório semanal ainda."
                         },
+                        icon = Icons.Filled.FitnessCenter,
                     )
                 } else {
                     Column(
                         Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(
-                            "Semana de ${PtBrFormat.date(report.weekStartDate)}" +
-                                " · ${report.summary}",
-                            style = PmType.body,
-                            color = tokens.textPrimary.toComposeColor(),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                "Semana de " +
+                                    PtBrFormat.date(report.weekStartDate) +
+                                    " · ${report.summary}",
+                                style = PmType.body,
+                                color = tokens.textPrimary.toComposeColor(),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            val evolved = report.entries.count {
+                                it.overallAfter > it.overallBefore
+                            }
+                            val declined = report.entries.count {
+                                it.overallAfter < it.overallBefore
+                            }
+                            StatusPillPm(
+                                "$evolved evoluíram",
+                                PillTonePm.SUCCESS,
+                            )
+                            StatusPillPm(
+                                "$declined caíram",
+                                if (declined == 0) {
+                                    PillTonePm.NEUTRAL
+                                } else {
+                                    PillTonePm.ERROR
+                                },
+                            )
+                        }
                         LazyColumn(
                             Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(5.dp),
@@ -2050,11 +2794,6 @@ fun TrainingScreen(holder: AppHolder) {
                             ) { row ->
                                 val delta =
                                     row.overallAfter - row.overallBefore
-                                val arrow = when {
-                                    delta > 0 -> "↑ +$delta"
-                                    delta < 0 -> "↓ $delta"
-                                    else -> "→ 0"
-                                }
                                 CompactPlayerRowPm(
                                     title = row.playerName ?: "Jogador",
                                     meta = listOfNotNull(
@@ -2069,8 +2808,9 @@ fun TrainingScreen(holder: AppHolder) {
                                         }.takeIf { it.isNotBlank() },
                                     ).joinToString(" · "),
                                     trailing = "${row.overallBefore} → " +
-                                        "${row.overallAfter}  $arrow",
+                                        "${row.overallAfter}",
                                     faceName = row.playerName,
+                                    delta = delta,
                                     onClick = {
                                         holder.fullProfilePlayerId =
                                             row.playerId
@@ -2170,27 +2910,64 @@ fun AcademyScreen(holder: AppHolder) {
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            screen.academyLevel?.let {
-                PmChip(label = "Academia nível $it")
-            }
-            screen.weeklyInvestmentEur?.let {
-                PmChip(label = "Investimento ${eur(it)}/semana")
-            }
-            if (rows.isNotEmpty()) {
-                val avgOverall = rows.mapNotNull { it.overall }
-                    .let { if (it.isEmpty()) 0 else it.sum() / it.size }
-                PmChip(label = "OVR médio $avgOverall")
-            }
+            StatusPillPm(
+                label = "potencial = faixa estimada",
+                tone = PillTonePm.WARNING,
+            )
+        }
+        // KPIs da base (antigo: topo da YouthAcademyScreen), só com
+        // dado real do read model: nível, investimento, médias e o
+        // maior potencial estimado do grupo atual.
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SummaryTilePm(
+                label = "Academia",
+                value = screen.academyLevel?.let { "nível $it/5" } ?: "—",
+                modifier = Modifier.weight(1f),
+                segmentsFilled = screen.academyLevel,
+                segmentsTotal = 5,
+            )
+            SummaryTilePm(
+                label = "Investimento",
+                value = screen.weeklyInvestmentEur?.let {
+                    "${eur(it)}/sem"
+                } ?: "—",
+                modifier = Modifier.weight(1f),
+                note = screen.lastIntakeSeasonYear?.let {
+                    "fornada $it · " +
+                        "${screen.lastIntakeGeneratedCount ?: 0} jovens"
+                },
+            )
+            val avgOverall = rows.mapNotNull { it.overall }
+                .let { if (it.isEmpty()) 0 else it.sum() / it.size }
+            SummaryTilePm(
+                label = "OVR médio da base",
+                value = if (rows.isEmpty()) "—" else avgOverall.toString(),
+                modifier = Modifier.weight(1f),
+                barValue = if (rows.isEmpty()) null else avgOverall,
+            )
+            val best = rows.maxByOrNull { it.estimatedPotential.high }
+            SummaryTilePm(
+                label = "Maior potencial estimado",
+                value = best?.let {
+                    "${it.name ?: "Jovem"} · " +
+                        "${it.estimatedPotential.low}–" +
+                        "${it.estimatedPotential.high}"
+                } ?: "—",
+                modifier = Modifier.weight(1.3f),
+                barValue = best?.estimatedPotential?.high,
+            )
         }
         if (sorted.isEmpty()) {
-            EmptyState(
-                if (allRows.isEmpty()) {
+            RichEmptyStatePm(
+                title = "Base vazia",
+                body = if (allRows.isEmpty()) {
                     (screen.youth as? ScreenContent.Absent)?.reasonPt
                         ?: "Nenhum jovem na base sub-20 ainda."
                 } else {
                     "Nenhum jovem está na base agora: os anteriores já " +
                         "foram promovidos, emprestados ou dispensados."
                 },
+                icon = Icons.Filled.School,
             )
         } else {
             // Cabeçalho de colunas alinhado com a linha.
@@ -2199,7 +2976,7 @@ fun AcademyScreen(holder: AppHolder) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Box(Modifier.width(40.dp))
+                Box(Modifier.width(54.dp))
                 Box(Modifier.width(44.dp))
                 Text(
                     "JOVEM",
@@ -2224,8 +3001,8 @@ fun AcademyScreen(holder: AppHolder) {
                 val sectors = sorted.groupBy { it.position?.line }
                 sectors.forEach { (line, players) ->
                     item(key = "youth-sector-${line?.name ?: "none"}") {
-                        SectionHeader(
-                            when (line) {
+                        CountSectionHeaderPm(
+                            title = when (line) {
                                 com.kaiser.promanager.core.model
                                     .PositionLine.GOALKEEPER -> "Goleiros"
                                 com.kaiser.promanager.core.model
@@ -2235,7 +3012,24 @@ fun AcademyScreen(holder: AppHolder) {
                                 com.kaiser.promanager.core.model
                                     .PositionLine.ATTACK -> "Ataque"
                                 null -> "Sem posição na base"
-                            } + " (${players.size})",
+                            },
+                            count = players.size,
+                            tone = when (line) {
+                                com.kaiser.promanager.core.model
+                                    .PositionLine.GOALKEEPER ->
+                                    PillTonePm.WARNING
+                                com.kaiser.promanager.core.model
+                                    .PositionLine.DEFENCE ->
+                                    PillTonePm.ACCENT
+                                com.kaiser.promanager.core.model
+                                    .PositionLine.MIDFIELD ->
+                                    PillTonePm.SUCCESS
+                                com.kaiser.promanager.core.model
+                                    .PositionLine.ATTACK ->
+                                    PillTonePm.ERROR
+                                null -> PillTonePm.NEUTRAL
+                            },
+                            icon = Icons.Filled.School,
                         )
                     }
                     items(players, key = { it.playerId.value }) { row ->
@@ -2325,6 +3119,17 @@ private fun YouthRowPm(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        val youthPos = row.position
+        Box(
+            Modifier
+                .width(4.dp)
+                .height(36.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(
+                    youthPos?.let { sectorColor(it) }
+                        ?: tokens.border.toComposeColor(),
+                ),
+        )
         GeneratedMiniface(row.name ?: "Jovem", 40.dp)
         Box(Modifier.width(44.dp), contentAlignment = Alignment.Center) {
             val youthPosition = row.position
@@ -2374,8 +3179,13 @@ private fun YouthRowPm(
             ) {
                 val start = row.estimatedPotential.low
                     .coerceIn(0, 100) / 100f
-                val end = row.estimatedPotential.high
+                val endTarget = row.estimatedPotential.high
                     .coerceIn(0, 100) / 100f
+                val end by animateFloatAsState(
+                    targetValue = endTarget,
+                    animationSpec = tween(550),
+                    label = "youthPotential",
+                )
                 Box(
                     Modifier
                         .fillMaxWidth(end)
@@ -2409,6 +3219,7 @@ private fun YouthRowPm(
             PmChip(
                 label = "Promover",
                 selected = true,
+                icon = Icons.Filled.AutoFixHigh,
                 onClick = { if (!busy) onPromote() },
             )
             PmChip(
@@ -2543,6 +3354,7 @@ fun SettingsScreen(holder: AppHolder) {
         ScreenReadModelBuilder.settings(context, holder.slots)
     }
     val tokens = LocalTokens.current
+    var confirmExit by remember { mutableStateOf(false) }
     // Duas colunas p/ caber nos 348dp uteis sem rolagem: temas em
     // grade a esquerda, treinador/dados/acoes a direita. O tema
     // continua morando aqui e vale na hora.
@@ -2554,17 +3366,26 @@ fun SettingsScreen(holder: AppHolder) {
             Modifier.weight(1.15f).fillMaxHeight(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            SectionHeader(title = "Tema (vale na hora)")
+            SectionHeader(
+                title = "Tema (vale na hora)",
+                icon = Icons.Filled.Palette,
+            )
             screen.availableThemes.chunked(3).forEach { rowThemes ->
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     rowThemes.forEach { theme ->
                         val selected = theme.id == holder.theme.id
+                        val themeScale by animateFloatAsState(
+                            targetValue = if (selected) 1.03f else 1f,
+                            animationSpec = tween(220),
+                            label = "themeCardScale",
+                        )
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(68.dp)
+                                .scale(themeScale)
                                 .clip(
                                     RoundedCornerShape(
                                         PmLayout.cardRadius,
@@ -2603,7 +3424,7 @@ fun SettingsScreen(holder: AppHolder) {
                                 )
                                 Row(
                                     horizontalArrangement =
-                                        Arrangement.spacedBy(6.dp),
+                                        Arrangement.spacedBy(5.dp),
                                     verticalAlignment =
                                         Alignment.CenterVertically,
                                 ) {
@@ -2611,10 +3432,12 @@ fun SettingsScreen(holder: AppHolder) {
                                         theme.tokens.accent,
                                         theme.tokens.success,
                                         theme.tokens.warning,
+                                        theme.tokens.error,
+                                        theme.tokens.pitch,
                                     ).forEach { swatch ->
                                         Box(
                                             Modifier
-                                                .width(22.dp)
+                                                .width(18.dp)
                                                 .height(10.dp)
                                                 .clip(
                                                     RoundedCornerShape(
@@ -2627,11 +3450,9 @@ fun SettingsScreen(holder: AppHolder) {
                                         )
                                     }
                                     if (selected) {
-                                        Text(
+                                        StatusPillPm(
                                             "atual",
-                                            style = PmType.meta,
-                                            color = theme.tokens.accent
-                                                .toComposeColor(),
+                                            PillTonePm.SUCCESS,
                                         )
                                     }
                                 }
@@ -2659,33 +3480,58 @@ fun SettingsScreen(holder: AppHolder) {
                     },
                 )
             }
-            PmCard(title = "Pacote de dados") {
-                DetailLine(
-                    "Versão de conteúdo",
-                    holder.dataPackage?.contentVersion?.toString(),
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SummaryTilePm(
+                    label = "Pacote de dados",
+                    value = holder.dataPackage?.contentVersion
+                        ?.let { "v$it" } ?: "—",
+                    modifier = Modifier.weight(1f),
                 )
-                DetailLine(
-                    "Clubes / jogadores",
-                    holder.dataPackage?.let {
-                        "${it.clubs.size} / ${it.players.size}"
-                    },
+                SummaryTilePm(
+                    label = "Clubes",
+                    value = holder.dataPackage?.clubs?.size
+                        ?.toString() ?: "—",
+                    modifier = Modifier.weight(1f),
+                )
+                SummaryTilePm(
+                    label = "Jogadores",
+                    value = holder.dataPackage?.players?.size
+                        ?.toString() ?: "—",
+                    modifier = Modifier.weight(1f),
                 )
             }
-            SecondaryButton(
-                "Carreiras: exportar / importar",
-                onClick = holder::openSlotsFromCareer,
-            )
-            SecondaryButton(
-                "Salvar e voltar ao menu",
-                onClick = holder::exitToMenu,
-            )
-            Text(
-                "Tema atual: ${holder.theme.displayName}. A troca " +
-                    "vale na hora em todas as telas.",
-                style = PmType.meta,
-                color = tokens.textSecondary.toComposeColor(),
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f)) {
+                    SecondaryButton(
+                        "Exportar / importar",
+                        onClick = holder::openSlotsFromCareer,
+                    )
+                }
+                Box(Modifier.weight(1f)) {
+                    SecondaryButton(
+                        "Salvar e sair",
+                        onClick = { confirmExit = true },
+                    )
+                }
+            }
+            StatusPillPm(
+                label = "tema atual: ${holder.theme.displayName}",
+                tone = PillTonePm.ACCENT,
             )
         }
+    }
+    if (confirmExit) {
+        DecisionDialog(
+            title = "Salvar e voltar ao menu?",
+            body = "A carreira é salva antes de sair; você continua " +
+                "de onde parou ao reabrir o slot.",
+            confirmLabel = "Salvar e sair",
+            onConfirm = {
+                confirmExit = false
+                holder.exitToMenu()
+            },
+            onDismiss = { confirmExit = false },
+        )
     }
 }
 
