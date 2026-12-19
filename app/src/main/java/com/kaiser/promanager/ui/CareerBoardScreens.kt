@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material.icons.filled.MarkEmailRead
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.filled.SportsSoccer
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Work
@@ -1315,7 +1317,12 @@ fun TableBoardScreen(holder: AppHolder) {
             .sortedBy { order.indexOf(it.competitionId) }
     }
     if (competitions.isEmpty()) {
-        EmptyState("Nenhuma competição ativa no mundo atual.")
+        TableEmptyPm(
+            icon = Icons.Filled.Leaderboard,
+            title = "Nenhuma competição ativa",
+            hint = "A tabela aparece quando o mundo tiver " +
+                "competições com clubes.",
+        )
         return
     }
     val userClubId = context.userClubId
@@ -1433,6 +1440,143 @@ fun TableBoardScreen(holder: AppHolder) {
     }
 }
 
+
+// ------------------------------------------- cena da Tabela (frente E)
+// Só a Tabela muda aqui: Calendário e Mensagens (exceções de
+// redimensionamento) não são tocados, nem o MatchRowPm compartilhado.
+
+/** Vazio de cena da Tabela: ícone em selo + título + caminho. */
+@Composable
+private fun TableEmptyPm(
+    icon: ImageVector,
+    title: String,
+    hint: String,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalTokens.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(tokens.surface.toComposeColor())
+            .border(
+                1.dp, tokens.border.toComposeColor(),
+                RoundedCornerShape(12.dp),
+            )
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(
+                    tokens.accent.toComposeColor().copy(alpha = 0.16f),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tokens.accent.toComposeColor(),
+                modifier = Modifier.size(24.dp),
+            )
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                style = PmType.bodyStrong,
+                color = tokens.textPrimary.toComposeColor(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                hint,
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * Medalha de posição: ouro/prata/bronze no pódio, acento no clube do
+ * usuário, neutra no resto — mesma largura da célula antiga (30dp).
+ */
+@Composable
+private fun PositionMedalPm(position: Int, isUserClub: Boolean) {
+    val tokens = LocalTokens.current
+    val fill = when {
+        position == 1 -> tokens.warning.toComposeColor()
+        position == 2 -> tokens.textSecondary.toComposeColor()
+        position == 3 -> tokens.error.toComposeColor()
+            .copy(alpha = 0.75f)
+        isUserClub -> tokens.accent.toComposeColor()
+        else -> Color.Transparent
+    }
+    Box(
+        modifier = Modifier.width(30.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(26.dp)
+                .clip(CircleShape)
+                .background(fill),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                position.toString(),
+                style = PmType.tableNumber,
+                color = if (fill == Color.Transparent) {
+                    tokens.textSecondary.toComposeColor()
+                } else {
+                    tokens.textOnAccent.toComposeColor()
+                },
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/** Pontos em selo: destaque sem crescer a linha de 38dp. */
+@Composable
+private fun PointsSealPm(points: Int, isUserClub: Boolean) {
+    val tokens = LocalTokens.current
+    Box(
+        modifier = Modifier.width(40.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(
+                    if (isUserClub) {
+                        tokens.accent.toComposeColor()
+                    } else {
+                        tokens.surfaceElevated.toComposeColor()
+                    },
+                )
+                .padding(horizontal = 9.dp, vertical = 3.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                points.toString(),
+                style = PmType.bodyStrong,
+                color = if (isUserClub) {
+                    tokens.textOnAccent.toComposeColor()
+                } else {
+                    tokens.textPrimary.toComposeColor()
+                },
+                maxLines = 1,
+            )
+        }
+    }
+}
+
 @Composable
 private fun StandingsTabPm(
     holder: AppHolder,
@@ -1498,12 +1642,9 @@ private fun StandingsTabPm(
                                 .clip(RoundedCornerShape(2.dp))
                                 .background(zoneColor),
                         )
-                        Text(
-                            row.position.toString(),
-                            style = PmType.tableNumber,
-                            color = tokens.textSecondary.toComposeColor(),
-                            modifier = Modifier.width(30.dp),
-                            textAlign = TextAlign.Center,
+                        PositionMedalPm(
+                            position = row.position,
+                            isUserClub = row.club.isUserClub,
                         )
                         CrestSlot(
                             name = row.club.name ?: row.club.shortName
@@ -1538,12 +1679,9 @@ private fun StandingsTabPm(
                         StandingNumberPm(row.goalsFor)
                         StandingNumberPm(row.goalsAgainst)
                         StandingNumberPm(row.goalDifference, signed = true)
-                        Text(
-                            row.points.toString(),
-                            style = PmType.bodyStrong,
-                            color = tokens.textPrimary.toComposeColor(),
-                            modifier = Modifier.width(40.dp),
-                            textAlign = TextAlign.Center,
+                        PointsSealPm(
+                            points = row.points,
+                            isUserClub = row.club.isUserClub,
                         )
                         Box(Modifier.width(130.dp)) {
                             val form = clubFormPm(
@@ -1681,7 +1819,12 @@ private fun LeagueCalendarTabPm(
             )
     }
     if (matches.isEmpty()) {
-        EmptyState("Esta competição ainda não tem jogos agendados.")
+        TableEmptyPm(
+            icon = Icons.Filled.CalendarMonth,
+            title = "Sem jogos agendados",
+            hint = "O calendário desta competição ainda " +
+                "não foi gerado.",
+        )
         return
     }
     val rounds = remember(matches) {
@@ -1725,6 +1868,34 @@ private fun LeagueCalendarTabPm(
                         onClick = { selectedRound = option },
                     )
                 }
+            }
+            val playedInRound = roundMatches.count { it.isPlayed }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(
+                        if (playedInRound == roundMatches.size &&
+                            roundMatches.isNotEmpty()
+                        ) {
+                            tokens.success.toComposeColor()
+                        } else {
+                            tokens.surfaceElevated.toComposeColor()
+                        },
+                    )
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    "$playedInRound/${roundMatches.size} jogados",
+                    style = PmType.meta,
+                    color = if (playedInRound == roundMatches.size &&
+                        roundMatches.isNotEmpty()
+                    ) {
+                        tokens.textOnAccent.toComposeColor()
+                    } else {
+                        tokens.textSecondary.toComposeColor()
+                    },
+                    maxLines = 1,
+                )
             }
             Text(
                 (if (round.first == MatchStage.PLAYOFF) {
@@ -1824,13 +1995,15 @@ private fun LeadersTabPm(
             overflow = TextOverflow.Ellipsis,
         )
         if (leaders.isEmpty()) {
-            EmptyState(
-                if (goals) {
-                    "Nenhum gol registrado ainda pelos jogadores desta liga."
+            TableEmptyPm(
+                icon = Icons.Filled.SportsSoccer,
+                title = if (goals) {
+                    "Nenhum gol registrado ainda"
                 } else {
-                    "Nenhuma assistência registrada ainda pelos jogadores " +
-                        "desta liga."
+                    "Nenhuma assistência registrada ainda"
                 },
+                hint = "A lista nasce dos jogos desta liga, " +
+                    "rodada a rodada.",
             )
             return@Column
         }
@@ -1868,17 +2041,15 @@ private fun LeadersTabPm(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text(
-                        "${rank}º",
-                        style = PmType.bodyStrong,
-                        color = if (rank <= 3) {
-                            tokens.warning.toComposeColor()
-                        } else {
-                            tokens.textSecondary.toComposeColor()
-                        },
+                    Box(
                         modifier = Modifier.width(36.dp),
-                        textAlign = TextAlign.Center,
-                    )
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        PositionMedalPm(
+                            position = rank,
+                            isUserClub = isUserPlayer,
+                        )
+                    }
                     GeneratedMiniface(leader.name, 36.dp)
                     Column(Modifier.weight(1f)) {
                         Text(
@@ -1909,6 +2080,16 @@ private fun LeadersTabPm(
                         if (goals) "gols" else "assist.",
                         if (goals) leader.goals else leader.assists,
                         highlight = true,
+                        fraction = run {
+                            val best = leaders.maxOf {
+                                if (goals) it.goals else it.assists
+                            }.coerceAtLeast(1)
+                            (if (goals) {
+                                leader.goals
+                            } else {
+                                leader.assists
+                            }).toFloat() / best.toFloat()
+                        },
                     )
                     LeaderStatPm(
                         if (goals) "assist." else "gols",
@@ -1925,6 +2106,7 @@ private fun LeaderStatPm(
     label: String,
     value: Int,
     highlight: Boolean = false,
+    fraction: Float? = null,
 ) {
     val tokens = LocalTokens.current
     Column(
@@ -1945,6 +2127,25 @@ private fun LeaderStatPm(
             style = PmType.meta,
             color = tokens.textSecondary.toComposeColor(),
         )
+        if (fraction != null) {
+            Box(
+                Modifier
+                    .width(46.dp)
+                    .height(5.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(tokens.surfaceElevated.toComposeColor()),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(
+                            fraction.coerceIn(0.04f, 1f),
+                        )
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(tokens.accent.toComposeColor()),
+                )
+            }
+        }
     }
 }
 

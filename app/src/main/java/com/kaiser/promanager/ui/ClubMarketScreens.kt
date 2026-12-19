@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,7 +26,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Handshake
+import androidx.compose.material.icons.filled.Leaderboard
+import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.PersonSearch
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.TravelExplore
+import androidx.compose.material.icons.filled.Work
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,6 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -87,6 +98,8 @@ import com.kaiser.promanager.state.CareerCommandOutcome
 import com.kaiser.promanager.theme.LocalTokens
 import com.kaiser.promanager.theme.PmType
 import com.kaiser.promanager.theme.toComposeColor
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * Frente D (itens 21–25 do relatório de playtest, 19 dez 2026): Mercado,
@@ -352,6 +365,522 @@ private fun WideDialog(
     }
 }
 
+
+// ------------------------------------------- cena do antigo (frente E)
+// Componentes de cena transportados da linguagem do antigo (card de
+// proposta/contrato, anel de veredito, radar de incerteza, vazio com
+// ícone) sobre os mesmos read models: nenhum número novo é inventado,
+// frações derivam dos valores reais já exibidos nas telas.
+
+/** Vazio de cena: ícone em selo + título + caminho, sem botão morto. */
+@Composable
+private fun SceneEmptyPm(
+    icon: ImageVector,
+    title: String,
+    hint: String,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalTokens.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(tokens.surface.toComposeColor())
+            .border(
+                1.dp, tokens.border.toComposeColor(),
+                RoundedCornerShape(12.dp),
+            )
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(
+                    tokens.accent.toComposeColor().copy(alpha = 0.16f),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tokens.accent.toComposeColor(),
+                modifier = Modifier.size(24.dp),
+            )
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                style = PmType.bodyStrong,
+                color = tokens.textPrimary.toComposeColor(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                hint,
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** Gauge compacto de cena (rótulo+valor, barra de 7dp): ~34dp no total. */
+@Composable
+private fun SceneGaugePm(
+    label: String,
+    fraction: Float,
+    valueLabel: String,
+    danger: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalTokens.current
+    val clamped = fraction.coerceIn(0f, 1f)
+    val barColor = when {
+        danger -> tokens.error.toComposeColor()
+        clamped >= 0.65f -> tokens.success.toComposeColor()
+        clamped >= 0.35f -> tokens.warning.toComposeColor()
+        else -> tokens.accent.toComposeColor()
+    }
+    Column(
+        modifier = modifier.semantics {
+            contentDescription = "$label, $valueLabel"
+        },
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                label,
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                valueLabel,
+                style = PmType.tableNumber,
+                color = tokens.textPrimary.toComposeColor(),
+                maxLines = 1,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(7.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(tokens.surfaceElevated.toComposeColor()),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(clamped.coerceAtLeast(0.02f))
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(barColor.copy(alpha = 0.55f), barColor),
+                        ),
+                    ),
+            )
+        }
+    }
+}
+
+/**
+ * Pilha de custo do card de proposta/contrato do antigo: barra segmentada
+ * proporcional aos valores reais + legenda com os mesmos valores.
+ */
+@Composable
+private fun CostStackPm(
+    segments: List<Pair<String, Long>>,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalTokens.current
+    val visible = segments.filter { it.second > 0L }
+    if (visible.isEmpty()) return
+    val palette = listOf(
+        tokens.accent.toComposeColor(),
+        tokens.warning.toComposeColor(),
+        tokens.success.toComposeColor(),
+        tokens.error.toComposeColor(),
+    )
+    val total = visible.sumOf { it.second }.coerceAtLeast(1L)
+    Column(
+        modifier = modifier.semantics {
+            contentDescription = visible.joinToString(", ") {
+                "${it.first} ${eur(it.second)}"
+            }
+        },
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(10.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(tokens.surfaceElevated.toComposeColor()),
+        ) {
+            visible.forEachIndexed { index, segment ->
+                Box(
+                    modifier = Modifier
+                        .weight(
+                            (segment.second.toFloat() / total.toFloat())
+                                .coerceAtLeast(0.03f),
+                        )
+                        .fillMaxHeight()
+                        .background(palette[index % palette.size]),
+                )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            visible.forEachIndexed { index, segment ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(9.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(palette[index % palette.size]),
+                    )
+                    Text(
+                        "${segment.first} ${eur(segment.second)}",
+                        style = PmType.meta,
+                        color = tokens.textSecondary.toComposeColor(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Prazo como barra: fração restante do período real aberto→expira. */
+@Composable
+private fun DeadlineBarPm(
+    daysRemaining: Long,
+    totalDays: Long,
+    modifier: Modifier = Modifier,
+) {
+    val total = totalDays.coerceAtLeast(1L)
+    SceneGaugePm(
+        label = "Prazo para responder",
+        fraction = daysRemaining.toFloat() / total.toFloat(),
+        valueLabel = "${daysRemaining.coerceAtLeast(0L)} dia(s)",
+        danger = daysRemaining <= 3L,
+        modifier = modifier,
+    )
+}
+
+/**
+ * Anel de veredito do antigo: confiança e encaixe do olheiro como anéis
+ * (0–100 do núcleo), sem nota composta inventada.
+ */
+@Composable
+private fun VerdictRingsPm(
+    confidence: Int,
+    presetFit: Int,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalTokens.current
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            RingGauge(
+                fraction = confidence / 100f,
+                centerLabel = confidence.toString(),
+                size = 54.dp,
+            )
+            Text(
+                "confiança",
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+            )
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            RingGauge(
+                fraction = presetFit / 100f,
+                centerLabel = presetFit.toString(),
+                size = 54.dp,
+            )
+            Text(
+                "encaixe",
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+            )
+        }
+        Text(
+            "Veredito do olheiro: confiança na leitura e encaixe " +
+                "no preset atual, na escala do núcleo.",
+            style = PmType.meta,
+            color = tokens.textSecondary.toComposeColor(),
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+/**
+ * Radar hexagonal de incerteza (o `HexagonRadarChart` do antigo): o
+ * polígono cheio é o piso estimado, o contorno é o teto e o ponto é o
+ * meio da faixa — a largura entre eles é a incerteza do olheiro.
+ */
+@Composable
+private fun EstimateRadarPm(
+    attributes: Map<String, EstimateRange>,
+    modifier: Modifier = Modifier,
+) {
+    val axes = attributes.entries
+        .sortedByDescending { it.value.midpoint }
+        .take(6)
+    if (axes.size < 3) return
+    val tokens = LocalTokens.current
+    val accent = tokens.accent.toComposeColor()
+    val grid = tokens.border.toComposeColor()
+    val marker = tokens.warning.toComposeColor()
+    fun fraction(value: Double): Float =
+        ((value - 20.0) / 79.0).toFloat().coerceIn(0.05f, 1f)
+    Column(
+        modifier = modifier.semantics {
+            contentDescription = "Radar de atributos estimados: " +
+                axes.joinToString(", ") {
+                    "${attributePt(it.key)} ${it.value.low} a ${it.value.high}"
+                }
+        },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(Modifier.size(168.dp)) {
+            Canvas(Modifier.fillMaxSize()) {
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val radius = size.minDimension * 0.36f
+                fun point(index: Int, frac: Float): Offset {
+                    val angle = (-90.0 + index * 360.0 / axes.size) *
+                        kotlin.math.PI / 180.0
+                    return Offset(
+                        center.x + (radius * frac * cos(angle)).toFloat(),
+                        center.y + (radius * frac * sin(angle)).toFloat(),
+                    )
+                }
+                // Grade: anéis hexagonais + raios.
+                listOf(0.34f, 0.67f, 1f).forEach { ring ->
+                    val path = Path()
+                    axes.indices.forEach { index ->
+                        val p = point(index, ring)
+                        if (index == 0) path.moveTo(p.x, p.y)
+                        else path.lineTo(p.x, p.y)
+                    }
+                    path.close()
+                    drawPath(path, grid, style = Stroke(width = 1f))
+                }
+                axes.indices.forEach { index ->
+                    drawLine(grid, center, point(index, 1f), strokeWidth = 1f)
+                }
+                // Piso cheio, teto em contorno, meio como ponto.
+                val lowPath = Path()
+                val highPath = Path()
+                axes.forEachIndexed { index, entry ->
+                    val low = point(index, fraction(entry.value.low.toDouble()))
+                    val high = point(
+                        index, fraction(entry.value.high.toDouble()),
+                    )
+                    if (index == 0) {
+                        lowPath.moveTo(low.x, low.y)
+                        highPath.moveTo(high.x, high.y)
+                    } else {
+                        lowPath.lineTo(low.x, low.y)
+                        highPath.lineTo(high.x, high.y)
+                    }
+                }
+                lowPath.close()
+                highPath.close()
+                drawPath(lowPath, accent.copy(alpha = 0.30f))
+                drawPath(
+                    highPath, accent,
+                    style = Stroke(width = 2f, cap = StrokeCap.Round),
+                )
+                axes.forEachIndexed { index, entry ->
+                    drawCircle(
+                        marker, radius = 4f,
+                        center = point(index, fraction(entry.value.midpoint)),
+                    )
+                }
+            }
+            axes.forEachIndexed { index, entry ->
+                val angle = (-90.0 + index * 360.0 / axes.size) *
+                    kotlin.math.PI / 180.0
+                val labelRadius = 66f
+                val x = 84f + (labelRadius * cos(angle)).toFloat() - 30f
+                val y = 84f + (labelRadius * sin(angle)).toFloat() - 9f
+                Text(
+                    attributePt(entry.key),
+                    style = PmType.meta,
+                    color = tokens.textSecondary.toComposeColor(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .offset(x = x.dp, y = y.dp)
+                        .width(60.dp),
+                )
+            }
+        }
+        Text(
+            "Radar estimado: cheio = piso, contorno = teto, " +
+                "ponto = meio da faixa.",
+            style = PmType.meta,
+            color = tokens.textSecondary.toComposeColor(),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** Nível do olheiro em segmentos (1–5), como o card da comissão antiga. */
+@Composable
+private fun LevelSegmentsPm(level: Int, modifier: Modifier = Modifier) {
+    val tokens = LocalTokens.current
+    Row(
+        modifier = modifier.semantics {
+            contentDescription = "Nível $level de 5"
+        },
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        repeat(5) { index ->
+            Box(
+                Modifier
+                    .width(22.dp)
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(
+                        if (index < level) {
+                            tokens.warning.toComposeColor()
+                        } else {
+                            tokens.surfaceElevated.toComposeColor()
+                        },
+                    ),
+            )
+        }
+    }
+}
+
+/** Barra V/E/D do treinador: proporções reais da carreira. */
+@Composable
+private fun WinDrawLossBarPm(
+    wins: Int,
+    draws: Int,
+    losses: Int,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalTokens.current
+    val total = (wins + draws + losses).coerceAtLeast(1)
+    Column(
+        modifier = modifier.semantics {
+            contentDescription =
+                "$wins vitórias, $draws empates, $losses derrotas"
+        },
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(10.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(tokens.surfaceElevated.toComposeColor()),
+        ) {
+            if (wins > 0) {
+                Box(
+                    Modifier.weight(wins.toFloat() / total)
+                        .fillMaxHeight()
+                        .background(tokens.success.toComposeColor()),
+                )
+            }
+            if (draws > 0) {
+                Box(
+                    Modifier.weight(draws.toFloat() / total)
+                        .fillMaxHeight()
+                        .background(tokens.border.toComposeColor()),
+                )
+            }
+            if (losses > 0) {
+                Box(
+                    Modifier.weight(losses.toFloat() / total)
+                        .fillMaxHeight()
+                        .background(tokens.error.toComposeColor()),
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                "${wins}V",
+                style = PmType.meta,
+                color = tokens.success.toComposeColor(),
+            )
+            Text(
+                "${draws}E",
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+            )
+            Text(
+                "${losses}D",
+                style = PmType.meta,
+                color = tokens.error.toComposeColor(),
+            )
+        }
+    }
+}
+
+/** Chip de dinheiro do cabeçalho do mercado (verba/margem reais). */
+@Composable
+private fun MoneyChipPm(label: String, value: String) {
+    val tokens = LocalTokens.current
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(tokens.surface.toComposeColor())
+            .border(
+                1.dp, tokens.border.toComposeColor(),
+                RoundedCornerShape(999.dp),
+            )
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Payments,
+            contentDescription = null,
+            tint = tokens.accent.toComposeColor(),
+            modifier = Modifier.size(17.dp),
+        )
+        Text(
+            label,
+            style = PmType.meta,
+            color = tokens.textSecondary.toComposeColor(),
+            maxLines = 1,
+        )
+        Text(
+            value,
+            style = PmType.bodyStrong,
+            color = tokens.textPrimary.toComposeColor(),
+            maxLines = 1,
+        )
+    }
+}
+
 // ----------------------------------------------------------------- Mercado
 
 private enum class MarketTabPm(val label: String) {
@@ -487,19 +1016,12 @@ fun MarketBoardScreen(holder: AppHolder) {
                 }
             }
             if (finances != null) {
-                Text(
-                    "Verba " + eur(finances.transferBudgetEur),
-                    style = PmType.bodyStrong,
-                    color = tokens.textPrimary.toComposeColor(),
-                    maxLines = 1,
+                MoneyChipPm(
+                    "Verba", eur(finances.transferBudgetEur),
                 )
-                Text(
-                    "Margem " +
-                        signedEur(finances.wageMarginWeeklyEur) +
-                        "/sem",
-                    style = PmType.bodyStrong,
-                    color = tokens.textPrimary.toComposeColor(),
-                    maxLines = 1,
+                MoneyChipPm(
+                    "Margem",
+                    signedEur(finances.wageMarginWeeklyEur) + "/sem",
                 )
             }
         }
@@ -573,15 +1095,17 @@ fun MarketBoardScreen(holder: AppHolder) {
                             overflow = TextOverflow.Ellipsis,
                         )
                         if (visibleRows.isEmpty()) {
-                            EmptyState(
-                                if (tab == MarketTabPm.FREE_AGENTS) {
-                                    "Nenhum agente livre entre os " +
-                                        "resultados desta busca. Limpe o " +
-                                        "nome/posição para ampliar."
+                            SceneEmptyPm(
+                                icon = Icons.Filled.Storefront,
+                                title = if (
+                                    tab == MarketTabPm.FREE_AGENTS
+                                ) {
+                                    "Nenhum agente livre nesta busca"
                                 } else {
-                                    "Nenhum jogador encontrado com " +
-                                        "esses filtros."
+                                    "Nenhum jogador com esses filtros"
                                 },
+                                hint = "Limpe o nome ou a posição " +
+                                    "para ampliar a busca.",
                             )
                         } else {
                             LazyColumn(
@@ -636,9 +1160,11 @@ fun MarketBoardScreen(holder: AppHolder) {
                             )
                         }
                         if (negotiations.isEmpty()) {
-                            EmptyState(
-                                "Nenhuma negociação ativa do seu clube. " +
-                                    "Faça uma proposta na aba Busca.",
+                            SceneEmptyPm(
+                                icon = Icons.Filled.Handshake,
+                                title = "Nenhuma negociação ativa",
+                                hint = "Faça uma proposta na aba " +
+                                    "Busca; a resposta aparece aqui.",
                             )
                         } else {
                             LazyColumn(
@@ -664,9 +1190,11 @@ fun MarketBoardScreen(holder: AppHolder) {
                     }
                     MarketTabPm.SHORTLIST -> {
                         if (shortlistRows.isEmpty()) {
-                            EmptyState(
-                                "Shortlist vazia: marque alvos na Busca " +
-                                    "ou nos relatórios dos olheiros.",
+                            SceneEmptyPm(
+                                icon = Icons.Filled.Star,
+                                title = "Shortlist vazia",
+                                hint = "Marque alvos na Busca ou nos " +
+                                    "relatórios dos olheiros.",
                             )
                         } else {
                             LazyColumn(
@@ -704,9 +1232,11 @@ fun MarketBoardScreen(holder: AppHolder) {
             ) {
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     if (selected == null) {
-                        EmptyState(
-                            "Selecione um jogador para ver a " +
-                                "estimativa do olheiro e propor.",
+                        SceneEmptyPm(
+                            icon = Icons.Filled.PersonSearch,
+                            title = "Selecione um jogador",
+                            hint = "A estimativa do olheiro e a " +
+                                "proposta em etapas aparecem aqui.",
                         )
                     } else {
                         MarketTargetDetailPm(
@@ -993,11 +1523,13 @@ private fun MarketTargetDetailPm(
             }
             val estimate = row.estimate
             if (estimate == null) {
-                EmptyState(
-                    row.estimateAbsencePt
-                        ?: "Sem observação do olheiro: potencial e " +
-                        "atributos ainda não foram estimados. Envie um " +
-                        "olheiro em missão para estreitar a faixa.",
+                SceneEmptyPm(
+                    icon = Icons.Filled.PersonSearch,
+                    title = "Sem observação do olheiro",
+                    hint = row.estimateAbsencePt
+                        ?: "Potencial e atributos ainda não foram " +
+                        "estimados. Envie um olheiro em missão " +
+                        "para estreitar a faixa.",
                 )
             } else {
                 EstimateRangeBar(
@@ -1066,6 +1598,15 @@ private fun MarketTargetDetailPm(
                 )
             }
             if (estimate != null) {
+                VerdictRingsPm(
+                    confidence = estimate.confidence,
+                    presetFit = estimate.presetFit,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                EstimateRadarPm(
+                    attributes = estimate.estimatedAttributes,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 Text(
                     "Atributos em faixas estimadas (conhecimento " +
                         "${estimate.knowledgeMilli}/1000), não a " +
@@ -1166,6 +1707,20 @@ private fun NegotiationCardPm(
                 OvrSealPm(playerOverall)
             }
         }
+        DeadlineBarPm(
+            daysRemaining = row.daysToExpiry,
+            totalDays = row.expiresDate.epochDay -
+                row.openedDate.epochDay,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        CostStackPm(
+            segments = listOf(
+                "Taxa" to row.feeEur,
+                "Salários" to row.weeklyWageEur * 52L *
+                    row.contractYears.coerceAtLeast(1),
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
         val open = row.status == NegotiationStatus.OPEN ||
             row.status == NegotiationStatus.COUNTERED
         if (open && clubId != null) {
@@ -1277,7 +1832,6 @@ private fun ComparisonRowPm(
                         "prioridade ${row.shortlistPriority ?: "—"}",
                         PillTone.ACCENT,
                     )
-                    PmPill("nota do alvo ${row.score}")
                 }
                 Text(
                     "${clubName ?: if (row.clubId == null) {
@@ -1298,6 +1852,18 @@ private fun ComparisonRowPm(
                     label = "Potencial estimado",
                     range = row.estimatedPotential,
                     overallMarker = row.overall,
+                )
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                RingGauge(
+                    fraction = row.score / 100f,
+                    centerLabel = row.score.toString(),
+                    size = 46.dp,
+                )
+                Text(
+                    "nota do alvo",
+                    style = PmType.meta,
+                    color = tokens.textSecondary.toComposeColor(),
                 )
             }
             OvrSealPm(row.overall)
@@ -1528,6 +2094,33 @@ private fun ProposalStagedDialog(
                             ) {
                                 feeText = it.filter { ch -> ch.isDigit() }
                             }
+                            if (referenceValueEur != null &&
+                                referenceValueEur > 0L
+                            ) {
+                                SceneGaugePm(
+                                    label = "Taxa vs valor de referência",
+                                    fraction = fee.toFloat() /
+                                        referenceValueEur.toFloat(),
+                                    valueLabel = "${
+                                        fee * 100L / referenceValueEur
+                                    }%",
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                            if (transferBudgetEur != null &&
+                                transferBudgetEur > 0L
+                            ) {
+                                SceneGaugePm(
+                                    label = "Entrada vs verba",
+                                    fraction = upfrontEur.toFloat() /
+                                        transferBudgetEur.toFloat(),
+                                    valueLabel = eur(upfrontEur) +
+                                        " de " + eur(transferBudgetEur),
+                                    danger = upfrontEur >
+                                        transferBudgetEur,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
                         }
                     }
                     if (kind != NegotiationKind.FREE_AGENT) {
@@ -1660,15 +2253,52 @@ private fun ProposalStagedDialog(
                         }
                     }
                 }
-                Text(
-                    "Salário do contrato inteiro: " +
-                        eur(wage * 52L * years) +
-                        " em $years ano(s).",
-                    style = PmType.meta,
-                    color = tokens.textSecondary.toComposeColor(),
+                if (wageMarginWeeklyEur != null &&
+                    wageMarginWeeklyEur > 0L
+                ) {
+                    SceneGaugePm(
+                        label = "Salário vs margem semanal",
+                        fraction = wage.toFloat() /
+                            wageMarginWeeklyEur.toFloat(),
+                        valueLabel = eur(wage) + "/sem de " +
+                            eur(wageMarginWeeklyEur) + "/sem",
+                        danger = wage > wageMarginWeeklyEur,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                CostStackPm(
+                    segments = listOf(
+                        "Salários ($years ano(s))" to
+                            wage * 52L * years,
+                        "Luvas" to bonus,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
             else -> {
+                CostStackPm(
+                    segments = listOf(
+                        "Entrada" to upfrontEur,
+                        "Parcelas" to installmentEur * installments,
+                        "Salários" to wage * 52L * years,
+                        "Luvas" to bonus,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (transferBudgetEur != null &&
+                    transferBudgetEur > 0L
+                ) {
+                    SceneGaugePm(
+                        label = "Entrada + luvas vs verba",
+                        fraction = (upfrontEur + bonus).toFloat() /
+                            transferBudgetEur.toFloat(),
+                        valueLabel = eur(upfrontEur + bonus) +
+                            " de " + eur(transferBudgetEur),
+                        danger = upfrontEur + bonus >
+                            transferBudgetEur,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 DetailLine("Tipo", negotiationKindPt(kind))
                 if (kind != NegotiationKind.FREE_AGENT) {
                     DetailLine("Taxa", eur(fee))
@@ -1865,13 +2495,15 @@ fun ScoutingBoardScreen(holder: AppHolder) {
         when (tab) {
             ScoutTabPm.SCOUTS -> {
                 if (scouts.isEmpty()) {
-                    EmptyState(
-                        screen.scouts.let {
+                    SceneEmptyPm(
+                        icon = Icons.Filled.TravelExplore,
+                        title = "Nenhum olheiro contratado",
+                        hint = screen.scouts.let {
                             (it as? com.kaiser.promanager.core
                                 .presentation.readmodel.ScreenContent.Absent)
                                 ?.reasonPt
-                        } ?: "Nenhum olheiro contratado. Contrate um " +
-                            "para começar a observar alvos.",
+                        } ?: "Contrate um para começar a " +
+                            "observar alvos.",
                     )
                 } else {
                     LazyColumn(
@@ -1921,9 +2553,11 @@ fun ScoutingBoardScreen(holder: AppHolder) {
             }
             ScoutTabPm.MISSIONS -> {
                 if (missions.isEmpty()) {
-                    EmptyState(
-                        "Nenhuma missão ainda. Envie um olheiro pela " +
-                            "aba Olheiros: região, posição e duração " +
+                    SceneEmptyPm(
+                        icon = Icons.Filled.TravelExplore,
+                        title = "Nenhuma missão ainda",
+                        hint = "Envie um olheiro pela aba " +
+                            "Olheiros: região, posição e duração " +
                             "definem o que ele observa.",
                     )
                 } else {
@@ -2103,10 +2737,11 @@ fun ScoutingBoardScreen(holder: AppHolder) {
                             }
                         }
                         if (visibleReports.isEmpty()) {
-                            EmptyState(
-                                "Nenhum relatório com esse filtro. " +
-                                    "Relatórios nascem das missões dos " +
-                                    "olheiros.",
+                            SceneEmptyPm(
+                                icon = Icons.Filled.PersonSearch,
+                                title = "Nenhum relatório aqui",
+                                hint = "Relatórios nascem das " +
+                                    "missões dos olheiros.",
                             )
                         } else {
                             LazyColumn(
@@ -2133,9 +2768,11 @@ fun ScoutingBoardScreen(holder: AppHolder) {
                     }
                     Box(Modifier.weight(1f).fillMaxHeight()) {
                         if (selectedReport == null) {
-                            EmptyState(
-                                "Selecione um relatório para ver as " +
-                                    "faixas estimadas e a recomendação.",
+                            SceneEmptyPm(
+                                icon = Icons.Filled.PersonSearch,
+                                title = "Selecione um relatório",
+                                hint = "As faixas estimadas e a " +
+                                    "recomendação aparecem aqui.",
                             )
                         } else {
                             ReportDetailPm(
@@ -2153,9 +2790,11 @@ fun ScoutingBoardScreen(holder: AppHolder) {
             }
             ScoutTabPm.SHORTLIST -> {
                 if (shortlist.isEmpty()) {
-                    EmptyState(
-                        "Shortlist vazia: adicione alvos dos relatórios " +
-                            "ou da busca do Mercado.",
+                    SceneEmptyPm(
+                        icon = Icons.Filled.Star,
+                        title = "Shortlist vazia",
+                        hint = "Adicione alvos dos relatórios ou " +
+                            "da busca do Mercado.",
                     )
                 } else {
                     LazyColumn(
@@ -2325,6 +2964,7 @@ private fun ScoutCardPm(
                     style = PmType.meta,
                     color = tokens.textSecondary.toComposeColor(),
                 )
+                LevelSegmentsPm(scout.level)
             }
         }
         Text(
@@ -2532,6 +3172,15 @@ private fun ReportDetailPm(
                     holder.fullProfilePlayerId = report.playerId
                 }
             }
+            VerdictRingsPm(
+                confidence = report.confidence,
+                presetFit = report.presetFit,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            EstimateRadarPm(
+                attributes = report.estimatedAttributes,
+                modifier = Modifier.fillMaxWidth(),
+            )
             Text(
                 "Atributos são faixas estimadas pelo olheiro — a " +
                     "largura da faixa é a incerteza. Mais observações " +
@@ -2633,14 +3282,25 @@ private fun HireScoutDialogPm(
                 )
             }
         }
-        Text(
-            "Salário estimado: " +
-                eur(
-                    ScoutingEngine.weeklyWageEur(level, specialty, region),
-                ) + "/semana, na folha única da comissão.",
-            style = PmType.meta,
-            color = tokens.textSecondary.toComposeColor(),
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            LevelSegmentsPm(level)
+            Text(
+                (name.trim().ifBlank { "Novo olheiro" }) +
+                    " · ${scoutSpecialtyPt(specialty)} · " +
+                    "${regionPt(region)} · $years ano(s) · " +
+                    eur(
+                        ScoutingEngine.weeklyWageEur(
+                            level, specialty, region,
+                        ),
+                    ) + "/semana, na folha única da comissão.",
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+                modifier = Modifier.weight(1f),
+            )
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PrimaryButton(
                 "Contratar",
@@ -2726,6 +3386,12 @@ private fun MissionDialogPm(
                     selected = days,
                     label = { "$it dias" },
                     onSelect = { days = it },
+                )
+                SceneGaugePm(
+                    label = "Duração da missão",
+                    fraction = days / 42f,
+                    valueLabel = "$days dias",
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Text(
                     "Missão mais longa observa mais alvos e estreita " +
@@ -3656,6 +4322,14 @@ fun CoachScreen(holder: AppHolder) {
                             }
                         }
                     }
+                    if (history.totalMatches > 0) {
+                        WinDrawLossBarPm(
+                            wins = history.totalWins,
+                            draws = history.totalDraws,
+                            losses = history.totalLosses,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                     if (avatar != null) {
                         Text(
                             "Aparência escolhida",
@@ -3781,9 +4455,12 @@ fun CoachScreen(holder: AppHolder) {
                             history.seasons.isEmpty()
                         ) {
                             item {
-                                EmptyState(
-                                    "Nenhuma passagem registrada " +
-                                        "ainda nesta carreira.",
+                                SceneEmptyPm(
+                                    icon = Icons.Filled.Work,
+                                    title = "Nenhuma passagem ainda",
+                                    hint = "Passagens e temporadas " +
+                                        "nascem dos clubes que você " +
+                                        "treinar nesta carreira.",
                                 )
                             }
                         }
@@ -3872,6 +4549,15 @@ fun CoachScreen(holder: AppHolder) {
                                                 .toComposeColor(),
                                         )
                                     }
+                                    if (season.matches > 0) {
+                                        WinDrawLossBarPm(
+                                            wins = season.wins,
+                                            draws = season.draws,
+                                            losses = season.losses,
+                                            modifier = Modifier
+                                                .width(150.dp),
+                                        )
+                                    }
                                     season.finalPosition?.let { position ->
                                         PmPill(
                                             "${position}º" +
@@ -3896,10 +4582,11 @@ fun CoachScreen(holder: AppHolder) {
                     }
                     1 -> {
                         if (offers.isEmpty()) {
-                            EmptyState(
-                                "Nenhuma proposta de emprego pendente. " +
-                                    "Propostas chegam conforme a " +
-                                    "reputação e as vagas dos clubes.",
+                            SceneEmptyPm(
+                                icon = Icons.Filled.Handshake,
+                                title = "Nenhuma proposta pendente",
+                                hint = "Propostas chegam conforme " +
+                                    "a reputação e as vagas dos clubes.",
                             )
                         } else {
                             LazyColumn(
@@ -3963,6 +4650,27 @@ fun CoachScreen(holder: AppHolder) {
                                                 )
                                             }
                                         }
+                                        DeadlineBarPm(
+                                            daysRemaining =
+                                                offer.daysToExpiry,
+                                            totalDays =
+                                                offer.expiresDate.epochDay -
+                                                    offer.offeredDate
+                                                        .epochDay,
+                                            modifier = Modifier
+                                                .fillMaxWidth(),
+                                        )
+                                        CostStackPm(
+                                            segments = listOf(
+                                                "Salários" to
+                                                    offer.weeklySalaryEur *
+                                                        52L *
+                                                        offer.contractYears
+                                                            .coerceAtLeast(1),
+                                            ),
+                                            modifier = Modifier
+                                                .fillMaxWidth(),
+                                        )
                                         Row(
                                             horizontalArrangement =
                                                 Arrangement.spacedBy(8.dp),
@@ -4001,10 +4709,11 @@ fun CoachScreen(holder: AppHolder) {
                             history.records.isEmpty()
                         ) {
                             item {
-                                EmptyState(
-                                    "Nenhum prêmio ou recorde " +
-                                        "registrado ainda. Eles nascem " +
-                                        "dos resultados, não de lista " +
+                                SceneEmptyPm(
+                                    icon = Icons.Filled.EmojiEvents,
+                                    title = "Nenhum prêmio ou recorde",
+                                    hint = "Eles nascem dos " +
+                                        "resultados, não de lista " +
                                         "decorativa.",
                                 )
                             }
@@ -4017,6 +4726,14 @@ fun CoachScreen(holder: AppHolder) {
                                     verticalAlignment =
                                         Alignment.CenterVertically,
                                 ) {
+                                    Icon(
+                                        imageVector =
+                                            Icons.Filled.EmojiEvents,
+                                        contentDescription = null,
+                                        tint = tokens.warning
+                                            .toComposeColor(),
+                                        modifier = Modifier.size(22.dp),
+                                    )
                                     PmPill("Prêmio", PillTone.WARNING)
                                     Text(
                                         award,
@@ -4035,6 +4752,14 @@ fun CoachScreen(holder: AppHolder) {
                                     verticalAlignment =
                                         Alignment.CenterVertically,
                                 ) {
+                                    Icon(
+                                        imageVector =
+                                            Icons.Filled.Leaderboard,
+                                        contentDescription = null,
+                                        tint = tokens.accent
+                                            .toComposeColor(),
+                                        modifier = Modifier.size(22.dp),
+                                    )
                                     PmPill("Recorde", PillTone.ACCENT)
                                     Text(
                                         record,

@@ -4,9 +4,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,6 +22,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.PersonSearch
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Healing
 import androidx.compose.material.icons.filled.Leaderboard
@@ -555,9 +563,9 @@ fun SquadScreen(holder: AppHolder) {
     val context = holder.readContext()
     val clubId = holder.userClubId
     if (context == null || clubId == null) {
-        EmptyState(
-            "Você está sem clube no momento: o elenco volta quando assinar " +
-                "com um clube.",
+        SquadEmptyPm(
+            title = "Sem clube no momento",
+            reason = "O elenco volta quando você assinar com um clube.",
         )
         return
     }
@@ -662,7 +670,9 @@ fun SquadScreen(holder: AppHolder) {
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    "${lines.size} jogadores · OVR médio $avgOverall",
+                    "${lines.size} jogadores · OVR médio $avgOverall · " +
+                        "XI ${lines.count { it.row.inStartingXi }} · " +
+                        "banco ${lines.count { it.row.onBench }}",
                     style = PmType.bodyStrong,
                     color = tokens.textPrimary.toComposeColor(),
                     maxLines = 1,
@@ -681,20 +691,15 @@ fun SquadScreen(holder: AppHolder) {
                     },
                     if (listed > 0) "$listed listado(s)" else null,
                 )
-                Text(
-                    if (exceptions.isEmpty()) {
-                        "Nenhuma exceção exigindo ação agora."
+                SquadHealthStripPm(
+                    available = lines.size - unavailable,
+                    total = lines.size,
+                    label = if (exceptions.isEmpty()) {
+                        "todos disponíveis"
                     } else {
                         exceptions.joinToString(" · ")
                     },
-                    style = PmType.meta,
-                    color = if (exceptions.isEmpty()) {
-                        tokens.textSecondary.toComposeColor()
-                    } else {
-                        tokens.warning.toComposeColor()
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    alert = exceptions.isNotEmpty(),
                 )
             }
             PmTabs(
@@ -733,16 +738,26 @@ fun SquadScreen(holder: AppHolder) {
                         }
                     }
                 },
-                modifier = Modifier.width(300.dp),
+                modifier = Modifier.width(284.dp),
             )
             SquadSearchField(query) { query = it }
         }
 
         if (lines.isEmpty()) {
-            EmptyState("O elenco profissional está vazio.")
+            SquadEmptyPm(
+                title = "Elenco profissional vazio",
+                reason = "Nenhum jogador no elenco principal agora. " +
+                    "Contratações e promoções da base aparecem aqui.",
+                modifier = Modifier.weight(1f),
+            )
         } else if (visible.isEmpty()) {
-            EmptyState("Nenhum jogador encontrado para \"${query.trim()}\".")
-            SecondaryButton("Limpar busca") { query = "" }
+            SquadEmptyPm(
+                title = "Nenhum jogador encontrado",
+                reason = "Nada para \"${query.trim()}\" neste elenco.",
+                actionLabel = "Limpar busca",
+                onAction = { query = "" },
+                modifier = Modifier.weight(1f),
+            )
         } else {
             SquadColumnHeaderPm(view, sort) { sort = it }
             LazyColumn(
@@ -759,6 +774,7 @@ fun SquadScreen(holder: AppHolder) {
                             SquadLineRowPm(
                                 line = it,
                                 view = view,
+                                seasonYear = seasonYear,
                                 onClick = {
                                     holder.fullProfilePlayerId =
                                         it.row.playerId
@@ -771,6 +787,7 @@ fun SquadScreen(holder: AppHolder) {
                         SquadLineRowPm(
                             line = it,
                             view = view,
+                            seasonYear = seasonYear,
                             onClick = {
                                 holder.fullProfilePlayerId = it.row.playerId
                             },
@@ -785,36 +802,61 @@ fun SquadScreen(holder: AppHolder) {
 @Composable
 private fun SquadSearchField(query: String, onQuery: (String) -> Unit) {
     val tokens = LocalTokens.current
-    Box(
+    Row(
         modifier = Modifier
-            .width(132.dp)
+            .width(150.dp)
             .height(44.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(tokens.surface.toComposeColor())
             .border(1.dp, tokens.border.toComposeColor(), RoundedCornerShape(12.dp))
-            .padding(horizontal = 12.dp),
-        contentAlignment = Alignment.CenterStart,
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (query.isEmpty()) {
-            Text(
-                "Buscar jogador",
-                style = PmType.body,
-                color = tokens.textSecondary.toComposeColor(),
-                maxLines = 1,
+        Icon(
+            Icons.Filled.Search,
+            contentDescription = null,
+            tint = tokens.textSecondary.toComposeColor(),
+            modifier = Modifier.size(18.dp),
+        )
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (query.isEmpty()) {
+                Text(
+                    "Buscar jogador",
+                    style = PmType.body,
+                    color = tokens.textSecondary.toComposeColor(),
+                    maxLines = 1,
+                )
+            }
+            androidx.compose.foundation.text.BasicTextField(
+                value = query,
+                onValueChange = onQuery,
+                singleLine = true,
+                textStyle = PmType.body.copy(
+                    color = tokens.textPrimary.toComposeColor(),
+                ),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(
+                    tokens.accent.toComposeColor(),
+                ),
+                modifier = Modifier.fillMaxWidth(),
             )
         }
-        androidx.compose.foundation.text.BasicTextField(
-            value = query,
-            onValueChange = onQuery,
-            singleLine = true,
-            textStyle = PmType.body.copy(
-                color = tokens.textPrimary.toComposeColor(),
-            ),
-            cursorBrush = androidx.compose.ui.graphics.SolidColor(
-                tokens.accent.toComposeColor(),
-            ),
-            modifier = Modifier.fillMaxWidth(),
-        )
+        if (query.isNotEmpty()) {
+            Box(
+                Modifier
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .clickable { onQuery("") },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Filled.Close,
+                    contentDescription = "Limpar busca",
+                    tint = tokens.textSecondary.toComposeColor(),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
     }
 }
 
@@ -822,6 +864,7 @@ private fun SquadSearchField(query: String, onQuery: (String) -> Unit) {
 private fun SectorHeaderPm(
     line: com.kaiser.promanager.core.model.PositionLine,
     players: List<SquadLinePm>,
+    modifier: Modifier = Modifier,
 ) {
     val tokens = LocalTokens.current
     val title = when (line) {
@@ -835,21 +878,60 @@ private fun SectorHeaderPm(
     } else {
         players.sumOf { it.row.overall } / players.size
     }
+    val tone = players.firstOrNull()?.let { sectorColor(it.row.position) }
+        ?: tokens.accent.toComposeColor()
+    val best = players.maxByOrNull { it.row.overall }
     Row(
-        Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 0.dp),
+        modifier.fillMaxWidth().padding(top = 4.dp, bottom = 0.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
-            title,
-            style = PmType.bodyStrong,
-            color = tokens.accent.toComposeColor(),
+        Box(
+            Modifier
+                .width(4.dp)
+                .height(18.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(tone),
         )
+        Text(title, style = PmType.bodyStrong, color = tone, maxLines = 1)
+        StatusPillPm("${players.size}", PillTonePm.ACCENT)
         Text(
-            "${players.size} jogadores · OVR médio $avg",
+            "OVR médio $avg",
             style = PmType.meta,
             color = tokens.textSecondary.toComposeColor(),
+            maxLines = 1,
         )
+        Box(
+            Modifier
+                .width(64.dp)
+                .height(5.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(tokens.surfaceElevated.toComposeColor()),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth((avg / 100f).coerceIn(0f, 1f))
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(tone),
+            )
+        }
+        if (best != null) {
+            Text(
+                "melhor: ${best.row.name} ${best.row.overall}",
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
+        val out = players.count { it.row.unavailableReason != null }
+        if (out > 0) {
+            StatusPillPm("$out fora", PillTonePm.WARNING)
+        }
     }
 }
 
@@ -864,6 +946,7 @@ private fun SquadColumnHeaderPm(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        Spacer(Modifier.width(4.dp))
         HeaderCellPm("POS", SquadSortPm.POSITION, sort, Modifier.width(52.dp), onSort)
         // Espaço da miniface da linha (36dp) para alinhar as colunas.
         Box(Modifier.width(36.dp))
@@ -875,10 +958,10 @@ private fun SquadColumnHeaderPm(
         )
         when (view) {
             SquadViewPm.GENERAL -> {
-                HeaderCellPm("IDADE", SquadSortPm.AGE, sort, Modifier.width(52.dp), onSort)
+                HeaderCellPm("IDADE", SquadSortPm.AGE, sort, Modifier.width(44.dp), onSort)
                 HeaderCellPm("COND", null, sort, Modifier.width(52.dp), onSort)
                 HeaderCellPm("MORAL", null, sort, Modifier.width(56.dp), onSort)
-                HeaderCellPm("POT", null, sort, Modifier.width(44.dp), onSort)
+                HeaderCellPm("POT", null, sort, Modifier.width(58.dp), onSort)
             }
             SquadViewPm.FORM -> {
                 HeaderCellPm("FORMA", SquadSortPm.FORM, sort, Modifier.width(60.dp), onSort)
@@ -910,7 +993,18 @@ private fun HeaderCellPm(
     if (sortKey != null) {
         cell = cell.clickable { onSort(sortKey) }
     }
-    Box(cell, contentAlignment = Alignment.Center) {
+    Box(
+        cell
+            .clip(RoundedCornerShape(999.dp))
+            .background(
+                if (active) {
+                    tokens.accent.toComposeColor().copy(alpha = 0.16f)
+                } else {
+                    Color.Transparent
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
         Text(
             if (active) "$label ▾" else label,
             style = PmType.meta,
@@ -929,25 +1023,40 @@ private fun HeaderCellPm(
 private fun SquadLineRowPm(
     line: SquadLinePm,
     view: SquadViewPm,
+    seasonYear: Int,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val tokens = LocalTokens.current
     val row = line.row
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(tokens.surface.toComposeColor())
             .border(
                 1.dp,
-                tokens.border.toComposeColor(),
+                when {
+                    row.unavailableReason != null ->
+                        tokens.warning.toComposeColor().copy(alpha = 0.65f)
+                    row.inStartingXi ->
+                        tokens.accent.toComposeColor().copy(alpha = 0.55f)
+                    else -> tokens.border.toComposeColor()
+                },
                 RoundedCornerShape(10.dp),
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 5.dp),
+            .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        Box(
+            Modifier
+                .width(4.dp)
+                .height(36.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(sectorColor(row.position)),
+        )
         Box(Modifier.width(52.dp), contentAlignment = Alignment.Center) {
             PositionChipPm(row.position)
         }
@@ -960,44 +1069,82 @@ private fun SquadLineRowPm(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            val meta = listOfNotNull(
-                row.nationalityCode,
-                if (row.inStartingXi) "titular" else null,
-                if (row.onBench) "banco" else null,
-                if (line.listed) "listado" else null,
-                row.unavailableReason,
-            ).joinToString(" · ")
-            Text(
-                meta,
-                style = PmType.meta,
-                color = if (row.unavailableReason != null) {
-                    tokens.warning.toComposeColor()
-                } else {
-                    tokens.textSecondary.toComposeColor()
-                },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Text(
+                    row.nationalityCode,
+                    style = PmType.meta,
+                    color = tokens.textSecondary.toComposeColor(),
+                    maxLines = 1,
+                )
+                when {
+                    row.inStartingXi -> StatusPillPm("TITULAR", PillTonePm.ACCENT)
+                    row.onBench -> StatusPillPm("BANCO", PillTonePm.NEUTRAL)
+                }
+                val pot = line.potential
+                if (row.age <= 21 && pot != null && pot - row.overall >= 5) {
+                    StatusPillPm(
+                        "PROMESSA +${pot - row.overall}",
+                        PillTonePm.SUCCESS,
+                    )
+                }
+                if (line.listed) {
+                    StatusPillPm("LISTADO", PillTonePm.WARNING)
+                }
+                row.unavailableReason?.let { reason ->
+                    StatusPillPm(
+                        reason.uppercase(),
+                        PillTonePm.ERROR,
+                        Modifier.weight(1f, fill = false),
+                    )
+                }
+            }
         }
         when (view) {
             SquadViewPm.GENERAL -> {
-                NumberCellPm(row.age.toString(), 52.dp)
+                NumberCellPm(row.age.toString(), 44.dp)
                 BarCellPm(row.fitness, 52.dp)
                 BarCellPm(row.morale, 56.dp)
-                NumberCellPm(line.potential?.toString() ?: "—", 44.dp)
+                val pot = line.potential
+                NumberCellPm(
+                    when {
+                        pot == null -> "—"
+                        pot > row.overall -> "$pot ▲${pot - row.overall}"
+                        pot < row.overall -> "$pot ▼${row.overall - pot}"
+                        else -> pot.toString()
+                    },
+                    58.dp,
+                    color = when {
+                        pot == null -> null
+                        pot > row.overall -> tokens.success.toComposeColor()
+                        pot < row.overall -> tokens.warning.toComposeColor()
+                        else -> null
+                    },
+                )
             }
             SquadViewPm.FORM -> {
                 BarCellPm(row.form, 60.dp)
                 NumberCellPm(line.minutes.toString(), 56.dp)
                 NumberCellPm("${line.goals}/${line.assists}", 56.dp)
-                NumberCellPm(line.ratingText, 56.dp)
+                RatingPillPm(line.ratingText, line.ratingSort)
             }
             SquadViewPm.CONTRACT -> {
                 NumberCellPm(
                     line.marketValueEur?.let { eur(it) } ?: "—",
                     92.dp,
                 )
-                NumberCellPm(line.contractUntil?.toString() ?: "—", 56.dp)
+                val until = line.contractUntil
+                NumberCellPm(
+                    until?.toString() ?: "—",
+                    56.dp,
+                    color = if (until != null && until <= seasonYear + 1) {
+                        tokens.warning.toComposeColor()
+                    } else {
+                        null
+                    },
+                )
                 NumberCellPm(
                     line.weeklyWageEur?.let { eur(it) } ?: "—",
                     92.dp,
@@ -1042,5 +1189,155 @@ private fun BarCellPm(value: Int, width: androidx.compose.ui.unit.Dp) {
             textAlign = TextAlign.Center,
         )
         ConditionBar(value, Modifier.width(width - 8.dp))
+    }
+}
+
+/** Nota média como selo colorido (família de badges do antigo). */
+@Composable
+private fun RatingPillPm(text: String, rating: Double) {
+    val tokens = LocalTokens.current
+    Box(Modifier.width(56.dp), contentAlignment = Alignment.Center) {
+        if (rating < 0) {
+            Text(
+                "—",
+                style = PmType.tableNumber,
+                color = tokens.textSecondary.toComposeColor(),
+            )
+        } else {
+            val tone = valueColor((rating * 10).toInt().coerceIn(0, 100))
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(tone.copy(alpha = 0.18f))
+                    .border(1.dp, tone.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    text,
+                    style = PmType.tableNumber,
+                    color = tone,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+/** Faixa de disponibilidade do elenco: gauge animado + exceções reais,
+ * na mesma linha que antes era só texto (altura do cabeçalho intacta). */
+@Composable
+private fun SquadHealthStripPm(
+    available: Int,
+    total: Int,
+    label: String,
+    alert: Boolean,
+) {
+    val tokens = LocalTokens.current
+    val fraction = if (total == 0) 1f else available.toFloat() / total
+    val animated by animateFloatAsState(
+        targetValue = fraction,
+        animationSpec = tween(450),
+        label = "squadAvailability",
+    )
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            Modifier
+                .width(72.dp)
+                .height(6.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(tokens.surfaceElevated.toComposeColor()),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth(animated.coerceIn(0f, 1f))
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(
+                        if (alert) {
+                            tokens.warning.toComposeColor()
+                        } else {
+                            tokens.success.toComposeColor()
+                        },
+                    ),
+            )
+        }
+        Text(
+            "$available/$total disp. · $label",
+            style = PmType.meta,
+            color = if (alert) {
+                tokens.warning.toComposeColor()
+            } else {
+                tokens.textSecondary.toComposeColor()
+            },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** Estado vazio desenhado do antigo: ícone em círculo, título, motivo
+ * real e ação quando existe — nunca lista muda. */
+@Composable
+private fun SquadEmptyPm(
+    title: String,
+    reason: String,
+    modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
+    val tokens = LocalTokens.current
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .clip(RoundedCornerShape(16.dp))
+                .background(tokens.surface.toComposeColor())
+                .border(
+                    1.dp,
+                    tokens.border.toComposeColor(),
+                    RoundedCornerShape(16.dp),
+                )
+                .padding(horizontal = 24.dp, vertical = 18.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(
+                        tokens.accent.toComposeColor().copy(alpha = 0.14f),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (actionLabel != null) {
+                        Icons.Filled.PersonSearch
+                    } else {
+                        Icons.Filled.Groups
+                    },
+                    contentDescription = null,
+                    tint = tokens.accent.toComposeColor(),
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+            Text(
+                title,
+                style = PmType.blockTitle,
+                color = tokens.textPrimary.toComposeColor(),
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                reason,
+                style = PmType.body,
+                color = tokens.textSecondary.toComposeColor(),
+                textAlign = TextAlign.Center,
+            )
+            if (actionLabel != null && onAction != null) {
+                SecondaryButton(actionLabel, onClick = onAction)
+            }
+        }
     }
 }

@@ -1,5 +1,7 @@
 package com.kaiser.promanager.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,9 +15,21 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.EventAvailable
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.SportsSoccer
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,6 +43,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kaiser.promanager.core.market.MarketEngine
@@ -68,13 +84,16 @@ fun FullPlayerProfileScreen(holder: AppHolder, playerId: PlayerId) {
     val context = holder.readContext()
     val world = holder.world
     if (context == null || world == null) {
-        EmptyState("Sem carreira aberta.")
+        ProfileEmptyPm("Sem carreira aberta", "Abra uma carreira para ver o perfil.")
         return
     }
     val viewerClubId = holder.userClubId
         ?: world.career.players[playerId]?.clubId
     if (viewerClubId == null) {
-        EmptyState("Perfil indisponível sem clube de referência.")
+        ProfileEmptyPm(
+            "Perfil indisponível",
+            "Sem clube de referência para montar a leitura do jogador.",
+        )
         return
     }
     val profile = remember(world, playerId) {
@@ -91,7 +110,10 @@ fun FullPlayerProfileScreen(holder: AppHolder, playerId: PlayerId) {
             Modifier.fillMaxSize().padding(PmLayout.edgeInset),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            EmptyState("Jogador não encontrado nesta carreira.")
+            ProfileEmptyPm(
+                "Jogador não encontrado",
+                "Ele não está nesta carreira (transferido ou aposentado).",
+            )
             SecondaryButton("Voltar") { holder.fullProfilePlayerId = null }
         }
         return
@@ -114,6 +136,8 @@ fun FullPlayerProfileScreen(holder: AppHolder, playerId: PlayerId) {
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
+                            sectorColor(profile.position)
+                                .copy(alpha = 0.28f),
                             tokens.surfaceElevated.toComposeColor(),
                             tokens.surface.toComposeColor(),
                         ),
@@ -124,14 +148,14 @@ fun FullPlayerProfileScreen(holder: AppHolder, playerId: PlayerId) {
                     tokens.accent.toComposeColor().copy(alpha = 0.45f),
                     RoundedCornerShape(16.dp),
                 )
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                GeneratedMiniface(profile.name, 84.dp)
+                GeneratedMiniface(profile.name, 76.dp)
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -166,36 +190,59 @@ fun FullPlayerProfileScreen(holder: AppHolder, playerId: PlayerId) {
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                profile.clubName ?: "Agente livre",
-                style = PmType.bodyStrong,
-                color = tokens.textPrimary.toComposeColor(),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            profile.unavailableReason?.let { reason ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                CrestSlot(
+                    name = profile.clubName ?: "Agente livre",
+                    primaryColor = clubPrimaryColor(holder, profile.clubId),
+                    size = 28.dp,
+                    modifier = Modifier,
+                )
                 Text(
-                    reason,
+                    profile.clubName ?: "Agente livre",
                     style = PmType.bodyStrong,
-                    color = tokens.warning.toComposeColor(),
-                    maxLines = 2,
+                    color = tokens.textPrimary.toComposeColor(),
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                StatusPillPm(
+                    if (profile.ownClub) "SEU ELENCO" else "OUTRO CLUBE",
+                    if (profile.ownClub) {
+                        PillTonePm.ACCENT
+                    } else {
+                        PillTonePm.NEUTRAL
+                    },
+                )
+                profile.squadRole?.takeIf { profile.ownClub }?.let { role ->
+                    StatusPillPm(
+                        role.uppercase(),
+                        PillTonePm.SUCCESS,
+                        Modifier.weight(1f, fill = false),
+                    )
+                }
+            }
+            profile.unavailableReason?.let { reason ->
+                StatusPillPm(
+                    reason.uppercase(),
+                    PillTonePm.ERROR,
+                    Modifier.fillMaxWidth(),
                 )
             }
             Spacer(Modifier.weight(1f))
+            PotentialGaugePm(profile)
             DetailLine(
                 "Valor de mercado",
                 profile.marketValueEur?.let { eur(it) },
             )
-            if (profile.ownClub) {
-                DetailLine("Potencial", profile.potential?.toString())
-                DetailLine("Papel no elenco", profile.squadRole)
-            } else {
-                val estimate = profile.estimatedPotential
-                DetailLine(
-                    "Potencial estimado",
-                    estimate?.let { "${it.low}–${it.high}" },
-                )
+            if (!profile.ownClub) {
                 DetailLine(
                     "Confiança do scout",
                     profile.estimateConfidence?.toString(),
@@ -217,11 +264,15 @@ fun FullPlayerProfileScreen(holder: AppHolder, playerId: PlayerId) {
                 modifier = Modifier.fillMaxWidth(),
             )
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                when (tab) {
-                    ProfileTab.OVERVIEW -> ProfileOverviewPm(profile)
-                    ProfileTab.ATTRIBUTES -> ProfileAttributesPm(profile)
-                    ProfileTab.SEASON -> ProfileSeasonPm(profile)
-                    ProfileTab.CONTRACT -> ProfileContractPm(profile)
+                AnimatedScreen(key = tab) {
+                    when (tab) {
+                        ProfileTab.OVERVIEW -> ProfileOverviewPm(profile)
+                        ProfileTab.ATTRIBUTES -> ProfileAttributesPm(profile)
+                        ProfileTab.SEASON -> ProfileSeasonPm(profile)
+                        ProfileTab.CONTRACT -> ProfileContractPm(
+                            profile, context.today.year,
+                        )
+                    }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -293,6 +344,7 @@ private fun ProfileTilePm(
     modifier: Modifier = Modifier,
     barValue: Int? = null,
     note: String? = null,
+    icon: ImageVector? = null,
 ) {
     val tokens = LocalTokens.current
     Column(
@@ -300,16 +352,29 @@ private fun ProfileTilePm(
             .clip(RoundedCornerShape(12.dp))
             .background(tokens.surface.toComposeColor())
             .border(1.dp, tokens.border.toComposeColor(), RoundedCornerShape(12.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        Text(
-            label,
-            style = PmType.meta,
-            color = tokens.textSecondary.toComposeColor(),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            if (icon != null) {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    tint = tokens.accent.toComposeColor(),
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+            Text(
+                label,
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         Text(
             value,
             style = PmType.bigNumber,
@@ -348,19 +413,23 @@ private fun ProfileOverviewPm(profile: ProfileModel) {
                     } else {
                         "faixa, não valor exato"
                     },
+                    icon = Icons.Filled.TrendingUp,
                 )
                 ProfileTilePm(
                     label = "Confiança do scout",
                     value = profile.estimateConfidence?.toString() ?: "—",
                     modifier = Modifier.weight(1f),
                     barValue = profile.estimateConfidence,
+                    icon = Icons.Filled.Visibility,
                 )
                 ProfileTilePm(
                     label = "Valor de mercado",
                     value = profile.marketValueEur?.let { eur(it) } ?: "—",
                     modifier = Modifier.weight(1f),
+                    icon = Icons.Filled.Payments,
                 )
             }
+            ScoutVerdictPm(profile)
             Text(
                 if (profile.estimatedPotential == null) {
                     "Sem estimativa do scout. Peça um relatório abaixo " +
@@ -392,18 +461,21 @@ private fun ProfileOverviewPm(profile: ProfileModel) {
                         else -> "no teto do OVR atual"
                     }
                 },
+                icon = Icons.Filled.TrendingUp,
             )
             ProfileTilePm(
                 label = "Forma (0–100)",
                 value = profile.form?.toString() ?: "—",
                 modifier = Modifier.weight(1f),
                 barValue = profile.form,
+                icon = Icons.Filled.Star,
             )
             ProfileTilePm(
                 label = "Moral (0–100)",
                 value = profile.morale?.toString() ?: "—",
                 modifier = Modifier.weight(1f),
                 barValue = profile.morale,
+                icon = Icons.Filled.Favorite,
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -412,31 +484,33 @@ private fun ProfileOverviewPm(profile: ProfileModel) {
                 value = profile.fitness?.toString() ?: "—",
                 modifier = Modifier.weight(1f),
                 barValue = profile.fitness,
+                icon = Icons.Filled.EventAvailable,
             )
             ProfileTilePm(
                 label = "Fadiga acumulada",
                 value = profile.fatigue?.toString() ?: "—",
                 modifier = Modifier.weight(1f),
-                note = "sobe com minutos e carga",
+                // Barra invertida: cheia = descansado (cor semântica
+                // certa); o número continua sendo a fadiga real.
+                barValue = profile.fatigue?.let { (100 - it).coerceIn(0, 100) },
+                note = "barra = descanso restante",
             )
             ProfileTilePm(
                 label = "Familiaridade tática (0–100)",
                 value = profile.tacticalFamiliarity?.toString() ?: "—",
                 modifier = Modifier.weight(1f),
                 barValue = profile.tacticalFamiliarity,
+                icon = Icons.Filled.Psychology,
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ProfileTilePm(
-                label = "Papel no elenco",
-                value = profile.squadRole ?: "—",
-                modifier = Modifier.weight(1f),
-            )
-            ProfileTilePm(
                 label = "Valor de mercado",
                 value = profile.marketValueEur?.let { eur(it) } ?: "—",
-                modifier = Modifier.weight(2f),
+                modifier = Modifier.weight(1f),
+                icon = Icons.Filled.Payments,
             )
+            OwnVerdictPm(profile, Modifier.weight(2f))
         }
     }
 }
@@ -496,6 +570,11 @@ private fun HexRadarPm(axes: List<RadarAxisPm>, modifier: Modifier = Modifier) {
     val tokens = LocalTokens.current
     val gridColor = tokens.border.toComposeColor()
     val accent = tokens.accent.toComposeColor()
+    val grow by animateFloatAsState(
+        targetValue = 1f,
+        animationSpec = tween(550),
+        label = "hexRadarGrow",
+    )
     Box(modifier = modifier) {
         Canvas(Modifier.fillMaxSize().padding(18.dp)) {
             if (axes.size < 3) return@Canvas
@@ -525,8 +604,12 @@ private fun HexRadarPm(axes: List<RadarAxisPm>, modifier: Modifier = Modifier) {
             axes.indices.forEach { index ->
                 drawLine(gridColor, center, point(index, 1f), strokeWidth = 1f)
             }
-            val highFractions = axes.map { (it.high / 100f).coerceIn(0f, 1f) }
-            val lowFractions = axes.map { (it.low / 100f).coerceIn(0f, 1f) }
+            val highFractions = axes.map {
+                (it.high / 100f).coerceIn(0f, 1f) * grow
+            }
+            val lowFractions = axes.map {
+                (it.low / 100f).coerceIn(0f, 1f) * grow
+            }
             drawPath(polygon(highFractions), accent.copy(alpha = 0.28f))
             if (lowFractions != highFractions) {
                 drawPath(
@@ -580,14 +663,42 @@ private fun ProfileAttributesPm(profile: ProfileModel) {
     if (profile.ownClub) {
         val attributes = profile.attributes.orEmpty()
         if (attributes.isEmpty()) {
-            EmptyState("Atributos não disponíveis para este jogador.")
+            ProfileEmptyPm(
+                "Atributos indisponíveis",
+                "O núcleo não expõe atributos deste jogador agora.",
+            )
             return
         }
-        Row(
+        Column(
             Modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            HexRadarPm(axes, Modifier.width(232.dp).fillMaxHeight())
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Pontos fortes:",
+                    style = PmType.meta,
+                    color = tokens.textSecondary.toComposeColor(),
+                )
+                attributes.entries.sortedByDescending { it.value }
+                    .take(3).forEach { (name, value) ->
+                        StatusPillPm(
+                            "${attributePt(name)} $value",
+                            when {
+                                value >= 65 -> PillTonePm.SUCCESS
+                                value >= 40 -> PillTonePm.WARNING
+                                else -> PillTonePm.ERROR
+                            },
+                        )
+                    }
+            }
+            Row(
+                Modifier.weight(1f).fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                HexRadarPm(axes, Modifier.width(232.dp).fillMaxHeight())
             Column(
                 Modifier.weight(1f).fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(5.dp),
@@ -610,6 +721,7 @@ private fun ProfileAttributesPm(profile: ProfileModel) {
                             }
                         }
                     }
+                }
             }
         }
         return
@@ -630,9 +742,9 @@ private fun ProfileAttributesPm(profile: ProfileModel) {
             overflow = TextOverflow.Ellipsis,
         )
         if (estimated.isEmpty()) {
-            EmptyState(
-                "Sem estimativa ainda. Observe o jogador com um " +
-                    "olheiro para estreitar as faixas.",
+            ProfileEmptyPm(
+                "Sem estimativa ainda",
+                "Observe o jogador com um olheiro para estreitar as faixas.",
             )
         } else {
             Row(
@@ -702,18 +814,23 @@ private fun RangeBarRowPm(
         ) {
             val start = (low.coerceIn(0, 100)) / 100f
             val end = (high.coerceIn(0, 100)) / 100f
+            val animatedEnd by animateFloatAsState(
+                targetValue = end,
+                animationSpec = tween(500),
+                label = "rangeBarEnd",
+            )
             Box(
                 Modifier
-                    .fillMaxWidth(end)
-                    .height(7.dp)
-                    .padding(start = 0.dp),
+                    .fillMaxWidth(animatedEnd)
+                    .height(7.dp),
             ) {
                 Box(
                     Modifier
                         .fillMaxHeight()
                         .fillMaxWidth(
-                            if (end > 0f) {
-                                ((end - start) / end).coerceIn(0f, 1f)
+                            if (animatedEnd > 0f) {
+                                ((animatedEnd - start) / animatedEnd)
+                                    .coerceIn(0f, 1f)
                             } else {
                                 0f
                             },
@@ -743,16 +860,19 @@ private fun ProfileSeasonPm(profile: ProfileModel) {
                 label = "Jogos na temporada",
                 value = profile.seasonAppearances?.toString() ?: "—",
                 modifier = Modifier.weight(1f),
+                icon = Icons.Filled.EventAvailable,
             )
             ProfileTilePm(
                 label = "Gols",
                 value = profile.seasonGoals?.toString() ?: "—",
                 modifier = Modifier.weight(1f),
+                icon = Icons.Filled.SportsSoccer,
             )
             ProfileTilePm(
                 label = "Assistências",
                 value = profile.seasonAssists?.toString() ?: "—",
                 modifier = Modifier.weight(1f),
+                icon = Icons.Filled.Groups,
             )
             ProfileTilePm(
                 label = "Nota média",
@@ -760,7 +880,49 @@ private fun ProfileSeasonPm(profile: ProfileModel) {
                     PtBrFormat.decimal2(it)
                 } ?: "—",
                 modifier = Modifier.weight(1f),
+                icon = Icons.Filled.Star,
             )
+        }
+        val apps = profile.seasonAppearances ?: 0
+        val involvements = (profile.seasonGoals ?: 0) +
+            (profile.seasonAssists ?: 0)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ProfileTilePm(
+                label = "Participações em gol (G+A)",
+                value = involvements.toString(),
+                modifier = Modifier.weight(1f),
+                icon = Icons.Filled.TrendingUp,
+            )
+            ProfileTilePm(
+                label = "G+A por jogo",
+                value = if (apps > 0) {
+                    PtBrFormat.decimal2(involvements.toDouble() / apps)
+                } else {
+                    "—"
+                },
+                modifier = Modifier.weight(1f),
+            )
+            Column(
+                Modifier.weight(2f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                val rating = profile.averageRating
+                if (rating != null) {
+                    GaugeBar(
+                        label = "Nota média na escala 0–10",
+                        fraction = (rating / 10.0).toFloat()
+                            .coerceIn(0f, 1f),
+                        valueLabel = PtBrFormat.decimal2(rating),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    Text(
+                        "Sem nota média: nenhum jogo avaliado ainda.",
+                        style = PmType.body,
+                        color = tokens.textSecondary.toComposeColor(),
+                    )
+                }
+            }
         }
         Text(
             "Números da temporada corrente nesta carreira. Histórico " +
@@ -773,7 +935,7 @@ private fun ProfileSeasonPm(profile: ProfileModel) {
 }
 
 @Composable
-private fun ProfileContractPm(profile: ProfileModel) {
+private fun ProfileContractPm(profile: ProfileModel, seasonYear: Int) {
     val tokens = LocalTokens.current
     if (!profile.ownClub) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -782,6 +944,7 @@ private fun ProfileContractPm(profile: ProfileModel) {
                     label = "Valor de mercado",
                     value = profile.marketValueEur?.let { eur(it) } ?: "—",
                     modifier = Modifier.weight(1f),
+                    icon = Icons.Filled.Payments,
                 )
                 ProfileTilePm(
                     label = "Clube atual",
@@ -804,17 +967,43 @@ private fun ProfileContractPm(profile: ProfileModel) {
                 label = "Salário semanal",
                 value = profile.weeklyWageEur?.let { eur(it) } ?: "—",
                 modifier = Modifier.weight(1f),
+                icon = Icons.Filled.Payments,
+                note = profile.weeklyWageEur?.let {
+                    "${eur(it * 52)}/ano"
+                },
             )
             ProfileTilePm(
                 label = "Contrato até a temporada",
                 value = profile.contractUntilSeasonYear?.toString() ?: "—",
                 modifier = Modifier.weight(1f),
+                icon = Icons.Filled.EventAvailable,
             )
             ProfileTilePm(
                 label = "Valor de mercado",
                 value = profile.marketValueEur?.let { eur(it) } ?: "—",
                 modifier = Modifier.weight(1f),
+                icon = Icons.Filled.TrendingUp,
             )
+        }
+        val until = profile.contractUntilSeasonYear
+        if (until != null) {
+            val remaining = (until - seasonYear).coerceAtLeast(0)
+            GaugeBar(
+                label = "Tempo de contrato restante",
+                fraction = (remaining / 5f).coerceIn(0f, 1f),
+                valueLabel = when (remaining) {
+                    0 -> "acaba nesta temporada"
+                    1 -> "mais 1 temporada"
+                    else -> "mais $remaining temporadas"
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (remaining <= 1) {
+                StatusPillPm(
+                    "RENOVAÇÃO URGENTE: risco de sair de graça",
+                    PillTonePm.WARNING,
+                )
+            }
         }
         Text(
             "Renovar abre a proposta de novo salário e anos; o jogador " +
@@ -898,6 +1087,28 @@ private fun RenewPlayerDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    GeneratedMiniface(playerName, 48.dp)
+                    Column {
+                        Text(
+                            playerName,
+                            style = PmType.bodyStrong,
+                            color = tokens.textPrimary.toComposeColor(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            "Atual: ${eur(currentWageEur)}/semana · " +
+                                "${eur(currentWageEur * 52)}/ano",
+                            style = PmType.meta,
+                            color = tokens.textSecondary.toComposeColor(),
+                            maxLines = 1,
+                        )
+                    }
+                }
                 PmTextField(
                     "Novo salário semanal (€)", wageText, numeric = true,
                 ) { wageText = it.filter { ch -> ch.isDigit() } }
@@ -906,9 +1117,40 @@ private fun RenewPlayerDialog(
                     onMinus = { years = (years - 1).coerceAtLeast(1) },
                     onPlus = { years = (years + 1).coerceAtMost(5) },
                 )
+                val proposed = wageText.toLongOrNull() ?: currentWageEur
+                val deltaPct = if (currentWageEur > 0) {
+                    ((proposed - currentWageEur) * 100 / currentWageEur)
+                } else {
+                    0L
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    StatusPillPm(
+                        "${eur(proposed * 52)}/ano",
+                        PillTonePm.ACCENT,
+                    )
+                    StatusPillPm(
+                        when {
+                            deltaPct > 0 -> "+$deltaPct% sobre o atual"
+                            deltaPct < 0 -> "$deltaPct% sob o atual"
+                            else -> "mesmo salário"
+                        },
+                        when {
+                            deltaPct > 0 -> PillTonePm.WARNING
+                            deltaPct < 0 -> PillTonePm.SUCCESS
+                            else -> PillTonePm.NEUTRAL
+                        },
+                    )
+                    StatusPillPm(
+                        "custo total ${eur(proposed * 52 * years)}",
+                        PillTonePm.NEUTRAL,
+                    )
+                }
                 Text(
-                    "Atual: ${eur(currentWageEur)}/semana. O jogador pode " +
-                        "recusar; a margem salarial é conferida pelo núcleo.",
+                    "O jogador pode recusar; a margem salarial é " +
+                        "conferida pelo núcleo.",
                     style = PmType.meta,
                     color = tokens.textSecondary.toComposeColor(),
                 )
@@ -959,4 +1201,238 @@ private fun attributePt(name: String): String = when (name) {
     "penalties" -> "Pênaltis"
     "freeKicks", "free_kicks" -> "Bola parada"
     else -> name.replaceFirstChar { it.uppercase() }
+}
+
+/**
+ * Gauge OVR → potencial no hero (escala 40–100): próprio clube mostra
+ * o potencial exato; alheio, só o segmento da faixa estimada — o
+ * marcador é sempre o overall exato, verdade nunca vaza.
+ */
+@Composable
+private fun PotentialGaugePm(profile: ProfileModel) {
+    val tokens = LocalTokens.current
+    fun fraction(value: Int): Float =
+        ((value - 40).coerceIn(0, 60)) / 60f
+    val own = profile.potential
+    val estimate = profile.estimatedPotential
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                if (profile.ownClub) "OVR → potencial" else "OVR → potencial est.",
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+                maxLines = 1,
+            )
+            Text(
+                when {
+                    profile.ownClub -> own?.let {
+                        "${profile.overall} → $it"
+                    } ?: "${profile.overall} → —"
+                    estimate != null ->
+                        "${profile.overall} → ${estimate.low}–${estimate.high}"
+                    else -> "${profile.overall} → sem estimativa"
+                },
+                style = PmType.tableNumber,
+                color = tokens.textPrimary.toComposeColor(),
+                maxLines = 1,
+            )
+        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(tokens.surfaceElevated.toComposeColor()),
+        ) {
+            val target = when {
+                profile.ownClub -> own?.let { fraction(it) } ?: 0f
+                estimate != null -> fraction(estimate.high)
+                else -> 0f
+            }
+            val animated by animateFloatAsState(
+                targetValue = target,
+                animationSpec = tween(500),
+                label = "potentialGauge",
+            )
+            Box(
+                Modifier
+                    .fillMaxWidth(animated.coerceIn(0f, 1f))
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                tokens.accent.toComposeColor()
+                                    .copy(alpha = 0.45f),
+                                tokens.success.toComposeColor(),
+                            ),
+                        ),
+                    ),
+            )
+            if (!profile.ownClub && estimate != null) {
+                // Início da faixa: tudo antes dele é incerteza, não ganho.
+                Box(
+                    Modifier
+                        .fillMaxWidth(fraction(estimate.low))
+                        .fillMaxHeight()
+                        .background(
+                            tokens.surfaceElevated.toComposeColor()
+                                .copy(alpha = 0.55f),
+                        ),
+                )
+            }
+            Box(
+                Modifier
+                    .fillMaxWidth(fraction(profile.overall))
+                    .fillMaxHeight(),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Box(
+                    Modifier
+                        .width(3.dp)
+                        .fillMaxHeight()
+                        .background(tokens.textPrimary.toComposeColor()),
+                )
+            }
+        }
+    }
+}
+
+/** Veredito do scout: anel de confiança + leitura da faixa (só faixa). */
+@Composable
+private fun ScoutVerdictPm(profile: ProfileModel) {
+    val tokens = LocalTokens.current
+    val confidence = profile.estimateConfidence
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(tokens.surface.toComposeColor())
+            .border(1.dp, tokens.border.toComposeColor(), RoundedCornerShape(12.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        RingGauge(
+            fraction = (confidence ?: 0) / 100f,
+            centerLabel = confidence?.toString() ?: "—",
+            size = 64.dp,
+            modifier = Modifier,
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                when {
+                    confidence == null -> "Sem leitura do scout"
+                    confidence >= 75 -> "Leitura confiável"
+                    confidence >= 45 -> "Leitura parcial"
+                    else -> "Leitura inicial"
+                },
+                style = PmType.bodyStrong,
+                color = tokens.textPrimary.toComposeColor(),
+            )
+            Text(
+                profile.estimatedPotential?.let { range ->
+                    "Potencial entre ${range.low} e ${range.high} " +
+                        "(largura ${range.high - range.low}); observar " +
+                        "estreita a faixa."
+                } ?: "Peça um relatório para estimar potencial e atributos.",
+                style = PmType.body,
+                color = tokens.textSecondary.toComposeColor(),
+            )
+        }
+    }
+}
+
+/** Faixa-veredito do próprio jogador: o elo mais fraco real entre
+ * forma/moral/condição/familiaridade, nomeado — sem número inventado. */
+@Composable
+private fun OwnVerdictPm(profile: ProfileModel, modifier: Modifier = Modifier) {
+    val tokens = LocalTokens.current
+    val metrics = listOfNotNull(
+        profile.form?.let { "forma" to it },
+        profile.morale?.let { "moral" to it },
+        profile.fitness?.let { "condição física" to it },
+        profile.tacticalFamiliarity?.let { "familiaridade tática" to it },
+    )
+    if (metrics.isEmpty()) return
+    val weakest = metrics.minByOrNull { it.second } ?: return
+    val strongest = metrics.maxByOrNull { it.second } ?: return
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(tokens.surface.toComposeColor())
+            .border(1.dp, tokens.border.toComposeColor(), RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Icon(
+            Icons.Filled.Psychology,
+            contentDescription = null,
+            tint = tokens.accent.toComposeColor(),
+            modifier = Modifier.size(18.dp),
+        )
+        Text(
+            "Ponto forte: ${strongest.first} ${strongest.second} · " +
+                "atenção: ${weakest.first} ${weakest.second}",
+            style = PmType.body,
+            color = tokens.textPrimary.toComposeColor(),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** Estado vazio desenhado do perfil: ícone, título e motivo real. */
+@Composable
+private fun ProfileEmptyPm(title: String, reason: String) {
+    val tokens = LocalTokens.current
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .clip(RoundedCornerShape(16.dp))
+                .background(tokens.surface.toComposeColor())
+                .border(
+                    1.dp,
+                    tokens.border.toComposeColor(),
+                    RoundedCornerShape(16.dp),
+                )
+                .padding(horizontal = 24.dp, vertical = 18.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(
+                        tokens.accent.toComposeColor().copy(alpha = 0.14f),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Filled.Visibility,
+                    contentDescription = null,
+                    tint = tokens.accent.toComposeColor(),
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+            Text(
+                title,
+                style = PmType.blockTitle,
+                color = tokens.textPrimary.toComposeColor(),
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                reason,
+                style = PmType.body,
+                color = tokens.textSecondary.toComposeColor(),
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
 }

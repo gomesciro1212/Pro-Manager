@@ -1,5 +1,11 @@
 package com.kaiser.promanager.ui
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
@@ -50,6 +57,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
@@ -460,7 +468,16 @@ private fun ScoreBar(
             .fillMaxWidth()
             .height(52.dp)
             .clip(RoundedCornerShape(PmLayout.cardRadius))
-            .background(tokens.surface.toComposeColor())
+            .background(
+                Brush.horizontalGradient(
+                    listOf(
+                        homeColor.copy(alpha = 0.30f),
+                        tokens.surface.toComposeColor(),
+                        tokens.surface.toComposeColor(),
+                        awayColor.copy(alpha = 0.30f),
+                    ),
+                ),
+            )
             .border(1.dp, tokens.border.toComposeColor(), RoundedCornerShape(PmLayout.cardRadius))
             .padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -522,10 +539,27 @@ private fun ScoreBar(
                         maxLines = 1,
                     )
                 }
+                val clockTransition = rememberInfiniteTransition(
+                    label = "clockPulse",
+                )
+                val clockAlpha by clockTransition.animateFloat(
+                    initialValue = 0.72f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(700),
+                        repeatMode = RepeatMode.Reverse,
+                    ),
+                    label = "clockPulseAlpha",
+                )
+                val clockPulse =
+                    if (playing && !finished) clockAlpha else 1f
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(tokens.accent.toComposeColor())
+                        .background(
+                            tokens.accent.toComposeColor()
+                                .copy(alpha = clockPulse),
+                        )
                         .padding(horizontal = 12.dp, vertical = 4.dp),
                 ) {
                     Text(
@@ -1086,20 +1120,41 @@ private fun OverviewView(
                 "Finalizações (${live.homeShortName} × ${live.awayShortName})",
                 "${home.shots} × ${away.shots}",
                 Modifier.weight(1f),
+                homeFraction = tugFraction(
+                    home.shots.toFloat(), away.shots.toFloat(),
+                ),
+                homeColor = homeColor,
+                awayColor = awayColor,
             )
             MiniStatCard(
                 "No alvo", "${home.onTarget} × ${away.onTarget}",
                 Modifier.weight(1f),
+                homeFraction = tugFraction(
+                    home.onTarget.toFloat(), away.onTarget.toFloat(),
+                ),
+                homeColor = homeColor,
+                awayColor = awayColor,
             )
             MiniStatCard(
                 "xG",
                 "${formatDecimal(home.xg)} × ${formatDecimal(away.xg)}",
                 Modifier.weight(1f),
+                homeFraction = tugFraction(
+                    home.xg.toFloat(), away.xg.toFloat(),
+                ),
+                homeColor = homeColor,
+                awayColor = awayColor,
             )
             MiniStatCard(
                 "Cartões",
                 "${home.yellow + home.red} × ${away.yellow + away.red}",
                 Modifier.weight(1f),
+                homeFraction = tugFraction(
+                    (home.yellow + home.red).toFloat(),
+                    (away.yellow + away.red).toFloat(),
+                ),
+                homeColor = homeColor,
+                awayColor = awayColor,
             )
         }
         Row(
@@ -1182,11 +1237,28 @@ private fun OverviewView(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
+                            Box(
+                                Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (reached) {
+                                            tokens.accent.toComposeColor()
+                                        } else {
+                                            tokens.border.toComposeColor()
+                                        },
+                                    )
+                                    .border(
+                                        2.dp,
+                                        tokens.surface.toComposeColor(),
+                                        CircleShape,
+                                    ),
+                            )
                             Text(
                                 "${line.minute}'",
                                 style = PmType.bodyStrong,
                                 color = tokens.accent.toComposeColor(),
-                                modifier = Modifier.width(44.dp),
+                                modifier = Modifier.width(40.dp),
                                 textAlign = TextAlign.End,
                             )
                             Text(
@@ -1208,8 +1280,21 @@ private fun OverviewView(
     }
 }
 
+/** Fração do mandante numa disputa casa×visitante; 0,5 sem dado. */
+private fun tugFraction(home: Float, away: Float): Float {
+    val total = home + away
+    return if (total > 0f) (home / total).coerceIn(0.04f, 0.96f) else 0.5f
+}
+
 @Composable
-private fun MiniStatCard(label: String, value: String, modifier: Modifier) {
+private fun MiniStatCard(
+    label: String,
+    value: String,
+    modifier: Modifier,
+    homeFraction: Float = 0.5f,
+    homeColor: Color? = null,
+    awayColor: Color? = null,
+) {
     val tokens = LocalTokens.current
     Column(
         modifier = modifier
@@ -1233,6 +1318,30 @@ private fun MiniStatCard(label: String, value: String, modifier: Modifier) {
             color = tokens.textPrimary.toComposeColor(),
             maxLines = 1,
         )
+        if (homeColor != null && awayColor != null) {
+            val animated by animateFloatAsState(
+                targetValue = homeFraction,
+                animationSpec = tween(550),
+                label = "miniStatTug",
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(5.dp)
+                    .clip(RoundedCornerShape(999.dp)),
+            ) {
+                Box(
+                    Modifier.weight(animated.coerceAtLeast(0.01f))
+                        .fillMaxHeight()
+                        .background(homeColor),
+                )
+                Box(
+                    Modifier.weight((1f - animated).coerceAtLeast(0.01f))
+                        .fillMaxHeight()
+                        .background(awayColor),
+                )
+            }
+        }
     }
 }
 
@@ -1401,8 +1510,18 @@ private fun StatComparisonRow(
 ) {
     val tokens = LocalTokens.current
     val maxValue = maxOf(homeValue, awayValue)
-    val homeRatio = if (maxValue > 0f) homeValue / maxValue else 0f
-    val awayRatio = if (maxValue > 0f) awayValue / maxValue else 0f
+    val homeTarget = if (maxValue > 0f) homeValue / maxValue else 0f
+    val awayTarget = if (maxValue > 0f) awayValue / maxValue else 0f
+    val homeRatio by animateFloatAsState(
+        targetValue = homeTarget,
+        animationSpec = tween(550),
+        label = "statHomeBar",
+    )
+    val awayRatio by animateFloatAsState(
+        targetValue = awayTarget,
+        animationSpec = tween(550),
+        label = "statAwayBar",
+    )
     fun display(value: Float): String =
         (if (decimal) formatDecimal(value.toDouble()) else value.toInt().toString()) + suffix
     Row(
@@ -1413,7 +1532,11 @@ private fun StatComparisonRow(
         Text(
             display(homeValue),
             style = PmType.bodyStrong,
-            color = tokens.textPrimary.toComposeColor(),
+            color = if (homeValue > awayValue) {
+                homeColor
+            } else {
+                tokens.textPrimary.toComposeColor()
+            },
             modifier = Modifier.width(44.dp),
             textAlign = TextAlign.End,
             maxLines = 1,
@@ -1458,7 +1581,11 @@ private fun StatComparisonRow(
         Text(
             display(awayValue),
             style = PmType.bodyStrong,
-            color = tokens.textPrimary.toComposeColor(),
+            color = if (awayValue > homeValue) {
+                awayColor
+            } else {
+                tokens.textPrimary.toComposeColor()
+            },
             modifier = Modifier.width(44.dp),
             maxLines = 1,
         )
@@ -1552,12 +1679,25 @@ private fun LineupColumn(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            Text(
-                "${team.preset.formation} · ${team.preset.name}",
-                style = PmType.meta,
-                color = tokens.textSecondary.toComposeColor(),
-                maxLines = 1,
-            )
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(teamColor.copy(alpha = 0.22f))
+                    .border(
+                        1.dp, teamColor.copy(alpha = 0.55f),
+                        RoundedCornerShape(999.dp),
+                    )
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    "${team.preset.formation} · ${team.preset.name}",
+                    style = PmType.meta.copy(
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = tokens.textPrimary.toComposeColor(),
+                    maxLines = 1,
+                )
+            }
         }
         Spacer(Modifier.height(6.dp))
         BoxWithConstraints(
@@ -1965,7 +2105,44 @@ private fun TacticsView(
                     )
                     Spacer(Modifier.height(4.dp))
                     if (benchAvailable.isEmpty()) {
-                        EmptyState("Banco vazio: ninguém disponível.")
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(tokens.surface.toComposeColor())
+                                .border(
+                                    1.dp,
+                                    tokens.border.toComposeColor(),
+                                    RoundedCornerShape(10.dp),
+                                )
+                                .padding(
+                                    horizontal = 12.dp, vertical = 10.dp,
+                                ),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement =
+                                Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.SwapHoriz,
+                                contentDescription = null,
+                                tint = tokens.accent.toComposeColor(),
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "Banco vazio",
+                                    style = PmType.bodyStrong,
+                                    color = tokens.textPrimary
+                                        .toComposeColor(),
+                                )
+                                Text(
+                                    "Ninguém disponível para entrar.",
+                                    style = PmType.meta,
+                                    color = tokens.textSecondary
+                                        .toComposeColor(),
+                                )
+                            }
+                        }
                     } else {
                         LazyColumn(
                             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -2066,13 +2243,27 @@ private fun TacticsView(
                         .padding(horizontal = 12.dp, vertical = 5.dp),
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Text(
-                        option.name + if (isCurrent) " · atual" else "",
-                        style = PmType.bodyStrong,
-                        color = tokens.textPrimary.toComposeColor(),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (isCurrent) {
+                            Icon(
+                                imageVector = Icons.Filled.CheckCircle,
+                                contentDescription = "Mentalidade atual",
+                                tint = tokens.accent.toComposeColor(),
+                                modifier = Modifier.size(17.dp),
+                            )
+                        }
+                        Text(
+                            option.name +
+                                if (isCurrent) " · atual" else "",
+                            style = PmType.bodyStrong,
+                            color = tokens.textPrimary.toComposeColor(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     Text(
                         presetShortCostPt(option),
                         style = PmType.meta,
@@ -2097,7 +2288,11 @@ private fun TacticsView(
 @Composable
 private fun CompactGaugeCell(label: String, percent: Int, modifier: Modifier) {
     val tokens = LocalTokens.current
-    val fraction = (percent / 100f).coerceIn(0f, 1f)
+    val fraction by animateFloatAsState(
+        targetValue = (percent / 100f).coerceIn(0f, 1f),
+        animationSpec = tween(550),
+        label = "compactGauge",
+    )
     Column(
         modifier = modifier.height(32.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -2185,6 +2380,14 @@ private fun SelectablePlayerRow(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        if (selected) {
+            Icon(
+                imageVector = Icons.Filled.CheckCircle,
+                contentDescription = "Selecionado",
+                tint = tokens.textOnAccent.toComposeColor(),
+                modifier = Modifier.size(18.dp),
+            )
+        }
         if (overall != null) {
             Text(
                 overall.toString(),
