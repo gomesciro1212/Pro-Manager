@@ -1612,8 +1612,8 @@ internal fun compareMetricsPm(
     ): String = when {
         profile.ownClub -> profile.potential?.toString() ?: "—"
         profile.estimatedPotential != null ->
-            "${profile.estimatedPotential.low}–" +
-                "${profile.estimatedPotential.high} est."
+            profile.estimatedPotential?.let { "${it.low}–${it.high} est." }
+                ?: "sem estimativa"
         else -> "sem estimativa"
     }
     fun potentialFraction(

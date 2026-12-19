@@ -3080,9 +3080,9 @@ fun AcademyScreen(holder: AppHolder) {
                         YouthRowPm(
                             row = row,
                             busy = holder.isBusy,
-                            readyToPromote = proAvgOverall != null &&
-                                row.overall != null &&
-                                row.overall >= proAvgOverall - 3,
+                            readyToPromote = row.overall?.let { overall ->
+                                proAvgOverall?.let { overall >= it - 3 }
+                            } ?: false,
                             onPromote = { promoteCandidate = row },
                             onRelease = {
                                 releaseCandidate = row.playerId to

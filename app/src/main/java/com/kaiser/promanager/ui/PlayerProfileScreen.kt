@@ -1097,8 +1097,8 @@ private fun ProfileSeasonPm(profile: ProfileModel, holder: AppHolder) {
                 profile.ownClub ->
                     profile.potential?.toString() ?: "—"
                 profile.estimatedPotential != null ->
-                    "${profile.estimatedPotential.low}–" +
-                        "${profile.estimatedPotential.high}"
+                    profile.estimatedPotential?.let { "${it.low}–${it.high}" }
+                        ?: "sem estimativa"
                 else -> "sem estimativa"
             },
             delta = profile.potential
