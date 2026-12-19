@@ -1,7 +1,10 @@
 package com.kaiser.promanager.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -478,10 +481,40 @@ private fun ClubSide(
 
 // ------------------------------------------------------------------ elenco
 
+/** Vista da lista do elenco (Pro Soccer): cada vista troca as colunas. */
+private enum class SquadViewPm(val label: String) {
+    GENERAL("Geral"),
+    FORM("Forma"),
+    CONTRACT("Contrato"),
+}
+
+private enum class SquadSortPm {
+    POSITION, OVERALL, AGE, FORM, MINUTES, RATING, VALUE, WAGE,
+}
+
+/** Linha enriquecida do elenco: read model + estado do próprio clube. */
+private data class SquadLinePm(
+    val row: com.kaiser.promanager.core.tactics.SquadRow,
+    val potential: Int?,
+    val fatigue: Int?,
+    val minutes: Int,
+    val goals: Int,
+    val assists: Int,
+    val ratingText: String,
+    val ratingSort: Double,
+    val marketValueEur: Long?,
+    val contractUntil: Int?,
+    val weeklyWageEur: Long?,
+    val listed: Boolean,
+)
+
 /**
- * Elenco: lista + perfil simplificado no painel de detalhe (padrão
- * aprovado). Overall exato + forma; perfil do próprio clube com dados
- * verdadeiros e botão para o perfil completo em abas.
+ * Elenco reaproveitado do Pro Soccer (item 16 do relatório): barra com
+ * meta por exceção (indisponíveis, contratos acabando), vistas
+ * Geral/Forma/Contrato que trocam as colunas, busca, cabeçalho de coluna
+ * tocável que ordena, agrupamento por setor na ordem de posição, linha
+ * com miniface gerada, chip de posição por setor e selo OVR. O perfil
+ * simplificado continua no painel de detalhe do shell.
  */
 @Composable
 fun SquadScreen(holder: AppHolder, detail: (PlayerProfileModel?) -> Unit) {
@@ -495,7 +528,11 @@ fun SquadScreen(holder: AppHolder, detail: (PlayerProfileModel?) -> Unit) {
         SideEffect { detail(null) }
         return
     }
+    val tokens = LocalTokens.current
     var selectedId by remember(clubId) { mutableStateOf<PlayerId?>(null) }
+    var view by remember { mutableStateOf(SquadViewPm.GENERAL) }
+    var sort by remember { mutableStateOf(SquadSortPm.POSITION) }
+    var query by remember { mutableStateOf("") }
     val model = remember(context.world, selectedId) {
         TacticsReadModel.squadScreen(
             career = context.world.career,
@@ -505,28 +542,462 @@ fun SquadScreen(holder: AppHolder, detail: (PlayerProfileModel?) -> Unit) {
             selectedPlayerId = selectedId,
         )
     }
-    if (model.rows.isEmpty()) {
-        EmptyState("O elenco profissional está vazio.")
+    // Projeção da camada app: contrato/temporada/fadiga do próprio clube
+    // (dado exato permitido) sobre as linhas do read model.
+    val lines = remember(context.world, model.rows) {
+        val career = context.world.career
+        model.rows.map { row ->
+            val state = career.players[row.playerId]
+            val base = context.effectivePlayerBases[row.playerId]
+            val stats = state?.stats
+            val rating = if (stats != null && stats.ratedAppearances > 0) {
+                stats.ratingMilliTotal.toDouble() /
+                    stats.ratedAppearances / 1000.0
+            } else {
+                -1.0
+            }
+            SquadLinePm(
+                row = row,
+                potential = state?.currentPotential,
+                fatigue = state?.accumulatedFatigue,
+                minutes = stats?.minutesPlayed ?: 0,
+                goals = stats?.goals ?: 0,
+                assists = stats?.assists ?: 0,
+                ratingText = if (rating < 0) {
+                    "—"
+                } else {
+                    PtBrFormat.decimal2(rating)
+                },
+                ratingSort = rating,
+                marketValueEur = base?.marketValueEur,
+                contractUntil = state?.contract?.untilSeasonYear,
+                weeklyWageEur = state?.contract?.weeklyWageEur,
+                listed = state?.transferListed == true ||
+                    state?.loanListed == true,
+            )
+        }
+    }
+    val visible = remember(lines, sort, query) {
+        val filtered = lines.filter {
+            query.isBlank() ||
+                it.row.name.contains(query.trim(), ignoreCase = true)
+        }
+        when (sort) {
+            SquadSortPm.POSITION -> filtered.sortedWith(
+                compareBy<SquadLinePm> { it.row.position.line.ordinal }
+                    .thenByDescending { it.row.overall },
+            )
+            SquadSortPm.OVERALL ->
+                filtered.sortedByDescending { it.row.overall }
+            SquadSortPm.AGE -> filtered.sortedWith(
+                compareBy<SquadLinePm> { it.row.age }
+                    .thenByDescending { it.row.overall },
+            )
+            SquadSortPm.FORM -> filtered.sortedByDescending { it.row.form }
+            SquadSortPm.MINUTES -> filtered.sortedByDescending { it.minutes }
+            SquadSortPm.RATING ->
+                filtered.sortedByDescending { it.ratingSort }
+            SquadSortPm.VALUE -> filtered.sortedByDescending {
+                it.marketValueEur ?: -1L
+            }
+            SquadSortPm.WAGE -> filtered.sortedByDescending {
+                it.weeklyWageEur ?: -1L
+            }
+        }
+    }
+    val avgOverall = if (lines.isEmpty()) {
+        0
     } else {
-        LazyColumn(modifier = Modifier.fillMaxSize()) {
-            items(model.rows, key = { it.playerId.value }) { row ->
-                PlayerRow(
-                    name = row.name,
-                    meta = "${row.position.labelPt} · ${row.age} anos · " +
-                        row.nationalityCode +
-                        (if (row.inStartingXi) " · titular" else "") +
-                        (if (row.onBench) " · banco" else ""),
-                    overall = row.overall,
-                    secondNumberLabel = "forma",
-                    secondNumber = row.form,
-                    selected = model.selectedProfile?.playerId == row.playerId,
-                    unavailableReason = row.unavailableReason,
-                    onClick = { selectedId = row.playerId },
+        lines.sumOf { it.row.overall } / lines.size
+    }
+    val unavailable = lines.count { it.row.unavailableReason != null }
+    val listed = lines.count { it.listed }
+    val seasonYear = context.today.year
+    val expiring = lines.count {
+        val until = it.contractUntil
+        until != null && until <= seasonYear + 1
+    }
+
+    Column(
+        Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column {
+                Text(
+                    "Elenco · ${lines.size} jogadores · OVR médio $avgOverall",
+                    style = PmType.blockTitle,
+                    color = tokens.textPrimary.toComposeColor(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
+                val exceptions = listOfNotNull(
+                    if (unavailable > 0) {
+                        "$unavailable indisponível(is)"
+                    } else {
+                        null
+                    },
+                    if (expiring > 0) {
+                        "$expiring contrato(s) acabando"
+                    } else {
+                        null
+                    },
+                    if (listed > 0) "$listed listado(s)" else null,
+                )
+                Text(
+                    if (exceptions.isEmpty()) {
+                        "Nenhuma exceção exigindo ação agora."
+                    } else {
+                        exceptions.joinToString(" · ")
+                    },
+                    style = PmType.meta,
+                    color = if (exceptions.isEmpty()) {
+                        tokens.textSecondary.toComposeColor()
+                    } else {
+                        tokens.warning.toComposeColor()
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            PmTabs(
+                labels = SquadViewPm.entries.map { it.label },
+                selectedIndex = view.ordinal,
+                onSelect = { index ->
+                    view = SquadViewPm.entries[index]
+                    sort = when (view) {
+                        SquadViewPm.GENERAL -> if (
+                            sort == SquadSortPm.RATING ||
+                            sort == SquadSortPm.MINUTES ||
+                            sort == SquadSortPm.VALUE ||
+                            sort == SquadSortPm.WAGE
+                        ) {
+                            SquadSortPm.POSITION
+                        } else {
+                            sort
+                        }
+                        SquadViewPm.FORM -> if (
+                            sort == SquadSortPm.OVERALL ||
+                            sort == SquadSortPm.AGE ||
+                            sort == SquadSortPm.VALUE ||
+                            sort == SquadSortPm.WAGE
+                        ) {
+                            SquadSortPm.RATING
+                        } else {
+                            sort
+                        }
+                        SquadViewPm.CONTRACT -> if (
+                            sort != SquadSortPm.VALUE &&
+                            sort != SquadSortPm.WAGE
+                        ) {
+                            SquadSortPm.POSITION
+                        } else {
+                            sort
+                        }
+                    }
+                },
+                modifier = Modifier.weight(1f),
+            )
+            SquadSearchField(query) { query = it }
+        }
+
+        if (lines.isEmpty()) {
+            EmptyState("O elenco profissional está vazio.")
+        } else if (visible.isEmpty()) {
+            EmptyState("Nenhum jogador encontrado para \"${query.trim()}\".")
+            SecondaryButton("Limpar busca") { query = "" }
+        } else {
+            SquadColumnHeaderPm(view, sort) { sort = it }
+            LazyColumn(
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (sort == SquadSortPm.POSITION) {
+                    val sectors = visible.groupBy { it.row.position.line }
+                    sectors.forEach { (line, players) ->
+                        item(key = "sector-${line.name}") {
+                            SectorHeaderPm(line, players)
+                        }
+                        items(players, key = { it.row.playerId.value }) {
+                            SquadLineRowPm(
+                                line = it,
+                                view = view,
+                                selected = model.selectedProfile
+                                    ?.playerId == it.row.playerId,
+                                onClick = { selectedId = it.row.playerId },
+                            )
+                        }
+                    }
+                } else {
+                    items(visible, key = { it.row.playerId.value }) {
+                        SquadLineRowPm(
+                            line = it,
+                            view = view,
+                            selected = model.selectedProfile
+                                ?.playerId == it.row.playerId,
+                            onClick = { selectedId = it.row.playerId },
+                        )
+                    }
+                }
             }
         }
     }
     SideEffect { detail(model.selectedProfile) }
+}
+
+@Composable
+private fun SquadSearchField(query: String, onQuery: (String) -> Unit) {
+    val tokens = LocalTokens.current
+    Box(
+        modifier = Modifier
+            .width(170.dp)
+            .height(48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(tokens.surface.toComposeColor())
+            .border(1.dp, tokens.border.toComposeColor(), RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        if (query.isEmpty()) {
+            Text(
+                "Buscar jogador",
+                style = PmType.body,
+                color = tokens.textSecondary.toComposeColor(),
+                maxLines = 1,
+            )
+        }
+        androidx.compose.foundation.text.BasicTextField(
+            value = query,
+            onValueChange = onQuery,
+            singleLine = true,
+            textStyle = PmType.body.copy(
+                color = tokens.textPrimary.toComposeColor(),
+            ),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(
+                tokens.accent.toComposeColor(),
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun SectorHeaderPm(
+    line: com.kaiser.promanager.core.model.PositionLine,
+    players: List<SquadLinePm>,
+) {
+    val tokens = LocalTokens.current
+    val title = when (line) {
+        com.kaiser.promanager.core.model.PositionLine.GOALKEEPER -> "GOLEIROS"
+        com.kaiser.promanager.core.model.PositionLine.DEFENCE -> "DEFESA"
+        com.kaiser.promanager.core.model.PositionLine.MIDFIELD -> "MEIO-CAMPO"
+        com.kaiser.promanager.core.model.PositionLine.ATTACK -> "ATAQUE"
+    }
+    val avg = if (players.isEmpty()) {
+        0
+    } else {
+        players.sumOf { it.row.overall } / players.size
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            title,
+            style = PmType.bodyStrong,
+            color = tokens.accent.toComposeColor(),
+        )
+        Text(
+            "${players.size} jogadores · OVR médio $avg",
+            style = PmType.meta,
+            color = tokens.textSecondary.toComposeColor(),
+        )
+    }
+}
+
+@Composable
+private fun SquadColumnHeaderPm(
+    view: SquadViewPm,
+    sort: SquadSortPm,
+    onSort: (SquadSortPm) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        HeaderCellPm("POS", SquadSortPm.POSITION, sort, Modifier.width(52.dp), onSort)
+        Text(
+            "JOGADOR",
+            style = PmType.meta,
+            color = LocalTokens.current.textSecondary.toComposeColor(),
+            modifier = Modifier.weight(1f),
+        )
+        when (view) {
+            SquadViewPm.GENERAL -> {
+                HeaderCellPm("IDADE", SquadSortPm.AGE, sort, Modifier.width(52.dp), onSort)
+                HeaderCellPm("COND", null, sort, Modifier.width(52.dp), onSort)
+                HeaderCellPm("MORAL", null, sort, Modifier.width(56.dp), onSort)
+                HeaderCellPm("POT", null, sort, Modifier.width(44.dp), onSort)
+            }
+            SquadViewPm.FORM -> {
+                HeaderCellPm("FORMA", SquadSortPm.FORM, sort, Modifier.width(60.dp), onSort)
+                HeaderCellPm("MIN", SquadSortPm.MINUTES, sort, Modifier.width(56.dp), onSort)
+                HeaderCellPm("G/A", null, sort, Modifier.width(56.dp), onSort)
+                HeaderCellPm("NOTA", SquadSortPm.RATING, sort, Modifier.width(56.dp), onSort)
+            }
+            SquadViewPm.CONTRACT -> {
+                HeaderCellPm("VALOR", SquadSortPm.VALUE, sort, Modifier.width(92.dp), onSort)
+                HeaderCellPm("ATÉ", null, sort, Modifier.width(56.dp), onSort)
+                HeaderCellPm("SALÁRIO", SquadSortPm.WAGE, sort, Modifier.width(92.dp), onSort)
+            }
+        }
+        HeaderCellPm("OVR", SquadSortPm.OVERALL, sort, Modifier.width(52.dp), onSort)
+    }
+}
+
+@Composable
+private fun HeaderCellPm(
+    label: String,
+    sortKey: SquadSortPm?,
+    sort: SquadSortPm,
+    modifier: Modifier,
+    onSort: (SquadSortPm) -> Unit,
+) {
+    val tokens = LocalTokens.current
+    val active = sortKey != null && sortKey == sort
+    var cell = modifier.height(44.dp)
+    if (sortKey != null) {
+        cell = cell.clickable { onSort(sortKey) }
+    }
+    Box(cell, contentAlignment = Alignment.Center) {
+        Text(
+            if (active) "$label ▾" else label,
+            style = PmType.meta,
+            color = if (active) {
+                tokens.accent.toComposeColor()
+            } else {
+                tokens.textSecondary.toComposeColor()
+            },
+            maxLines = 1,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun SquadLineRowPm(
+    line: SquadLinePm,
+    view: SquadViewPm,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val tokens = LocalTokens.current
+    val row = line.row
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(
+                if (selected) {
+                    tokens.surfaceElevated.toComposeColor()
+                } else {
+                    tokens.surface.toComposeColor()
+                },
+            )
+            .border(
+                1.dp,
+                if (selected) {
+                    tokens.accent.toComposeColor()
+                } else {
+                    tokens.border.toComposeColor()
+                },
+                RoundedCornerShape(10.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(Modifier.width(52.dp), contentAlignment = Alignment.Center) {
+            PositionChipPm(row.position)
+        }
+        GeneratedMiniface(row.name, 44.dp)
+        Column(Modifier.weight(1f)) {
+            Text(
+                row.name,
+                style = PmType.bodyStrong,
+                color = tokens.textPrimary.toComposeColor(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val meta = listOfNotNull(
+                row.nationalityCode,
+                if (row.inStartingXi) "titular" else null,
+                if (row.onBench) "banco" else null,
+                if (line.listed) "listado" else null,
+                row.unavailableReason,
+            ).joinToString(" · ")
+            Text(
+                meta,
+                style = PmType.meta,
+                color = if (row.unavailableReason != null) {
+                    tokens.warning.toComposeColor()
+                } else {
+                    tokens.textSecondary.toComposeColor()
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        when (view) {
+            SquadViewPm.GENERAL -> {
+                NumberCellPm(row.age.toString(), 52.dp)
+                NumberCellPm(row.fitness.toString(), 52.dp, valueColor(row.fitness))
+                NumberCellPm(row.morale.toString(), 56.dp, valueColor(row.morale))
+                NumberCellPm(line.potential?.toString() ?: "—", 44.dp)
+            }
+            SquadViewPm.FORM -> {
+                NumberCellPm(row.form.toString(), 60.dp, valueColor(row.form))
+                NumberCellPm(line.minutes.toString(), 56.dp)
+                NumberCellPm("${line.goals}/${line.assists}", 56.dp)
+                NumberCellPm(line.ratingText, 56.dp)
+            }
+            SquadViewPm.CONTRACT -> {
+                NumberCellPm(
+                    line.marketValueEur?.let { eur(it) } ?: "—",
+                    92.dp,
+                )
+                NumberCellPm(line.contractUntil?.toString() ?: "—", 56.dp)
+                NumberCellPm(
+                    line.weeklyWageEur?.let { eur(it) } ?: "—",
+                    92.dp,
+                )
+            }
+        }
+        OvrSealPm(row.overall)
+    }
+}
+
+@Composable
+private fun NumberCellPm(
+    text: String,
+    width: androidx.compose.ui.unit.Dp,
+    color: Color? = null,
+) {
+    val tokens = LocalTokens.current
+    Text(
+        text = text,
+        style = PmType.tableNumber,
+        color = color ?: tokens.textPrimary.toComposeColor(),
+        maxLines = 1,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.width(width),
+    )
 }
 
 /** Perfil simplificado no painel de detalhe (até 6 linhas + estimativa). */
@@ -539,7 +1010,7 @@ fun PlayerProfileDetail(holder: AppHolder, profile: PlayerProfileModel?) {
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            InitialsAvatar(profile.name, PmLayout.minifaceLargeSize)
+            GeneratedMiniface(profile.name, PmLayout.minifaceLargeSize)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
