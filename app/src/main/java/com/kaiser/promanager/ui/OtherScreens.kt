@@ -55,7 +55,6 @@ import com.kaiser.promanager.core.model.TacticalPresets
 import com.kaiser.promanager.core.model.TrainingFocus
 import com.kaiser.promanager.core.model.TrainingIntensity
 import com.kaiser.promanager.core.model.YouthStatus
-import com.kaiser.promanager.core.presentation.readmodel.MessageRow
 import com.kaiser.promanager.core.presentation.readmodel.ScreenContent
 import com.kaiser.promanager.core.presentation.readmodel.ScreenReadModelBuilder
 import com.kaiser.promanager.core.scouting.ScoutingEngine
@@ -151,16 +150,11 @@ fun TableScreen(holder: AppHolder) = TableBoardScreen(holder)
 
 /**
  * Mensagens transportadas do antigo (item 15): filtros, seções não
- * lidas/lidas e detalhe lateral em `CareerBoardScreens.kt`.
+ * lidas/lidas e leitura em área cheia dentro da própria tela em
+ * `CareerBoardScreens.kt` (sem painel lateral).
  */
 @Composable
-fun MessagesScreen(holder: AppHolder, detail: (MessageRow?) -> Unit) =
-    MessagesBoardScreen(holder, detail)
-
-/** Detalhe da mensagem com decisão pelos ids expostos no modelo. */
-@Composable
-fun MessageDetail(holder: AppHolder, row: MessageRow?) =
-    MessageDetailBoard(holder, row)
+fun MessagesScreen(holder: AppHolder) = MessagesBoardScreen(holder)
 
 // --------------------------------------------------------------- táticas
 

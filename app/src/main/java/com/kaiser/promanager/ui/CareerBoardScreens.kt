@@ -42,7 +42,6 @@ import androidx.compose.material.icons.filled.Work
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -1993,17 +1992,14 @@ private fun messageSourceIconPm(kind: MessageSourceKind): ImageVector =
  * Mensagens do antigo adaptadas ao horizontal (item 15): cabeçalho com
  * contadores e "ler todas", chips de filtro por área com contagem,
  * seções Não lidas/Lidas e card com ícone da fonte, prioridade e
- * decisão pendente. A leitura e a decisão ficam no painel de detalhe
- * lateral do shell, como a sheet do antigo vira painel no horizontal.
+ * decisão pendente. Sem painel lateral: tocar numa mensagem abre a
+ * leitura (com a decisão) em área cheia dentro da própria tela, com
+ * Voltar para a lista — como a sheet do antigo.
  */
 @Composable
-fun MessagesBoardScreen(
-    holder: AppHolder,
-    detail: (MessageRow?) -> Unit,
-) {
+fun MessagesBoardScreen(holder: AppHolder) {
     val context = holder.readContext()
     if (context == null) {
-        SideEffect { detail(null) }
         EmptyState("Sem carreira aberta.")
         return
     }
@@ -2016,6 +2012,23 @@ fun MessagesBoardScreen(
     val filtered = rows.filter { messageMatchesFilterPm(it, filter) }
     val unread = filtered.filter { !it.read }
     val read = filtered.filter { it.read }
+    val selected = rows.firstOrNull { it.sourceKey == selectedKey }
+    if (selected != null) {
+        Column(
+            Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SecondaryButton("Voltar às mensagens") {
+                    selectedKey = null
+                }
+            }
+            Box(Modifier.weight(1f)) {
+                MessageDetailBoard(holder, selected)
+            }
+        }
+        return
+    }
 
     Column(
         Modifier.fillMaxSize(),
@@ -2109,8 +2122,6 @@ fun MessagesBoardScreen(
             }
         }
     }
-    val selected = rows.firstOrNull { it.sourceKey == selectedKey }
-    SideEffect { detail(selected) }
 }
 
 @Composable

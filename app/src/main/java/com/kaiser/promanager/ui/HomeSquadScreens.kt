@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,7 +31,6 @@ import androidx.compose.material.icons.filled.Work
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,7 +45,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kaiser.promanager.core.model.MessagePriority
 import com.kaiser.promanager.core.model.MessageSourceKind
-import com.kaiser.promanager.core.model.PlayerId
 import com.kaiser.promanager.core.presentation.career.DashboardFormSection
 import com.kaiser.promanager.core.presentation.career.DashboardInboxHighlight
 import com.kaiser.promanager.core.presentation.career.DashboardInboxSection
@@ -55,7 +52,6 @@ import com.kaiser.promanager.core.presentation.career.DashboardMarketSection
 import com.kaiser.promanager.core.presentation.career.DashboardNextMatchSection
 import com.kaiser.promanager.core.presentation.career.DashboardTableSection
 import com.kaiser.promanager.core.presentation.readmodel.ScreenDestination
-import com.kaiser.promanager.core.tactics.PlayerProfileModel
 import com.kaiser.promanager.core.tactics.TacticsReadModel
 import com.kaiser.promanager.core.text.PtBrFormat
 import com.kaiser.promanager.state.AppHolder
@@ -550,11 +546,12 @@ private data class SquadLinePm(
  * meta por exceção (indisponíveis, contratos acabando), vistas
  * Geral/Forma/Contrato que trocam as colunas, busca, cabeçalho de coluna
  * tocável que ordena, agrupamento por setor na ordem de posição, linha
- * com miniface gerada, chip de posição por setor e selo OVR. O perfil
- * simplificado continua no painel de detalhe do shell.
+ * com miniface gerada, chip de posição por setor e selo OVR. Sem
+ * painel lateral: tocar num jogador abre o perfil completo em tela
+ * cheia (mesmos campos do antigo perfil simplificado, nas abas).
  */
 @Composable
-fun SquadScreen(holder: AppHolder, detail: (PlayerProfileModel?) -> Unit) {
+fun SquadScreen(holder: AppHolder) {
     val context = holder.readContext()
     val clubId = holder.userClubId
     if (context == null || clubId == null) {
@@ -562,21 +559,18 @@ fun SquadScreen(holder: AppHolder, detail: (PlayerProfileModel?) -> Unit) {
             "Você está sem clube no momento: o elenco volta quando assinar " +
                 "com um clube.",
         )
-        SideEffect { detail(null) }
         return
     }
     val tokens = LocalTokens.current
-    var selectedId by remember(clubId) { mutableStateOf<PlayerId?>(null) }
     var view by remember { mutableStateOf(SquadViewPm.GENERAL) }
     var sort by remember { mutableStateOf(SquadSortPm.POSITION) }
     var query by remember { mutableStateOf("") }
-    val model = remember(context.world, selectedId) {
+    val model = remember(context.world, clubId) {
         TacticsReadModel.squadScreen(
             career = context.world.career,
             playerBases = context.playerBases,
             clubBases = context.clubBases,
             clubId = clubId,
-            selectedPlayerId = selectedId,
         )
     }
     // Projeção da camada app: contrato/temporada/fadiga do próprio clube
@@ -762,9 +756,10 @@ fun SquadScreen(holder: AppHolder, detail: (PlayerProfileModel?) -> Unit) {
                             SquadLineRowPm(
                                 line = it,
                                 view = view,
-                                selected = model.selectedProfile
-                                    ?.playerId == it.row.playerId,
-                                onClick = { selectedId = it.row.playerId },
+                                onClick = {
+                                    holder.fullProfilePlayerId =
+                                        it.row.playerId
+                                },
                             )
                         }
                     }
@@ -773,16 +768,15 @@ fun SquadScreen(holder: AppHolder, detail: (PlayerProfileModel?) -> Unit) {
                         SquadLineRowPm(
                             line = it,
                             view = view,
-                            selected = model.selectedProfile
-                                ?.playerId == it.row.playerId,
-                            onClick = { selectedId = it.row.playerId },
+                            onClick = {
+                                holder.fullProfilePlayerId = it.row.playerId
+                            },
                         )
                     }
                 }
             }
         }
     }
-    SideEffect { detail(model.selectedProfile) }
 }
 
 @Composable
@@ -930,7 +924,6 @@ private fun HeaderCellPm(
 private fun SquadLineRowPm(
     line: SquadLinePm,
     view: SquadViewPm,
-    selected: Boolean,
     onClick: () -> Unit,
 ) {
     val tokens = LocalTokens.current
@@ -939,20 +932,10 @@ private fun SquadLineRowPm(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .background(
-                if (selected) {
-                    tokens.surfaceElevated.toComposeColor()
-                } else {
-                    tokens.surface.toComposeColor()
-                },
-            )
+            .background(tokens.surface.toComposeColor())
             .border(
                 1.dp,
-                if (selected) {
-                    tokens.accent.toComposeColor()
-                } else {
-                    tokens.border.toComposeColor()
-                },
+                tokens.border.toComposeColor(),
                 RoundedCornerShape(10.dp),
             )
             .clickable(onClick = onClick)
@@ -1035,95 +1018,4 @@ private fun NumberCellPm(
         textAlign = TextAlign.Center,
         modifier = Modifier.width(width),
     )
-}
-
-/** Perfil simplificado no painel de detalhe (até 6 linhas + estimativa). */
-@Composable
-fun PlayerProfileDetail(holder: AppHolder, profile: PlayerProfileModel?) {
-    val tokens = LocalTokens.current
-    if (profile == null) {
-        EmptyState("Selecione um jogador para ver o perfil.")
-        return
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            GeneratedMiniface(profile.name, PmLayout.minifaceLargeSize)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    profile.name,
-                    style = PmType.blockTitle,
-                    color = tokens.textPrimary.toComposeColor(),
-                )
-                Text(
-                    "${profile.position.labelPt} · ${profile.age} anos · " +
-                        (profile.clubName ?: "agente livre"),
-                    style = PmType.meta,
-                    color = tokens.textSecondary.toComposeColor(),
-                )
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    profile.overall.toString(),
-                    style = PmType.bigNumber,
-                    color = tokens.textPrimary.toComposeColor(),
-                )
-                Text(
-                    "OVR",
-                    style = PmType.meta,
-                    color = tokens.textSecondary.toComposeColor(),
-                )
-            }
-        }
-        profile.unavailableReason?.let { reason ->
-            Text(
-                reason,
-                style = PmType.bodyStrong,
-                color = tokens.warning.toComposeColor(),
-            )
-        }
-        if (profile.ownClub) {
-            DetailLine("Potencial", profile.potential?.toString())
-            DetailLine("Forma", profile.form?.toString())
-            DetailLine("Moral", profile.morale?.toString())
-            DetailLine("Condição física", profile.fitness?.toString())
-            DetailLine("Fadiga", profile.fatigue?.toString())
-            DetailLine(
-                "Salário semanal",
-                profile.weeklyWageEur?.let { eur(it) },
-            )
-            DetailLine(
-                "Contrato até",
-                profile.contractUntilSeasonYear?.toString(),
-            )
-        } else {
-            // Jogador alheio: estimativa em faixa com confiança, nunca exata.
-            val estimate = profile.estimatedPotential
-            if (estimate == null) {
-                EmptyState(
-                    "Sem estimativa do scout para este jogador. Peça um " +
-                        "relatório na tela de Olheiros.",
-                )
-            } else {
-                DetailLine(
-                    "Potencial estimado",
-                    "${estimate.low}–${estimate.high}" +
-                        (profile.estimateConfidence?.let { " · confiança $it" }
-                            ?: ""),
-                )
-            }
-        }
-        DetailLine("Valor de mercado", profile.marketValueEur?.let { eur(it) })
-        DetailLine(
-            "Temporada",
-            profile.seasonAppearances?.let { appearances ->
-                "$appearances jogos · ${profile.seasonGoals ?: 0} gols · " +
-                    "${profile.seasonAssists ?: 0} assistências"
-            },
-        )
-        Spacer(Modifier.height(4.dp))
-        PrimaryButton("Abrir perfil completo") {
-            holder.fullProfilePlayerId = profile.playerId
-        }
-    }
 }

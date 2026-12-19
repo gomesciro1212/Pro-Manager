@@ -611,6 +611,25 @@ fun MarketBoardScreen(holder: AppHolder) {
                 }
             }
             MarketTabPm.PROPOSALS -> {
+                // Resumo que vivia no painel lateral, agora dentro da
+                // própria aba (sem duplicar a lista): ativas e prazo
+                // mais curto; aceitar/contrapropor/recusar/retirar
+                // continuam em cada card abaixo.
+                if (negotiations.isNotEmpty()) {
+                    val nearest = negotiations.minByOrNull {
+                        it.daysToExpiry
+                    }
+                    Text(
+                        "${negotiations.size} negociação(ões) ativa(s)" +
+                            (nearest?.let {
+                                " · prazo mais curto: " +
+                                    "${it.playerName ?: "Jogador"} · " +
+                                    "${it.daysToExpiry} dia(s)"
+                            } ?: ""),
+                        style = PmType.meta,
+                        color = tokens.textSecondary.toComposeColor(),
+                    )
+                }
                 if (negotiations.isEmpty()) {
                     EmptyState(
                         "Nenhuma negociação ativa do seu clube. Faça " +
@@ -2775,6 +2794,32 @@ fun BoardRoomScreen(holder: AppHolder) {
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (tab == 0) {
+                    // Resumo que vivia no painel lateral, agora dentro
+                    // da Diretoria: objetivos em risco com prazo (o
+                    // detalhe de cada um segue nos cards abaixo;
+                    // confiança/pressão já estão no bloco ao lado).
+                    val atRisk = board.objectives.filter {
+                        it.atRisk && !it.status.isResolved
+                    }
+                    Text(
+                        if (atRisk.isEmpty()) {
+                            "Nenhum objetivo em risco no momento."
+                        } else {
+                            "${atRisk.size} objetivo(s) em risco: " +
+                                atRisk.joinToString(" · ") { objective ->
+                                    "${objective.title} (prazo " +
+                                        PtBrFormat.date(
+                                            objective.deadlineDate,
+                                        ) + ")"
+                                }
+                        },
+                        style = PmType.meta,
+                        color = if (atRisk.isEmpty()) {
+                            tokens.textSecondary.toComposeColor()
+                        } else {
+                            tokens.warning.toComposeColor()
+                        },
+                    )
                     if (board.objectives.isEmpty()) {
                         EmptyState(
                             "Nenhum objetivo vigente nesta temporada.",

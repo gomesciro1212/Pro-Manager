@@ -27,9 +27,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -41,7 +45,6 @@ import com.kaiser.promanager.core.model.PositionLine
 import com.kaiser.promanager.theme.LocalTokens
 import com.kaiser.promanager.theme.PmType
 import com.kaiser.promanager.theme.toComposeColor
-import kotlin.math.abs
 
 /**
  * Componentes de equipe reaproveitados do Pro Soccer (elenco: selo OVR,
@@ -77,38 +80,162 @@ fun valueColor(value: Int): Color {
 
 // Paletas da miniface gerada: identidade do rosto fictício, determinística
 // pelo nome (mesmo jogador, mesmo rosto em toda tela). Não é asset real.
+// Nível de desenho adaptado do `PlayerMiniface` procedural do Pro Manager
+// antigo (cabeça esculpida, olhos com íris, 10 cortes, 5 barbas, uniforme),
+// sem o ClubKitRegistry/appearance registry dele, que não existem aqui:
+// os traços saem de um gerador determinístico semeado pelo nome.
+// Repetição = peso: tons médios dominam, extremos são minoria.
 private val SKIN_TONES = listOf(
-    Color(0xFFF1C27D), Color(0xFFE0AC69), Color(0xFFC68642),
-    Color(0xFF8D5524), Color(0xFFFFDBAC), Color(0xFF6B4423),
+    Color(0xFFFFDBAC), Color(0xFFF1C27D), Color(0xFFF1C27D),
+    Color(0xFFE8B88A), Color(0xFFE8B88A), Color(0xFFE0AC69),
+    Color(0xFFE0AC69), Color(0xFFC68642), Color(0xFFC68642),
+    Color(0xFFA0662C), Color(0xFF8D5524), Color(0xFF6B4423),
+    Color(0xFF4A2E18),
 )
+// Repetição = peso: preto/castanho dominam; loiro, ruivo, grisalho e
+// platinado são raros, como num elenco real.
 private val HAIR_TONES = listOf(
-    Color(0xFF1B1B1B), Color(0xFF3B2A20), Color(0xFF6B4A2B),
-    Color(0xFFB07D3C), Color(0xFF8A8A8A), Color(0xFF2E2E2E),
+    Color(0xFF14100E), Color(0xFF14100E), Color(0xFF241A12),
+    Color(0xFF3B2A20), Color(0xFF3B2A20), Color(0xFF4E3421),
+    Color(0xFF6B4A2B), Color(0xFF8A5A2B), Color(0xFFB07D3C),
+    Color(0xFFD9B36C), Color(0xFFA64B1F), Color(0xFF9A9A9A),
+    Color(0xFFD8D8D8),
+)
+private val IRIS_TONES = listOf(
+    Color(0xFF3B2416), Color(0xFF3B2416), Color(0xFF5A3A1E),
+    Color(0xFF2E4A2E), Color(0xFF2E4A6B), Color(0xFF4A4A4A),
 )
 private val SHIRT_TONES = listOf(
     Color(0xFF31567A), Color(0xFF7A3131), Color(0xFF2F6B4F),
     Color(0xFF5B4A7A), Color(0xFF8A6D2F), Color(0xFF37474F),
+    Color(0xFF8C1D40), Color(0xFF14532D),
+)
+
+/** Escurece (fator < 1) ou clareia (fator > 1) mantendo o matiz. */
+private fun Color.shade(factor: Float): Color = Color(
+    red = (red * factor).coerceIn(0f, 1f),
+    green = (green * factor).coerceIn(0f, 1f),
+    blue = (blue * factor).coerceIn(0f, 1f),
+    alpha = alpha,
 )
 
 /**
- * Miniface gerada vetorial (rosto + cabelo + camisa desenhados em Canvas,
- * variação determinística pelo nome). Substitui o círculo de iniciais nas
- * telas de equipe até o transporte das minifaces reais; nunca é rosto de
- * outro jogador.
+ * Gerador determinístico (splitmix64) semeado pelo nome normalizado.
+ * Cada traço consome um sorteio próprio, então pele, cabelo, barba etc.
+ * não ficam correlacionados como ficavam com divisões do mesmo hash.
+ * Mesmo nome = mesma sequência = mesmo rosto, em qualquer tela/sessão.
+ */
+private class FaceSeed(name: String) {
+    private var state: Long = run {
+        // FNV-1a 64 sobre o nome: estável entre versões do app/Kotlin,
+        // ao contrário de hashCode(), cuja estabilidade não é contrato.
+        var hash = -3750763034362895579L // offset basis FNV-1a 64
+        for (ch in name.trim().lowercase()) {
+            hash = hash xor ch.code.toLong()
+            hash *= 1099511628211L // primo FNV
+        }
+        hash
+    }
+
+    fun nextInt(bound: Int): Int {
+        state += -7046029254386353131L // incremento splitmix64 (golden gamma)
+        var z = state
+        z = (z xor (z ushr 30)) * -4658895280553007687L
+        z = (z xor (z ushr 27)) * -7723592293110705685L
+        z = z xor (z ushr 31)
+        return ((z ushr 1) % bound).toInt()
+    }
+
+    /** Fração determinística em [min, max], p/ variar proporções do rosto. */
+    fun nextFloat(min: Float, max: Float): Float =
+        min + (max - min) * (nextInt(1000) / 1000f)
+}
+
+/**
+ * Miniface gerada vetorial rica (cabeça e ombros desenhados em Canvas,
+ * variação determinística pelo nome): tom de pele com sombra/luz, 10
+ * cortes de cabelo, sobrancelhas, olhos com íris e brilho, nariz, boca,
+ * barba opcional e uniforme. Substitui o círculo de iniciais até o
+ * transporte das minifaces reais; nunca é rosto de outro jogador.
+ *
+ * [clubColor] opcional: quando a tela conhece a cor do clube, o uniforme
+ * sai nela (com detalhe contrastante); sem ela, a cor sai da semente.
+ * Legível a 34 dp (traços grossos proporcionais) e detalhada a 72 dp+.
  */
 @Composable
-fun GeneratedMiniface(name: String, size: Dp, modifier: Modifier = Modifier) {
+fun GeneratedMiniface(
+    name: String,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    clubColor: Color? = null,
+) {
     val tokens = LocalTokens.current
-    val seed = abs(name.hashCode())
-    val skin = SKIN_TONES[seed % SKIN_TONES.size]
-    val hair = HAIR_TONES[(seed / 7) % HAIR_TONES.size]
-    val shirt = SHIRT_TONES[(seed / 13) % SHIRT_TONES.size]
-    val bald = seed % 11 == 0
+    val accent = tokens.accent.toComposeColor()
+    // Traços sorteados uma vez por nome (fora do Canvas: recomposição
+    // não muda o rosto, e o desenho só lê valores prontos).
+    val seed = FaceSeed(name)
+    val skinIndex = seed.nextInt(SKIN_TONES.size)
+    val skin = SKIN_TONES[skinIndex]
+    val hairIndex = seed.nextInt(HAIR_TONES.size)
+    // Plausibilidade: pele escura não sorteia loiro/ruivo/platinado
+    // (índices 9, 10 e 12 da paleta) — cai p/ castanho escuro.
+    val hair = if (skinIndex >= 9 && hairIndex in listOf(9, 10, 12)) {
+        HAIR_TONES[3]
+    } else {
+        HAIR_TONES[hairIndex]
+    }
+    val iris = IRIS_TONES[seed.nextInt(IRIS_TONES.size)]
+    // Sorteio consumido sempre: passar ou não clubColor não pode mudar
+    // os traços seguintes (corte/barba) do mesmo jogador.
+    val seededShirt = SHIRT_TONES[seed.nextInt(SHIRT_TONES.size)]
+    val shirt = clubColor ?: seededShirt
+    // Detalhe do uniforme: branco em camisa escura, escuro em camisa clara.
+    val shirtDetail = if (shirt.luminance() > 0.55f) {
+        Color(0xFF1E293B)
+    } else {
+        Color(0xFFF8FAFC)
+    }
+    val kitPattern = seed.nextInt(5) // liso, faixa central, laterais, faixa, diagonal
+    // Corte ponderado: careca e volume são minoria, como num elenco.
+    val hairStyle = when (seed.nextInt(100)) {
+        in 0..7 -> 0 // careca
+        in 8..19 -> 1 // raspado/buzz
+        in 20..37 -> 2 // fade texturizado
+        in 38..51 -> 3 // repartido lateral
+        in 52..63 -> 4 // topete/quiff
+        in 64..75 -> 5 // cacheado curto
+        in 76..82 -> 6 // cacheado volumoso
+        in 83..89 -> 7 // longo (laterais até o ombro)
+        in 90..94 -> 8 // tranças/dreads
+        else -> 9 // coque/mohawk
+    }
+    // Barba ponderada: maioria limpa ou rala.
+    val facialHair = when (seed.nextInt(100)) {
+        in 0..44 -> 0 // limpa
+        in 45..64 -> 1 // rala
+        in 65..82 -> 2 // cheia aparada
+        in 83..91 -> 3 // cavanhaque + bigode
+        else -> 4 // só bigode
+    }
+    // Proporções individuais: nenhum rosto é clone do outro.
+    val jawWidth = seed.nextFloat(0.90f, 1.06f)
+    val eyeSpacingFactor = seed.nextFloat(0.42f, 0.50f)
+    val mouthWidth = seed.nextFloat(0.075f, 0.105f)
+    val browThickness = seed.nextFloat(0.022f, 0.034f)
+    val noseWidth = seed.nextFloat(0.035f, 0.055f)
+
     Box(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .background(tokens.surfaceElevated.toComposeColor())
+            .background(
+                Brush.radialGradient(
+                    listOf(
+                        tokens.surfaceElevated.toComposeColor(),
+                        tokens.background.toComposeColor(),
+                    ),
+                ),
+            )
             .border(1.dp, tokens.border.toComposeColor(), CircleShape)
             .semantics { contentDescription = name },
         contentAlignment = Alignment.Center,
@@ -116,44 +243,634 @@ fun GeneratedMiniface(name: String, size: Dp, modifier: Modifier = Modifier) {
         Canvas(Modifier.fillMaxSize()) {
             val w = this.size.width
             val h = this.size.height
-            // Camisa (ombros) na base do círculo.
-            drawRect(
-                color = shirt,
-                topLeft = Offset(w * 0.14f, h * 0.78f),
-                size = Size(w * 0.72f, h * 0.30f),
+            val skinShadow = skin.shade(0.78f)
+            val skinHighlight = skin.shade(1.14f)
+            val hairShadow = hair.shade(0.72f)
+            val hairHighlight = hair.shade(1.45f)
+
+            // Halo de estúdio atrás da cabeça (profundidade do antigo).
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        accent.copy(alpha = 0.22f),
+                        Color.Transparent,
+                    ),
+                    center = Offset(w * 0.5f, h * 0.38f),
+                    radius = w * 0.48f,
+                ),
+                radius = w * 0.48f,
+                center = Offset(w * 0.5f, h * 0.38f),
             )
-            // Pescoço e rosto.
-            drawRect(
+
+            // Ombros/uniforme: trapézio atlético até a base do círculo.
+            val torsoTop = h * 0.74f
+            val torso = Path().apply {
+                moveTo(w * 0.06f, h)
+                lineTo(w * 0.14f, torsoTop + h * 0.05f)
+                cubicTo(
+                    w * 0.24f, torsoTop - h * 0.02f,
+                    w * 0.76f, torsoTop - h * 0.02f,
+                    w * 0.86f, torsoTop + h * 0.05f,
+                )
+                lineTo(w * 0.94f, h)
+                close()
+            }
+            drawPath(torso, shirt)
+            // Padrão do uniforme, recortado pelo próprio tronco via
+            // desenho contido (faixas param antes das bordas do círculo).
+            when (kitPattern) {
+                1 -> drawRect( // faixa vertical central
+                    color = shirtDetail.copy(alpha = 0.85f),
+                    topLeft = Offset(w * 0.44f, torsoTop),
+                    size = Size(w * 0.12f, h - torsoTop),
+                )
+                2 -> { // faixas laterais
+                    drawLine(
+                        shirtDetail.copy(alpha = 0.8f),
+                        Offset(w * 0.22f, torsoTop + h * 0.03f),
+                        Offset(w * 0.17f, h),
+                        strokeWidth = w * 0.045f,
+                    )
+                    drawLine(
+                        shirtDetail.copy(alpha = 0.8f),
+                        Offset(w * 0.78f, torsoTop + h * 0.03f),
+                        Offset(w * 0.83f, h),
+                        strokeWidth = w * 0.045f,
+                    )
+                }
+                3 -> drawRect( // faixa horizontal no peito
+                    color = shirtDetail.copy(alpha = 0.85f),
+                    topLeft = Offset(w * 0.10f, h * 0.86f),
+                    size = Size(w * 0.80f, h * 0.07f),
+                )
+                4 -> drawLine( // faixa diagonal (sash)
+                    shirtDetail.copy(alpha = 0.8f),
+                    Offset(w * 0.25f, torsoTop + h * 0.045f),
+                    Offset(w * 0.75f, h),
+                    strokeWidth = w * 0.09f,
+                )
+                else -> Unit // liso
+            }
+            // Gola em V com acabamento.
+            drawPath(
+                path = Path().apply {
+                    moveTo(w * 0.41f, torsoTop - h * 0.01f)
+                    lineTo(w * 0.59f, torsoTop - h * 0.01f)
+                    lineTo(w * 0.50f, torsoTop + h * 0.10f)
+                    close()
+                },
+                color = skinShadow,
+            )
+            drawLine(
+                shirtDetail,
+                Offset(w * 0.41f, torsoTop - h * 0.01f),
+                Offset(w * 0.50f, torsoTop + h * 0.10f),
+                strokeWidth = w * 0.022f,
+                cap = StrokeCap.Round,
+            )
+            drawLine(
+                shirtDetail,
+                Offset(w * 0.59f, torsoTop - h * 0.01f),
+                Offset(w * 0.50f, torsoTop + h * 0.10f),
+                strokeWidth = w * 0.022f,
+                cap = StrokeCap.Round,
+            )
+
+            // Pescoço com sombra sob o queixo.
+            drawPath(
+                path = Path().apply {
+                    moveTo(w * 0.42f, h * 0.56f)
+                    lineTo(w * 0.40f, torsoTop + h * 0.03f)
+                    cubicTo(
+                        w * 0.46f, torsoTop + h * 0.06f,
+                        w * 0.54f, torsoTop + h * 0.06f,
+                        w * 0.60f, torsoTop + h * 0.03f,
+                    )
+                    lineTo(w * 0.58f, h * 0.56f)
+                    close()
+                },
+                color = skinShadow,
+            )
+
+            // Cabeça esculpida: testa larga, mandíbula variável, queixo.
+            val cx = w * 0.5f
+            val headTop = h * 0.10f
+            val chinY = h * 0.66f
+            val rx = w * 0.225f
+            val jawRx = rx * jawWidth
+            // Orelhas (antes da cabeça, laterais aparentes).
+            drawOval(
                 color = skin,
-                topLeft = Offset(w * 0.43f, h * 0.62f),
-                size = Size(w * 0.14f, h * 0.20f),
+                topLeft = Offset(cx - rx - w * 0.035f, h * 0.36f),
+                size = Size(w * 0.07f, h * 0.13f),
             )
             drawOval(
                 color = skin,
-                topLeft = Offset(w * 0.28f, h * 0.14f),
-                size = Size(w * 0.44f, h * 0.56f),
+                topLeft = Offset(cx + rx - w * 0.035f, h * 0.36f),
+                size = Size(w * 0.07f, h * 0.13f),
             )
-            // Cabelo: arco sobre o topo da cabeça.
-            if (!bald) {
-                drawArc(
-                    color = hair,
-                    startAngle = 180f,
-                    sweepAngle = 180f,
-                    useCenter = true,
-                    topLeft = Offset(w * 0.27f, h * 0.10f),
-                    size = Size(w * 0.46f, h * 0.34f),
+            drawPath(
+                path = Path().apply {
+                    moveTo(cx - rx, h * 0.34f)
+                    cubicTo(
+                        cx - rx, headTop,
+                        cx + rx, headTop,
+                        cx + rx, h * 0.34f,
+                    )
+                    cubicTo(
+                        cx + rx, h * 0.52f,
+                        cx + jawRx * 0.72f, chinY,
+                        cx, chinY,
+                    )
+                    cubicTo(
+                        cx - jawRx * 0.72f, chinY,
+                        cx - rx, h * 0.52f,
+                        cx - rx, h * 0.34f,
+                    )
+                    close()
+                },
+                color = skin,
+            )
+            // Luz na testa e sombra suave nas bochechas (volume).
+            drawOval(
+                color = skinHighlight.copy(alpha = 0.5f),
+                topLeft = Offset(cx - rx * 0.55f, h * 0.20f),
+                size = Size(rx * 1.1f, h * 0.10f),
+            )
+            drawCircle(
+                skinShadow.copy(alpha = 0.28f),
+                w * 0.065f,
+                Offset(cx - rx * 0.68f, h * 0.50f),
+            )
+            drawCircle(
+                skinShadow.copy(alpha = 0.28f),
+                w * 0.065f,
+                Offset(cx + rx * 0.68f, h * 0.50f),
+            )
+
+            // Barba (antes da boca, para a boca ficar por cima).
+            drawFacialHair(
+                w, h, cx, rx, jawRx, chinY, hairShadow, facialHair,
+            )
+
+            // Sobrancelhas curvas com espessura individual.
+            val eyeY = h * 0.405f
+            val eyeSpacing = rx * eyeSpacingFactor
+            val browY = h * 0.355f
+            for (side in listOf(-1f, 1f)) {
+                drawPath(
+                    path = Path().apply {
+                        moveTo(cx + side * (eyeSpacing + w * 0.062f), browY + h * 0.008f)
+                        cubicTo(
+                            cx + side * (eyeSpacing + w * 0.02f), browY - h * 0.018f,
+                            cx + side * (eyeSpacing - w * 0.03f), browY - h * 0.014f,
+                            cx + side * (eyeSpacing - w * 0.062f), browY + h * 0.004f,
+                        )
+                    },
+                    color = hairShadow,
+                    style = Stroke(width = w * browThickness, cap = StrokeCap.Round),
                 )
             }
-            // Olhos.
-            val eyeY = h * 0.42f
-            drawCircle(Color(0xFF222222), w * 0.028f, Offset(w * 0.41f, eyeY))
-            drawCircle(Color(0xFF222222), w * 0.028f, Offset(w * 0.59f, eyeY))
-            // Boca.
+            // Olhos: branco, íris, pupila, brilho e linha da pálpebra.
+            for (side in listOf(-1f, 1f)) {
+                val ex = cx + side * eyeSpacing
+                drawOval(
+                    color = Color(0xFFFAF7F2),
+                    topLeft = Offset(ex - w * 0.052f, eyeY - h * 0.026f),
+                    size = Size(w * 0.104f, h * 0.052f),
+                )
+                drawCircle(iris, w * 0.027f, Offset(ex, eyeY))
+                drawCircle(Color(0xFF0F0F0F), w * 0.014f, Offset(ex, eyeY))
+                drawCircle(
+                    Color.White,
+                    w * 0.008f,
+                    Offset(ex - w * 0.009f, eyeY - h * 0.009f),
+                )
+                drawPath(
+                    path = Path().apply {
+                        moveTo(ex - w * 0.055f, eyeY)
+                        cubicTo(
+                            ex - w * 0.02f, eyeY - h * 0.040f,
+                            ex + w * 0.02f, eyeY - h * 0.040f,
+                            ex + w * 0.055f, eyeY,
+                        )
+                    },
+                    color = hairShadow.copy(alpha = 0.75f),
+                    style = Stroke(width = w * 0.014f, cap = StrokeCap.Round),
+                )
+            }
+            // Nariz: ponte com luz, ponta e narinas.
             drawLine(
-                color = Color(0xFF7A4A3A),
-                start = Offset(w * 0.44f, h * 0.58f),
-                end = Offset(w * 0.56f, h * 0.58f),
-                strokeWidth = w * 0.02f,
+                skinHighlight.copy(alpha = 0.8f),
+                Offset(cx, h * 0.42f),
+                Offset(cx, h * 0.50f),
+                strokeWidth = w * 0.020f,
+                cap = StrokeCap.Round,
+            )
+            drawPath(
+                path = Path().apply {
+                    moveTo(cx - w * noseWidth, h * 0.515f)
+                    cubicTo(
+                        cx - w * noseWidth * 0.4f, h * 0.535f,
+                        cx + w * noseWidth * 0.4f, h * 0.535f,
+                        cx + w * noseWidth, h * 0.515f,
+                    )
+                },
+                color = skinShadow,
+                style = Stroke(width = w * 0.018f, cap = StrokeCap.Round),
+            )
+            // Boca: linha dos lábios + lábio inferior com tom.
+            val mouthY = h * 0.585f
+            drawPath(
+                path = Path().apply {
+                    moveTo(cx - w * mouthWidth, mouthY)
+                    cubicTo(
+                        cx - w * mouthWidth * 0.4f, mouthY + h * 0.012f,
+                        cx + w * mouthWidth * 0.4f, mouthY + h * 0.012f,
+                        cx + w * mouthWidth, mouthY,
+                    )
+                },
+                color = Color(0xFF8A4A42),
+                style = Stroke(width = w * 0.020f, cap = StrokeCap.Round),
+            )
+            drawPath(
+                path = Path().apply {
+                    moveTo(cx - w * mouthWidth * 0.7f, mouthY + h * 0.010f)
+                    cubicTo(
+                        cx, mouthY + h * 0.032f,
+                        cx, mouthY + h * 0.032f,
+                        cx + w * mouthWidth * 0.7f, mouthY + h * 0.010f,
+                    )
+                    cubicTo(
+                        cx, mouthY + h * 0.018f,
+                        cx, mouthY + h * 0.018f,
+                        cx - w * mouthWidth * 0.7f, mouthY + h * 0.010f,
+                    )
+                    close()
+                },
+                color = Color(0xFFB06A5E).copy(alpha = 0.55f),
+            )
+
+            // Cabelo por último (cobre o topo da cabeça e as laterais).
+            drawHairStyle(
+                w, h, cx, rx, headTop, hair, hairShadow, hairHighlight,
+                hairStyle,
+            )
+        }
+    }
+}
+
+/** Barba procedural: 0 limpa, 1 rala, 2 cheia, 3 cavanhaque, 4 bigode. */
+private fun DrawScope.drawFacialHair(
+    w: Float,
+    h: Float,
+    cx: Float,
+    rx: Float,
+    jawRx: Float,
+    chinY: Float,
+    color: Color,
+    style: Int,
+) {
+    when (style) {
+        1 -> drawPath( // rala: véu translúcido na mandíbula
+            path = Path().apply {
+                moveTo(cx - jawRx * 0.92f, h * 0.48f)
+                cubicTo(
+                    cx - jawRx * 0.85f, chinY + h * 0.01f,
+                    cx + jawRx * 0.85f, chinY + h * 0.01f,
+                    cx + jawRx * 0.92f, h * 0.48f,
+                )
+                cubicTo(
+                    cx + jawRx * 0.55f, chinY - h * 0.03f,
+                    cx - jawRx * 0.55f, chinY - h * 0.03f,
+                    cx - jawRx * 0.92f, h * 0.48f,
+                )
+                close()
+            },
+            color = color.copy(alpha = 0.32f),
+        )
+        2 -> drawPath( // cheia aparada: moldura da mandíbula até o queixo
+            path = Path().apply {
+                moveTo(cx - rx * 0.98f, h * 0.42f)
+                cubicTo(
+                    cx - rx * 0.95f, chinY + h * 0.035f,
+                    cx + rx * 0.95f, chinY + h * 0.035f,
+                    cx + rx * 0.98f, h * 0.42f,
+                )
+                lineTo(cx + jawRx * 0.72f, h * 0.54f)
+                cubicTo(
+                    cx + jawRx * 0.4f, h * 0.60f,
+                    cx - jawRx * 0.4f, h * 0.60f,
+                    cx - jawRx * 0.72f, h * 0.54f,
+                )
+                close()
+            },
+            color = color.copy(alpha = 0.88f),
+        )
+        3 -> { // cavanhaque + bigode
+            drawPath(
+                path = Path().apply {
+                    moveTo(cx - w * 0.075f, h * 0.545f)
+                    cubicTo(
+                        cx - w * 0.05f, h * 0.53f,
+                        cx + w * 0.05f, h * 0.53f,
+                        cx + w * 0.075f, h * 0.545f,
+                    )
+                    cubicTo(
+                        cx + w * 0.04f, h * 0.565f,
+                        cx - w * 0.04f, h * 0.565f,
+                        cx - w * 0.075f, h * 0.545f,
+                    )
+                    close()
+                },
+                color = color.copy(alpha = 0.9f),
+            )
+            drawPath(
+                path = Path().apply {
+                    moveTo(cx - w * 0.062f, h * 0.605f)
+                    lineTo(cx + w * 0.062f, h * 0.605f)
+                    cubicTo(
+                        cx + w * 0.05f, chinY + h * 0.02f,
+                        cx - w * 0.05f, chinY + h * 0.02f,
+                        cx - w * 0.062f, h * 0.605f,
+                    )
+                    close()
+                },
+                color = color.copy(alpha = 0.9f),
+            )
+        }
+        4 -> drawPath( // só bigode
+            path = Path().apply {
+                moveTo(cx - w * 0.085f, h * 0.55f)
+                cubicTo(
+                    cx - w * 0.04f, h * 0.532f,
+                    cx + w * 0.04f, h * 0.532f,
+                    cx + w * 0.085f, h * 0.55f,
+                )
+                cubicTo(
+                    cx + w * 0.04f, h * 0.572f,
+                    cx - w * 0.04f, h * 0.572f,
+                    cx - w * 0.085f, h * 0.55f,
+                )
+                close()
+            },
+            color = color.copy(alpha = 0.92f),
+        )
+        else -> Unit // limpa
+    }
+}
+
+/**
+ * Cabelo procedural: 0 careca, 1 raspado, 2 fade, 3 repartido, 4 topete,
+ * 5 cacheado curto, 6 cacheado volumoso, 7 longo, 8 tranças, 9 coque.
+ * Base + contorno + fios de luz, como no procedural do antigo.
+ */
+private fun DrawScope.drawHairStyle(
+    w: Float,
+    h: Float,
+    cx: Float,
+    rx: Float,
+    headTop: Float,
+    color: Color,
+    shadow: Color,
+    highlight: Color,
+    style: Int,
+) {
+    if (style == 0) { // careca: sombra suave do couro cabeludo
+        drawPath(
+            path = Path().apply {
+                moveTo(cx - rx * 0.96f, h * 0.30f)
+                cubicTo(
+                    cx - rx * 0.9f, headTop + h * 0.01f,
+                    cx + rx * 0.9f, headTop + h * 0.01f,
+                    cx + rx * 0.96f, h * 0.30f,
+                )
+                cubicTo(
+                    cx + rx * 0.6f, h * 0.20f,
+                    cx - rx * 0.6f, h * 0.20f,
+                    cx - rx * 0.96f, h * 0.30f,
+                )
+                close()
+            },
+            color = Color.Black.copy(alpha = 0.10f),
+        )
+        return
+    }
+    val main = Path()
+    val texture = Path()
+    var curls: List<Pair<Float, Float>> = emptyList()
+    var curlRadius = 0f
+    when (style) {
+        1 -> { // raspado/buzz: faixa fina seguindo o crânio
+            main.apply {
+                moveTo(cx - rx * 1.02f, h * 0.36f)
+                cubicTo(
+                    cx - rx * 1.02f, headTop - h * 0.01f,
+                    cx + rx * 1.02f, headTop - h * 0.01f,
+                    cx + rx * 1.02f, h * 0.36f,
+                )
+                lineTo(cx + rx * 0.94f, h * 0.30f)
+                cubicTo(
+                    cx + rx * 0.6f, h * 0.19f,
+                    cx - rx * 0.6f, h * 0.19f,
+                    cx - rx * 0.94f, h * 0.30f,
+                )
+                close()
+            }
+        }
+        2 -> { // fade texturizado: topo alto, laterais curtas
+            main.apply {
+                moveTo(cx - rx * 1.04f, h * 0.37f)
+                cubicTo(
+                    cx - rx * 1.06f, headTop - h * 0.055f,
+                    cx + rx * 1.06f, headTop - h * 0.055f,
+                    cx + rx * 1.04f, h * 0.37f,
+                )
+                lineTo(cx + rx * 0.86f, h * 0.29f)
+                cubicTo(
+                    cx + rx * 0.45f, h * 0.245f,
+                    cx - rx * 0.45f, h * 0.245f,
+                    cx - rx * 0.86f, h * 0.29f,
+                )
+                close()
+            }
+            texture.apply {
+                moveTo(cx - rx * 0.55f, h * 0.20f); lineTo(cx - rx * 0.30f, h * 0.26f)
+                moveTo(cx - rx * 0.08f, h * 0.175f); lineTo(cx + rx * 0.18f, h * 0.245f)
+                moveTo(cx + rx * 0.38f, h * 0.20f); lineTo(cx + rx * 0.60f, h * 0.265f)
+            }
+        }
+        3 -> { // repartido lateral: franja diagonal
+            main.apply {
+                moveTo(cx - rx * 1.04f, h * 0.37f)
+                cubicTo(
+                    cx - rx * 1.05f, headTop - h * 0.04f,
+                    cx + rx * 1.05f, headTop - h * 0.04f,
+                    cx + rx * 1.04f, h * 0.37f,
+                )
+                lineTo(cx + rx * 0.80f, h * 0.27f)
+                lineTo(cx - rx * 0.72f, h * 0.305f)
+                close()
+            }
+            texture.apply {
+                moveTo(cx - rx * 0.62f, h * 0.27f)
+                cubicTo(
+                    cx - rx * 0.1f, h * 0.20f,
+                    cx + rx * 0.4f, h * 0.185f,
+                    cx + rx * 0.72f, h * 0.21f,
+                )
+            }
+        }
+        4 -> { // topete/quiff: volume frontal varrido p/ trás
+            main.apply {
+                moveTo(cx - rx * 1.04f, h * 0.37f)
+                cubicTo(
+                    cx - rx * 1.25f, headTop - h * 0.10f,
+                    cx + rx * 1.15f, headTop - h * 0.09f,
+                    cx + rx * 1.04f, h * 0.37f,
+                )
+                lineTo(cx + rx * 0.78f, h * 0.26f)
+                cubicTo(
+                    cx + rx * 0.2f, h * 0.20f,
+                    cx - rx * 0.45f, h * 0.215f,
+                    cx - rx * 0.78f, h * 0.28f,
+                )
+                close()
+            }
+            texture.apply {
+                moveTo(cx - rx * 0.65f, h * 0.24f)
+                cubicTo(
+                    cx - rx * 0.2f, h * 0.13f,
+                    cx + rx * 0.4f, h * 0.135f,
+                    cx + rx * 0.75f, h * 0.20f,
+                )
+            }
+        }
+        5, 6 -> { // cacheado: massa arredondada + cachos de luz
+            val volume = if (style == 6) 1.22f else 1.08f
+            val top = if (style == 6) headTop - h * 0.085f else headTop - h * 0.045f
+            main.apply {
+                moveTo(cx - rx * volume, h * 0.37f)
+                cubicTo(
+                    cx - rx * volume, top,
+                    cx + rx * volume, top,
+                    cx + rx * volume, h * 0.37f,
+                )
+                cubicTo(
+                    cx + rx * 0.65f, h * 0.27f,
+                    cx - rx * 0.65f, h * 0.27f,
+                    cx - rx * volume, h * 0.37f,
+                )
+                close()
+            }
+            // Guardados p/ desenhar DEPOIS da massa (senão o fill cobre).
+            curlRadius = w * (if (style == 6) 0.042f else 0.034f)
+            curls = listOf(
+                -0.62f to 0.20f, -0.30f to 0.155f, 0.05f to 0.14f,
+                0.42f to 0.16f, 0.68f to 0.21f, -0.45f to 0.24f,
+                0.22f to 0.215f,
+            )
+        }
+        7 -> { // longo: laterais descem até os ombros
+            main.apply {
+                moveTo(cx - rx * 1.18f, h * 0.72f)
+                cubicTo(
+                    cx - rx * 1.22f, headTop - h * 0.03f,
+                    cx + rx * 1.22f, headTop - h * 0.03f,
+                    cx + rx * 1.18f, h * 0.72f,
+                )
+                lineTo(cx + rx * 0.88f, h * 0.70f)
+                cubicTo(
+                    cx + rx * 0.92f, h * 0.40f,
+                    cx + rx * 0.70f, h * 0.26f,
+                    cx, h * 0.245f,
+                )
+                cubicTo(
+                    cx - rx * 0.70f, h * 0.26f,
+                    cx - rx * 0.92f, h * 0.40f,
+                    cx - rx * 0.88f, h * 0.70f,
+                )
+                close()
+            }
+            texture.apply {
+                moveTo(cx - rx * 1.02f, h * 0.34f); lineTo(cx - rx * 1.00f, h * 0.64f)
+                moveTo(cx + rx * 1.02f, h * 0.34f); lineTo(cx + rx * 1.00f, h * 0.64f)
+            }
+        }
+        8 -> { // tranças/dreads: massa + fios verticais
+            main.apply {
+                moveTo(cx - rx * 1.10f, h * 0.52f)
+                cubicTo(
+                    cx - rx * 1.14f, headTop - h * 0.05f,
+                    cx + rx * 1.14f, headTop - h * 0.05f,
+                    cx + rx * 1.10f, h * 0.52f,
+                )
+                lineTo(cx + rx * 0.86f, h * 0.50f)
+                cubicTo(
+                    cx + rx * 0.88f, h * 0.30f,
+                    cx - rx * 0.88f, h * 0.30f,
+                    cx - rx * 0.86f, h * 0.50f,
+                )
+                close()
+            }
+            texture.apply {
+                moveTo(cx - rx * 0.66f, h * 0.16f); lineTo(cx - rx * 0.62f, h * 0.30f)
+                moveTo(cx - rx * 0.33f, h * 0.135f); lineTo(cx - rx * 0.31f, h * 0.29f)
+                moveTo(cx, h * 0.125f); lineTo(cx, h * 0.285f)
+                moveTo(cx + rx * 0.33f, h * 0.135f); lineTo(cx + rx * 0.31f, h * 0.29f)
+                moveTo(cx + rx * 0.66f, h * 0.16f); lineTo(cx + rx * 0.62f, h * 0.30f)
+                moveTo(cx - rx * 0.98f, h * 0.34f); lineTo(cx - rx * 0.98f, h * 0.50f)
+                moveTo(cx + rx * 0.98f, h * 0.34f); lineTo(cx + rx * 0.98f, h * 0.50f)
+            }
+        }
+        else -> { // 9 coque: laterais presas + nó no topo
+            main.apply {
+                moveTo(cx - rx * 1.02f, h * 0.40f)
+                cubicTo(
+                    cx - rx * 1.04f, headTop - h * 0.02f,
+                    cx + rx * 1.04f, headTop - h * 0.02f,
+                    cx + rx * 1.02f, h * 0.40f,
+                )
+                lineTo(cx + rx * 0.84f, h * 0.30f)
+                cubicTo(
+                    cx + rx * 0.45f, h * 0.24f,
+                    cx - rx * 0.45f, h * 0.24f,
+                    cx - rx * 0.84f, h * 0.30f,
+                )
+                close()
+            }
+            drawCircle(color, w * 0.075f, Offset(cx, headTop - h * 0.035f))
+            drawCircle(
+                highlight.copy(alpha = 0.6f),
+                w * 0.042f,
+                Offset(cx - w * 0.018f, headTop - h * 0.05f),
+            )
+        }
+    }
+    drawPath(main, color)
+    drawPath(main, shadow.copy(alpha = 0.55f), style = Stroke(width = w * 0.010f))
+    curls.forEach { (dx, dy) ->
+        drawCircle(
+            highlight.copy(alpha = 0.55f),
+            curlRadius,
+            Offset(cx + rx * dx, h * dy),
+        )
+    }
+    drawPath(
+        texture,
+        highlight.copy(alpha = 0.75f),
+        style = Stroke(width = w * 0.016f, cap = StrokeCap.Round),
+    )
+    // Costeletas ligando cabelo e barba (exceto raspado/longo/tranças,
+    // que já cobrem a lateral).
+    if (style in listOf(2, 3, 4, 5, 6, 9)) {
+        for (side in listOf(-1f, 1f)) {
+            drawLine(
+                color,
+                Offset(cx + side * rx * 0.97f, h * 0.36f),
+                Offset(cx + side * rx * 0.94f, h * 0.47f),
+                strokeWidth = w * 0.030f,
+                cap = StrokeCap.Round,
             )
         }
     }

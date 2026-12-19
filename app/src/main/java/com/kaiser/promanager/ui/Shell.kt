@@ -29,7 +29,6 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FitnessCenter
-import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.filled.ChevronLeft
@@ -64,12 +63,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kaiser.promanager.core.model.ClubId
-import com.kaiser.promanager.core.presentation.readmodel.DetailPanelKind
-import com.kaiser.promanager.core.presentation.readmodel.MessageRow
 import com.kaiser.promanager.core.presentation.readmodel.NavigationState
-import com.kaiser.promanager.core.presentation.readmodel.ScreenReadModelBuilder
 import com.kaiser.promanager.core.presentation.readmodel.ScreenDestination
-import com.kaiser.promanager.core.tactics.PlayerProfileModel
 import com.kaiser.promanager.core.text.PtBrFormat
 import com.kaiser.promanager.state.AppHolder
 import com.kaiser.promanager.theme.LocalTokens
@@ -145,9 +140,11 @@ private fun ClubTintOrPlain(
  * trilho de ícones de 68dp com badges — em ambos os estados o conteúdo
  * reflui e cada tela se adapta à largura disponível. O botão Menu na
  * barra superior alterna; escolher um destino com o drawer aberto
- * volta ao trilho, devolvendo a largura à tela. Detalhe de 320dp
- * quando o destino declara [DetailPanelKind], exceto no Calendário:
- * o próximo jogo só aparece sob demanda em tela cheia (item 13).
+ * volta ao trilho, devolvendo a largura à tela. Sem painel de detalhe
+ * lateral (pedido do Kaiser ao ver o Mercado): o conteúdo ocupa toda a
+ * largura ao lado do drawer e cada tela mostra o seu detalhe dentro
+ * dela — perfil completo, leitura de mensagem, negociações na aba
+ * Propostas, objetivos na Diretoria, papéis vagos na Comissão.
  */
 @Composable
 fun CareerShell(holder: AppHolder) {
@@ -161,12 +158,6 @@ fun CareerShell(holder: AppHolder) {
     holder.fullProfilePlayerId?.let { playerId ->
         FullPlayerProfileScreen(holder, playerId)
         return
-    }
-    var detailMessage by remember(holder.destination) {
-        mutableStateOf<MessageRow?>(null)
-    }
-    var detailProfile by remember(holder.destination) {
-        mutableStateOf<PlayerProfileModel?>(null)
     }
     var drawerOpen by remember { mutableStateOf(false) }
     val drawerWidth by animateDpAsState(
@@ -226,7 +217,7 @@ fun CareerShell(holder: AppHolder) {
                                     "Abrir menu lateral"
                                 }
                             }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -240,11 +231,9 @@ fun CareerShell(holder: AppHolder) {
                             tint = tokens.textPrimary.toComposeColor(),
                             modifier = Modifier.size(20.dp),
                         )
-                        Text(
-                            "Menu",
-                            style = PmType.bodyStrong,
-                            color = tokens.textPrimary.toComposeColor(),
-                        )
+                        // Só o ícone: o rótulo "Menu" roubava largura do
+                        // nome do clube/treinador ao lado (truncamento
+                        // visto no print); a descrição acessível fica.
                     }
                     if (club != null) {
                         CrestSlot(
@@ -268,7 +257,11 @@ fun CareerShell(holder: AppHolder) {
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            club?.name ?: "Sem clube",
+                            listOfNotNull(
+                                club?.name ?: "Sem clube",
+                                world.career.managerName
+                                    .takeIf { it.isNotBlank() },
+                            ).joinToString(" · "),
                             style = PmType.meta,
                             color = tokens.textSecondary.toComposeColor(),
                             maxLines = 1,
@@ -313,12 +306,8 @@ fun CareerShell(holder: AppHolder) {
                                 ScreenDestination.HOME -> HomeScreen(holder)
                                 ScreenDestination.CALENDAR -> CalendarScreen(holder)
                                 ScreenDestination.TABLE -> TableScreen(holder)
-                                ScreenDestination.MESSAGES -> MessagesScreen(holder) { row ->
-                                    detailMessage = row
-                                }
-                                ScreenDestination.SQUAD -> SquadScreen(holder) { profile ->
-                                    detailProfile = profile
-                                }
+                                ScreenDestination.MESSAGES -> MessagesScreen(holder)
+                                ScreenDestination.SQUAD -> SquadScreen(holder)
                                 ScreenDestination.TACTICS -> TacticsScreen(holder)
                                 ScreenDestination.TRAINING -> TrainingScreen(holder)
                                 ScreenDestination.ACADEMY -> AcademyScreen(holder)
@@ -333,37 +322,6 @@ fun CareerShell(holder: AppHolder) {
                                 ScreenDestination.EDITOR -> EditorScreen(holder)
                             }
                         }
-                    }
-                }
-            }
-            // Painel de detalhe. O Calendário fica sem painel: o bloco
-            // de próximo jogo roubava largura da agenda (item 13) e
-            // agora só abre sob demanda, em tela cheia, dentro dele.
-            if (
-                holder.destination.detailPanel != DetailPanelKind.NONE &&
-                holder.destination != ScreenDestination.CALENDAR
-            ) {
-                Column(
-                    modifier = Modifier
-                        .width(PmLayout.detailPanelWidth)
-                        .fillMaxHeight()
-                        .background(
-                            tokens.surfaceElevated.toComposeColor()
-                                .copy(alpha = 0.96f),
-                        )
-                        .padding(PmLayout.edgeInset),
-                ) {
-                    when (holder.destination.detailPanel) {
-                        DetailPanelKind.PLAYER_PROFILE ->
-                            PlayerProfileDetail(holder, detailProfile)
-                        DetailPanelKind.MESSAGE ->
-                            MessageDetail(holder, detailMessage)
-                        DetailPanelKind.MATCH -> Unit
-                        DetailPanelKind.NEGOTIATION ->
-                            NegotiationDetailPanel(holder)
-                        DetailPanelKind.OBJECTIVE -> ObjectiveDetailPanel(holder)
-                        DetailPanelKind.STAFF_MEMBER -> StaffDetailPanel(holder)
-                        DetailPanelKind.NONE -> Unit
                     }
                 }
             }
@@ -405,42 +363,48 @@ private fun CareerDrawerPm(
                 modifier = Modifier.fillMaxWidth(),
                 contentPadding = 12.dp,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (clubName != null || clubShortName != null) {
-                        CrestSlot(
-                            name = clubName ?: clubShortName ?: "Clube",
-                            primaryColor = clubColor,
-                            size = 44.dp,
-                            modifier = Modifier,
-                        )
-                    } else {
-                        InitialsAvatar(managerName, 44.dp)
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
+                // Clube e treinador legíveis (print: "Nott..." / "M..."):
+                // nome do clube pode quebrar em 2 linhas ao lado do
+                // escudo e o treinador ganha a largura inteira do card
+                // na linha de baixo, também em até 2 linhas.
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (clubName != null || clubShortName != null) {
+                            CrestSlot(
+                                name = clubName ?: clubShortName ?: "Clube",
+                                primaryColor = clubColor,
+                                size = 40.dp,
+                                modifier = Modifier,
+                            )
+                        } else {
+                            InitialsAvatar(managerName, 40.dp)
+                        }
+                        Spacer(Modifier.width(10.dp))
                         Text(
                             clubName ?: "Sem clube",
                             style = PmType.bodyStrong,
                             color = tokens.textPrimary.toComposeColor(),
-                            maxLines = 1,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Filled.Person,
-                                contentDescription = null,
-                                tint = tokens.textSecondary.toComposeColor(),
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                managerName,
-                                style = PmType.meta,
-                                color = tokens.textSecondary.toComposeColor(),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Filled.Person,
+                            contentDescription = null,
+                            tint = tokens.textSecondary.toComposeColor(),
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            managerName,
+                            style = PmType.meta,
+                            color = tokens.textSecondary.toComposeColor(),
+                            modifier = Modifier.weight(1f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
@@ -649,119 +613,6 @@ private fun CareerDrawerPm(
                     color = tokens.textSecondary.toComposeColor(),
                 )
             }
-        }
-    }
-}
-
-/** Detalhe do Mercado: negociações abertas e prazo mais curto. */
-@Composable
-private fun NegotiationDetailPanel(holder: AppHolder) {
-    val context = holder.readContext()
-    if (context == null) {
-        EmptyState("Sem carreira aberta.")
-        return
-    }
-    val screen = remember(context.world) {
-        ScreenReadModelBuilder.market(context)
-    }
-    val rows = screen.negotiations.valueOrNull()
-        .orEmpty()
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionHeader(
-            title = "Negociações",
-            icon = Icons.Filled.Storefront,
-            modifier = Modifier,
-        )
-        if (rows.isEmpty()) {
-            EmptyState(
-                "Nenhuma negociação ativa. Faça uma proposta na busca " +
-                    "ao lado.",
-            )
-        } else {
-            DetailLine("Ativas", rows.size.toString())
-            rows.minByOrNull { it.daysToExpiry }?.let { nearest ->
-                DetailLine(
-                    "Prazo mais curto",
-                    "${nearest.playerName ?: "Jogador"} · " +
-                        "${nearest.daysToExpiry} dia(s)",
-                )
-            }
-            Text(
-                "Aceitar, contrapropor, recusar e retirar ficam em cada " +
-                    "negociação, na lista ao lado.",
-                style = PmType.meta,
-                color = LocalTokens.current.textSecondary.toComposeColor(),
-            )
-        }
-    }
-}
-
-/** Detalhe da Diretoria: objetivos em risco e pressão. */
-@Composable
-private fun ObjectiveDetailPanel(holder: AppHolder) {
-    val context = holder.readContext()
-    if (context == null) {
-        EmptyState("Sem carreira aberta.")
-        return
-    }
-    val screen = remember(context.world) {
-        ScreenReadModelBuilder.board(context)
-    }
-    val board = screen.board.valueOrNull()
-    if (board == null) {
-        EmptyState("Diretoria ainda não inicializada nesta carreira.")
-        return
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionHeader(
-            title = "Objetivos",
-            icon = Icons.Filled.Flag,
-            modifier = Modifier,
-        )
-        DetailLine("Confiança", board.confidence.toString())
-        DetailLine("Pressão", board.pressureLevel.toString())
-        val atRisk = board.objectives.filter { it.atRisk }
-        if (atRisk.isEmpty()) {
-            EmptyState("Nenhum objetivo em risco no momento.")
-        } else {
-            atRisk.forEach { objective ->
-                DetailLine(
-                    objective.title,
-                    "prazo ${PtBrFormat.date(objective.deadlineDate)}",
-                )
-            }
-        }
-    }
-}
-
-/** Detalhe da Comissão: papéis vagos. */
-@Composable
-private fun StaffDetailPanel(holder: AppHolder) {
-    val context = holder.readContext()
-    if (context == null) {
-        EmptyState("Sem carreira aberta.")
-        return
-    }
-    val screen = remember(context.world) {
-        ScreenReadModelBuilder.staff(context)
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionHeader(
-            title = "Comissão técnica",
-            icon = Icons.Filled.Badge,
-            modifier = Modifier,
-        )
-        if (screen.vacantRoles.isEmpty()) {
-            EmptyState("Todos os papéis ocupados.")
-        } else {
-            screen.vacantRoles.forEach { role ->
-                DetailLine(staffRolePt(role), "vago")
-            }
-            Text(
-                "Contratar fica no card de custo, na lista ao lado.",
-                style = PmType.meta,
-                color = LocalTokens.current.textSecondary.toComposeColor(),
-            )
         }
     }
 }
