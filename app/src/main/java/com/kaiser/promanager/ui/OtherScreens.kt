@@ -907,6 +907,7 @@ fun TacticsScreen(holder: AppHolder) {
     ) {
         // Cabeçalho de 44dp: cada dp aqui é dp de campo abaixo.
         BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val headerMaxWidth = maxWidth
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -946,7 +947,7 @@ fun TacticsScreen(holder: AppHolder) {
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (maxWidth > 700.dp) {
+            if (headerMaxWidth > 700.dp) {
                 HeaderGaugePillPm("Familiaridade", model.presetFamiliarity)
                 HeaderGaugePillPm("Coesão", model.cohesion)
             }
@@ -1585,9 +1586,9 @@ private fun TacticsInstructionsTabPm(
                                 PillTonePm.WARNING
                             },
                         )
-                        if (starter.unavailableReason != null) {
+                        starter.unavailableReason?.let { reason ->
                             StatusPillPm(
-                                starter.unavailableReason,
+                                reason,
                                 PillTonePm.ERROR,
                             )
                         }
