@@ -3444,22 +3444,25 @@ fun CoachScreen(holder: AppHolder) {
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    // Cópia local: currentClub é val pública do :core,
+                    // smart cast sobre ela não vale neste módulo.
+                    val currentClub = history.currentClub
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (history.currentClub != null) {
+                        if (currentClub != null) {
                             CrestSlot(
-                                name = history.currentClub.name
-                                    ?: history.currentClub.shortName,
+                                name = currentClub.name
+                                    ?: currentClub.shortName,
                                 primaryColor = clubPrimaryColor(
-                                    holder, history.currentClub.clubId,
+                                    holder, currentClub.clubId,
                                 ),
                                 size = 30.dp,
                                 modifier = Modifier,
                             )
                             Text(
-                                history.currentClub.name ?: "Clube atual",
+                                currentClub.name ?: "Clube atual",
                                 style = PmType.bodyStrong,
                                 color = tokens.textPrimary.toComposeColor(),
                             )
@@ -3495,7 +3498,7 @@ fun CoachScreen(holder: AppHolder) {
                             }
                         }
                     }
-                    if (history.currentClub != null) {
+                    if (currentClub != null) {
                         SecondaryButton(
                             "Pedir demissão",
                             enabled = !holder.isBusy,

@@ -734,7 +734,7 @@ private fun ObjectiveDetailPanel(holder: AppHolder) {
     }
 }
 
-/** Detalhe da Comissão: papéis vagos e custo total. */
+/** Detalhe da Comissão: papéis vagos. */
 @Composable
 private fun StaffDetailPanel(holder: AppHolder) {
     val context = holder.readContext()
@@ -751,7 +751,6 @@ private fun StaffDetailPanel(holder: AppHolder) {
             icon = Icons.Filled.Badge,
             modifier = Modifier,
         )
-        DetailLine("Custo semanal", eur(screen.totalWeeklyWageEur))
         if (screen.vacantRoles.isEmpty()) {
             EmptyState("Todos os papéis ocupados.")
         } else {
