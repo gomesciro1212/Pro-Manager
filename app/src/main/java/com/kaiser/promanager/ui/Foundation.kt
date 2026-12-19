@@ -1,0 +1,712 @@
+package com.kaiser.promanager.ui
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.kaiser.promanager.theme.LocalTokens
+import com.kaiser.promanager.theme.PmLayout
+import com.kaiser.promanager.theme.PmType
+import com.kaiser.promanager.theme.toComposeColor
+
+/**
+ * Fundação visual da onda 0 (estudo de reaproveitamento do antigo, 18 dez
+ * 2026): a camada de apresentação que faltava ao remaster — vidro, chips,
+ * abas, sheet, gauges, slot de escudo, forma, cabeçalho de seção, transição
+ * de tela e fundo com a cor do clube.
+ *
+ * Geometria herdada do `GlassSurface` do antigo (raio L = 16dp, borda 1dp em
+ * gradiente do acento 0,45 -> 0,05, fundo vertical translúcido com brilho no
+ * topo), adaptada ao horizontal e aos temas atuais: nenhuma cor literal,
+ * tudo sai de [LocalTokens]/[MaterialTheme]. Fonte mínima 12sp ([PmType.meta])
+ * e alvo de toque mínimo de 44dp ([PmLayout.minTouchTarget]) em todo controle.
+ */
+
+// Motion tokens da fundação: um ritmo só para tela, gauge e seleção.
+private const val MOTION_SCREEN_MS = 300
+private const val MOTION_GAUGE_MS = 650
+private const val MOTION_SELECT_MS = 220
+
+/** Cor de texto legível sobre um preenchimento de cor arbitrária (clube). */
+@Composable
+private fun onColorFor(fill: Color): Color {
+    val tokens = LocalTokens.current
+    return if (fill.luminance() > 0.55f) {
+        tokens.background.toComposeColor()
+    } else {
+        tokens.textPrimary.toComposeColor()
+    }
+}
+
+/** Cor semântica de um medidor: baixo = erro, médio = alerta, alto = sucesso. */
+@Composable
+private fun gaugeColor(fraction: Float): Color {
+    val tokens = LocalTokens.current
+    return when {
+        fraction < 0.35f -> tokens.error.toComposeColor()
+        fraction < 0.65f -> tokens.warning.toComposeColor()
+        else -> tokens.success.toComposeColor()
+    }
+}
+
+/**
+ * Superfície de vidro: gradiente vertical translúcido, brilho radial do
+ * acento no canto superior e borda em gradiente — a assinatura visual do
+ * antigo, sobre os tokens do tema corrente. Serve de card hero/painel;
+ * para card comum continua valendo o `PmCard` de Components.kt.
+ */
+@Composable
+fun GlassSurface(
+    modifier: Modifier = Modifier,
+    contentPadding: Dp = 16.dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val tokens = LocalTokens.current
+    val shape = RoundedCornerShape(16.dp)
+    val accent = tokens.accent.toComposeColor()
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        tokens.textPrimary.toComposeColor().copy(alpha = 0.08f),
+                        tokens.surface.toComposeColor().copy(alpha = 0.72f),
+                    ),
+                ),
+            )
+            .border(
+                BorderStroke(
+                    width = 1.dp,
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            accent.copy(alpha = 0.45f),
+                            accent.copy(alpha = 0.05f),
+                        ),
+                    ),
+                ),
+                shape,
+            ),
+    ) {
+        // Brilho vetorial do acento, como a camada radial do antigo.
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            accent.copy(alpha = 0.14f),
+                            Color.Transparent,
+                        ),
+                    ),
+                ),
+        )
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(contentPadding),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            content = content,
+        )
+    }
+}
+
+/**
+ * Chip de filtro/ação: pílula de 44dp, ícone opcional, selecionado em acento.
+ * Sem [onClick] é só rótulo (tag), sem alvo de toque fingido.
+ */
+@Composable
+fun PmChip(
+    label: String,
+    selected: Boolean = false,
+    icon: ImageVector? = null,
+    onClick: (() -> Unit)? = null,
+) {
+    val tokens = LocalTokens.current
+    val shape = RoundedCornerShape(999.dp)
+    val background by animateColorAsState(
+        targetValue = if (selected) {
+            tokens.accent.toComposeColor()
+        } else {
+            tokens.surface.toComposeColor()
+        },
+        animationSpec = tween(MOTION_SELECT_MS),
+        label = "pmChipBackground",
+    )
+    val foreground = if (selected) {
+        tokens.textOnAccent.toComposeColor()
+    } else {
+        tokens.textPrimary.toComposeColor()
+    }
+    var chipModifier = Modifier
+        .heightIn(min = PmLayout.minTouchTarget)
+        .clip(shape)
+        .background(background)
+        .border(
+            1.dp,
+            if (selected) {
+                tokens.accent.toComposeColor()
+            } else {
+                tokens.border.toComposeColor()
+            },
+            shape,
+        )
+    if (onClick != null) {
+        chipModifier = chipModifier
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { this.selected = selected }
+    }
+    Row(
+        modifier = chipModifier.padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = foreground,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(
+            text = label,
+            style = PmType.bodyStrong,
+            color = foreground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * Abas segmentadas horizontais: trilho de superfície, aba ativa em pílula de
+ * acento animada, cada aba com 44dp de altura e largura dividida por igual.
+ */
+@Composable
+fun PmTabs(
+    labels: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalTokens.current
+    val railShape = RoundedCornerShape(999.dp)
+    Row(
+        modifier = modifier
+            .clip(railShape)
+            .background(tokens.surface.toComposeColor())
+            .border(1.dp, tokens.border.toComposeColor(), railShape)
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        labels.forEachIndexed { index, label ->
+            val isSelected = index == selectedIndex
+            val tabBackground by animateColorAsState(
+                targetValue = if (isSelected) {
+                    tokens.accent.toComposeColor()
+                } else {
+                    Color.Transparent
+                },
+                animationSpec = tween(MOTION_SELECT_MS),
+                label = "pmTabBackground",
+            )
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = PmLayout.minTouchTarget)
+                    .clip(railShape)
+                    .background(tabBackground)
+                    .clickable(role = Role.Tab) { onSelect(index) }
+                    .semantics { selected = isSelected }
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    style = if (isSelected) PmType.bodyStrong else PmType.body,
+                    color = if (isSelected) {
+                        tokens.textOnAccent.toComposeColor()
+                    } else {
+                        tokens.textSecondary.toComposeColor()
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Bottom sheet do Material 3 sobre os tokens do tema, sempre expandido (no
+ * horizontal a meia altura esconde conteúdo) e com rolagem própria para
+ * conteúdo mais alto que a tela. Conteúdo é coluna comum — não aninhar lista
+ * preguiçosa dentro.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PmSheet(
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val tokens = LocalTokens.current
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = tokens.surface.toComposeColor(),
+        contentColor = tokens.textPrimary.toComposeColor(),
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = PmLayout.edgeInset)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            content = content,
+        )
+    }
+}
+
+/**
+ * Barra medidora animada com rótulo e valor opcional à direita. A cor é
+ * semântica pela faixa (erro/alerta/sucesso), como os gauges do antigo.
+ */
+@Composable
+fun GaugeBar(
+    label: String,
+    fraction: Float,
+    valueLabel: String? = null,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalTokens.current
+    val clamped = fraction.coerceIn(0f, 1f)
+    val animated by animateFloatAsState(
+        targetValue = clamped,
+        animationSpec = tween(MOTION_GAUGE_MS),
+        label = "gaugeBar",
+    )
+    Column(
+        modifier = modifier.semantics {
+            contentDescription = label + (valueLabel?.let { ", $it" } ?: "")
+        },
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                style = PmType.body,
+                color = tokens.textSecondary.toComposeColor(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (valueLabel != null) {
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    text = valueLabel,
+                    style = PmType.tableNumber,
+                    color = tokens.textPrimary.toComposeColor(),
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(tokens.surfaceElevated.toComposeColor()),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(animated)
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                gaugeColor(clamped).copy(alpha = 0.65f),
+                                gaugeColor(clamped),
+                            ),
+                        ),
+                    ),
+            )
+        }
+    }
+}
+
+/**
+ * Anel medidor desenhado em Canvas (confiança da diretoria, força, veredito
+ * de proposta), animado, com o valor no centro.
+ */
+@Composable
+fun RingGauge(
+    fraction: Float,
+    centerLabel: String,
+    size: Dp = 72.dp,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalTokens.current
+    val clamped = fraction.coerceIn(0f, 1f)
+    val animated by animateFloatAsState(
+        targetValue = clamped,
+        animationSpec = tween(MOTION_GAUGE_MS),
+        label = "ringGauge",
+    )
+    val arcColor = gaugeColor(clamped)
+    val trackColor = tokens.surfaceElevated.toComposeColor()
+    Box(
+        modifier = modifier
+            .size(size)
+            .semantics { contentDescription = centerLabel },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val strokeWidth = this.size.minDimension * 0.11f
+            val inset = strokeWidth / 2f
+            val arcSize = Size(
+                this.size.width - strokeWidth,
+                this.size.height - strokeWidth,
+            )
+            drawArc(
+                color = trackColor,
+                startAngle = 0f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
+            )
+            drawArc(
+                color = arcColor,
+                startAngle = -90f,
+                sweepAngle = 360f * animated,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
+            )
+        }
+        Text(
+            text = centerLabel,
+            style = if (size >= 72.dp) PmType.bigNumber else PmType.blockTitle,
+            color = tokens.textPrimary.toComposeColor(),
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * Slot de escudo: escudo desenhado em Canvas com as iniciais do clube sobre a
+ * cor primária (ou superfície elevada sem cor). É o lugar onde o PNG real
+ * entra depois do transporte auditado — troca de imagem, não redesenho.
+ * Nunca escudo de outro clube: sem nome, "?".
+ */
+@Composable
+fun CrestSlot(
+    name: String?,
+    primaryColor: Color? = null,
+    size: Dp = 48.dp,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalTokens.current
+    val fill = primaryColor ?: tokens.surfaceElevated.toComposeColor()
+    val stroke = if (primaryColor != null) {
+        tokens.border.toComposeColor()
+    } else {
+        tokens.accent.toComposeColor().copy(alpha = 0.55f)
+    }
+    val words = name?.trim()?.split(Regex("\\s+"))?.filter { it.isNotEmpty() }
+    val initials = when {
+        words.isNullOrEmpty() -> "?"
+        words.size >= 2 -> words.take(2)
+            .joinToString("") { it.first().uppercase() }
+        else -> words.first().take(2).uppercase()
+    }
+    Box(
+        modifier = modifier
+            .size(size)
+            .semantics { contentDescription = name ?: "clube sem nome" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val w = this.size.width
+            val h = this.size.height
+            val shield = Path().apply {
+                moveTo(w * 0.50f, h * 0.02f)
+                lineTo(w * 0.90f, h * 0.14f)
+                lineTo(w * 0.90f, h * 0.52f)
+                cubicTo(
+                    w * 0.90f, h * 0.78f,
+                    w * 0.72f, h * 0.92f,
+                    w * 0.50f, h * 0.98f,
+                )
+                cubicTo(
+                    w * 0.28f, h * 0.92f,
+                    w * 0.10f, h * 0.78f,
+                    w * 0.10f, h * 0.52f,
+                )
+                lineTo(w * 0.10f, h * 0.14f)
+                close()
+            }
+            drawPath(path = shield, color = fill)
+            // Faixa diagonal de brilho, cortada pelo próprio escudo via
+            // desenho contido: faixa translúcida sobre o preenchimento.
+            drawPath(
+                path = shield,
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        tokens.textPrimary.toComposeColor().copy(alpha = 0.22f),
+                        Color.Transparent,
+                    ),
+                    start = Offset(0f, 0f),
+                    end = Offset(w, h),
+                ),
+            )
+            drawPath(
+                path = shield,
+                color = stroke,
+                style = Stroke(width = (w * 0.035f).coerceAtLeast(1.5f)),
+            )
+        }
+        Text(
+            text = initials,
+            style = when {
+                size >= 64.dp -> PmType.blockTitle
+                size >= 40.dp -> PmType.bodyStrong
+                else -> PmType.meta
+            },
+            color = onColorFor(fill),
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * Forma recente: V verde, E cinza, D vermelho — a `FormDotsRow` do antigo.
+ * Caractere fora de V/E/D sai em borda neutra, sem inventar resultado.
+ */
+@Composable
+fun FormDots(
+    results: List<Char>,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalTokens.current
+    Row(
+        modifier = modifier.semantics {
+            contentDescription = "Forma recente: " +
+                results.joinToString(", ") { it.toString() }
+        },
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        results.forEach { result ->
+            val fill = when (result.uppercaseChar()) {
+                'V' -> tokens.success.toComposeColor()
+                'D' -> tokens.error.toComposeColor()
+                'E' -> tokens.surfaceElevated.toComposeColor()
+                else -> tokens.border.toComposeColor()
+            }
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(fill),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = result.uppercaseChar().toString(),
+                    style = PmType.meta,
+                    color = if (result.uppercaseChar() == 'E') {
+                        tokens.textSecondary.toComposeColor()
+                    } else {
+                        onColorFor(fill)
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** Cabeçalho de seção: ícone opcional em acento, título e fio que esmaece. */
+@Composable
+fun SectionHeader(
+    title: String,
+    icon: ImageVector? = null,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalTokens.current
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tokens.accent.toComposeColor(),
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(
+            text = title,
+            style = PmType.blockTitle,
+            color = tokens.textPrimary.toComposeColor(),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.width(12.dp))
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(1.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            tokens.border.toComposeColor(),
+                            Color.Transparent,
+                        ),
+                    ),
+                ),
+        )
+    }
+}
+
+/**
+ * Transição de tela: ao trocar [key], o conteúdo entra com fade + deslize
+ * horizontal curto e o anterior sai no sentido oposto. O remaster tinha zero
+ * animação de tela; este é o movimento padrão de navegação da onda 0.
+ */
+@Composable
+fun AnimatedScreen(
+    key: Any,
+    content: @Composable () -> Unit,
+) {
+    AnimatedContent(
+        targetState = key,
+        transitionSpec = {
+            (fadeIn(tween(MOTION_SCREEN_MS)) +
+                slideInHorizontally(tween(MOTION_SCREEN_MS)) { it / 12 })
+                .togetherWith(
+                    fadeOut(tween(MOTION_SCREEN_MS * 2 / 3)) +
+                        slideOutHorizontally(tween(MOTION_SCREEN_MS)) { -it / 12 },
+                )
+        },
+        label = "animatedScreen",
+    ) {
+        content()
+    }
+}
+
+/**
+ * Fundo adaptativo com a cor do clube: gradiente diagonal da cor primária
+ * esmaecendo para o fundo do tema, com brilho radial no topo. Sem cor, cai
+ * para fundo -> superfície do tema — nunca cor inventada de clube.
+ */
+@Composable
+fun ClubTintBackground(
+    primary: Color?,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val tokens = LocalTokens.current
+    val background = MaterialTheme.colorScheme.background
+    Box(
+        modifier = modifier.background(
+            Brush.linearGradient(
+                colors = if (primary != null) {
+                    listOf(
+                        primary.copy(alpha = 0.38f),
+                        primary.copy(alpha = 0.12f),
+                        background,
+                    )
+                } else {
+                    listOf(
+                        tokens.surface.toComposeColor(),
+                        background,
+                    )
+                },
+                start = Offset.Zero,
+                end = Offset.Infinite,
+            ),
+        ),
+    ) {
+        if (primary != null) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                primary.copy(alpha = 0.20f),
+                                Color.Transparent,
+                            ),
+                        ),
+                    ),
+            )
+        }
+        content()
+    }
+}

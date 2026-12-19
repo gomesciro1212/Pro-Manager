@@ -19,6 +19,9 @@ import java.util.zip.GZIPOutputStream
 //     libs.androidx.compose.ui          -> androidx.compose.ui:ui
 //     libs.androidx.compose.foundation  -> androidx.compose.foundation:foundation
 //     libs.androidx.compose.material3   -> androidx.compose.material3:material3
+//     libs.androidx.compose.material.icons.extended
+//                                       -> androidx.compose.material:material-icons-extended
+//                                          (versão via BOM; onda 0, 18 dez 2026)
 // Matriz sugerida e verificável em fonte pública em 17 dez 2026 (a decisão
 // final é da subfrente 1; se ela escolher AGP 9.x com Kotlin embutido, o
 // alias kotlin.android sai deste plugins{} e o resto não muda):
@@ -122,6 +125,7 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.material.icons.extended)
     // Sem core-ktx/lifecycle-viewmodel/coroutines de propósito: o scaffold
     // usa APIs de framework (insets, arquivos) e estado Compose simples.
     // Dependência nova só com necessidade provada (skill UI premium).

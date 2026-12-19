@@ -1,19 +1,32 @@
 package com.kaiser.promanager.ui
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Gavel
+import androidx.compose.material.icons.filled.Healing
+import androidx.compose.material.icons.filled.Leaderboard
+import androidx.compose.material.icons.filled.Mail
+import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.SportsSoccer
+import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Work
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -24,10 +37,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.kaiser.promanager.core.model.MessagePriority
+import com.kaiser.promanager.core.model.MessageSourceKind
 import com.kaiser.promanager.core.model.PlayerId
-import com.kaiser.promanager.core.presentation.career.DashboardFormResult
 import com.kaiser.promanager.core.presentation.career.DashboardFormSection
+import com.kaiser.promanager.core.presentation.career.DashboardInboxHighlight
 import com.kaiser.promanager.core.presentation.career.DashboardInboxSection
 import com.kaiser.promanager.core.presentation.career.DashboardMarketSection
 import com.kaiser.promanager.core.presentation.career.DashboardNextMatchSection
@@ -42,9 +61,23 @@ import com.kaiser.promanager.theme.PmLayout
 import com.kaiser.promanager.theme.PmType
 import com.kaiser.promanager.theme.toComposeColor
 
+/** Ícone do alerta pela fonte real da mensagem no núcleo. */
+private fun alertIcon(highlight: DashboardInboxHighlight): ImageVector =
+    when (highlight.sourceKind) {
+        MessageSourceKind.MATCH -> Icons.Filled.SportsSoccer
+        MessageSourceKind.MARKET -> Icons.Filled.Storefront
+        MessageSourceKind.BOARD -> Icons.Filled.AccountBalance
+        MessageSourceKind.ACADEMY -> Icons.Filled.School
+        MessageSourceKind.INJURY -> Icons.Filled.Healing
+        MessageSourceKind.FINANCE -> Icons.Filled.Payments
+        MessageSourceKind.EMPLOYMENT -> Icons.Filled.Work
+        MessageSourceKind.DECISION -> Icons.Filled.Gavel
+    }
+
 /**
  * Painel: exatamente os 4 blocos aprovados, sem quinto bloco. Próximo jogo
- * com forma V/E/D dentro, tabela resumida, mensagens/alertas e card simples
+ * como âncora (hero em vidro, escudos dos dois clubes, forma V/E/D dentro),
+ * tabela resumida, mensagens/alertas com ícone por fonte e card simples
  * de mercado. Seção ausente declara o motivo vindo do modelo.
  */
 @Composable
@@ -55,54 +88,97 @@ fun HomeScreen(holder: AppHolder) {
         EmptyState("Nenhuma carreira aberta.")
         return
     }
+    val accent = tokens.accent.toComposeColor()
     Column(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(PmLayout.blockGap),
     ) {
-        // 1. Próximo jogo (foco)
+        // 1. Próximo jogo (âncora)
         when (val section = dashboard.nextMatch) {
             is DashboardNextMatchSection.NoneScheduled ->
-                PmCard(title = "Próximo jogo", highlight = true) {
+                GlassSurface(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PmLayout.cardPaddingHighlight,
+                ) {
+                    SectionHeader(
+                        title = "Próximo jogo",
+                        icon = Icons.Filled.SportsSoccer,
+                        modifier = Modifier,
+                    )
                     EmptyState(section.message)
                 }
             is DashboardNextMatchSection.Scheduled -> {
                 val match = section.match
-                PmCard(
-                    title = "Próximo jogo",
-                    highlight = true,
-                    onClick = { holder.destination = ScreenDestination.CALENDAR },
+                GlassSurface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(PmLayout.cardRadius))
+                        .clickable {
+                            holder.destination = ScreenDestination.CALENDAR
+                        },
+                    contentPadding = PmLayout.cardPaddingHighlight,
                 ) {
-                    Text(
-                        listOfNotNull(
-                            match.competitionName,
-                            "rodada ${match.round}",
-                            PtBrFormat.date(match.date),
-                            when (match.daysUntil) {
-                                0L -> "hoje"
-                                1L -> "amanhã"
-                                else -> "em ${match.daysUntil} dias"
-                            },
-                        ).joinToString(" · "),
-                        style = PmType.meta,
-                        color = tokens.textSecondary.toComposeColor(),
+                    SectionHeader(
+                        title = "Próximo jogo",
+                        icon = Icons.Filled.SportsSoccer,
+                        modifier = Modifier,
                     )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Filled.CalendarMonth,
+                            contentDescription = null,
+                            tint = tokens.textSecondary.toComposeColor(),
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            listOfNotNull(
+                                match.competitionName,
+                                "rodada ${match.round}",
+                                PtBrFormat.date(match.date),
+                            ).joinToString(" · "),
+                            style = PmType.meta,
+                            color = tokens.textSecondary.toComposeColor(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         ClubSide(
                             name = match.home.name,
+                            primaryColor = clubPrimaryColor(holder, match.home.clubId),
                             form = match.homeForm,
+                            isUserClub = match.userIsHome,
                             modifier = Modifier.weight(1f),
                         )
-                        Text(
-                            "×",
-                            style = PmType.display,
-                            color = tokens.textSecondary.toComposeColor(),
-                        )
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                "×",
+                                style = PmType.display,
+                                color = tokens.textSecondary.toComposeColor(),
+                            )
+                            Text(
+                                when (match.daysUntil) {
+                                    0L -> "hoje"
+                                    1L -> "amanhã"
+                                    else -> "em ${match.daysUntil} dias"
+                                },
+                                style = PmType.bodyStrong,
+                                color = accent,
+                                maxLines = 1,
+                            )
+                        }
                         ClubSide(
                             name = match.away.name,
+                            primaryColor = clubPrimaryColor(holder, match.away.clubId),
                             form = match.awayForm,
+                            isUserClub = !match.userIsHome,
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -115,10 +191,14 @@ fun HomeScreen(holder: AppHolder) {
         ) {
             // 2. Tabela resumida em volta da posição do usuário
             PmCard(
-                title = "Tabela",
                 modifier = Modifier.weight(1f).fillMaxSize(),
                 onClick = { holder.destination = ScreenDestination.TABLE },
             ) {
+                SectionHeader(
+                    title = "Tabela",
+                    icon = Icons.Filled.Leaderboard,
+                    modifier = Modifier,
+                )
                 when (val section = dashboard.table) {
                     is DashboardTableSection.Unavailable ->
                         EmptyState(section.message)
@@ -130,23 +210,58 @@ fun HomeScreen(holder: AppHolder) {
                             ).joinToString(" · "),
                             style = PmType.meta,
                             color = tokens.textSecondary.toComposeColor(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
+                        val leaderPoints = section.rows.maxOfOrNull { it.points }
+                            ?: 0
+                        val userRow = section.rows.firstOrNull { it.isUserClub }
+                        if (userRow != null && leaderPoints > 0) {
+                            GaugeBar(
+                                label = "Pontos em relação ao líder",
+                                fraction = (userRow.points.toFloat() /
+                                    leaderPoints).coerceIn(0f, 1f),
+                                valueLabel = "${userRow.points}/$leaderPoints pts",
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                         val window = section.rows.filter {
                             kotlin.math.abs(it.position - section.userPosition) <= 2
                         }
                         window.forEach { row ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text(
-                                    "${row.position}. ${row.club.name ?: "—"}",
+                                    "${row.position}.",
+                                    style = PmType.tableNumber,
+                                    color = tokens.textSecondary.toComposeColor(),
+                                    modifier = Modifier.width(28.dp),
+                                )
+                                CrestSlot(
+                                    name = row.club.name
+                                        ?: row.club.shortName ?: "Clube",
+                                    primaryColor = clubPrimaryColor(holder, row.club.clubId),
+                                    size = 20.dp,
+                                    modifier = Modifier,
+                                )
+                                Text(
+                                    row.club.name ?: "—",
                                     style = if (row.isUserClub) {
                                         PmType.bodyStrong
                                     } else {
                                         PmType.body
                                     },
-                                    color = tokens.textPrimary.toComposeColor(),
+                                    color = if (row.isUserClub) {
+                                        accent
+                                    } else {
+                                        tokens.textPrimary.toComposeColor()
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     "${row.points} pts",
@@ -164,10 +279,14 @@ fun HomeScreen(holder: AppHolder) {
             ) {
                 // 3. Mensagens e alertas, decisões primeiro
                 PmCard(
-                    title = "Mensagens",
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     onClick = { holder.destination = ScreenDestination.MESSAGES },
                 ) {
+                    SectionHeader(
+                        title = "Mensagens",
+                        icon = Icons.Filled.Mail,
+                        modifier = Modifier,
+                    )
                     when (val section = dashboard.inbox) {
                         is DashboardInboxSection.Empty ->
                             EmptyState(section.message)
@@ -175,44 +294,125 @@ fun HomeScreen(holder: AppHolder) {
                             Text(
                                 "${section.unreadCount} não lida(s) · " +
                                     "${section.pendingDecisionCount} decisão(ões) " +
-                                    "pendente(s)",
-                                style = PmType.meta,
-                                color = tokens.textSecondary.toComposeColor(),
-                            )
-                            section.highlights.take(3).forEach { highlight ->
-                                Text(
-                                    (if (highlight.pendingDecisionKind != null) {
-                                        "Decisão: "
+                                    "pendente(s)" +
+                                    if (section.urgentUnreadCount > 0) {
+                                        " · ${section.urgentUnreadCount} urgente(s)"
                                     } else {
                                         ""
-                                    }) + highlight.title,
-                                    style = PmType.bodyStrong,
-                                    color = tokens.textPrimary.toComposeColor(),
-                                    maxLines = 1,
-                                )
+                                    },
+                                style = PmType.meta,
+                                color = tokens.textSecondary.toComposeColor(),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            section.highlights.take(3).forEach { highlight ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement =
+                                        Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(
+                                        alertIcon(highlight),
+                                        contentDescription = null,
+                                        tint = when {
+                                            highlight.pendingDecisionKind != null ->
+                                                accent
+                                            highlight.priority ==
+                                                MessagePriority.URGENT ->
+                                                tokens.error.toComposeColor()
+                                            highlight.priority ==
+                                                MessagePriority.HIGH ->
+                                                tokens.warning.toComposeColor()
+                                            else ->
+                                                tokens.textSecondary
+                                                    .toComposeColor()
+                                        },
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            highlight.title,
+                                            style = PmType.bodyStrong,
+                                            color = tokens.textPrimary
+                                                .toComposeColor(),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (highlight.pendingDecisionKind != null) {
+                                            Text(
+                                                "Decisão pendente",
+                                                style = PmType.meta,
+                                                color = accent,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
                 // 4. Card simples de movimentações do mercado
                 PmCard(
-                    title = "Mercado",
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     onClick = { holder.destination = ScreenDestination.MARKET },
                 ) {
+                    SectionHeader(
+                        title = "Mercado",
+                        icon = Icons.Filled.Storefront,
+                        modifier = Modifier,
+                    )
                     when (val section = dashboard.market) {
                         is DashboardMarketSection.Empty ->
                             EmptyState(section.message)
                         is DashboardMarketSection.Movements ->
                             section.entries.take(3).forEach { movement ->
-                                Text(
-                                    "${movement.playerName ?: "Jogador"} → " +
-                                        "${movement.toClub.name ?: "—"} · " +
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement =
+                                        Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Filled.SwapHoriz,
+                                        contentDescription = null,
+                                        tint = if (movement.involvesUserClub) {
+                                            accent
+                                        } else {
+                                            tokens.textSecondary.toComposeColor()
+                                        },
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            movement.playerName ?: "Jogador",
+                                            style = PmType.bodyStrong,
+                                            color = tokens.textPrimary
+                                                .toComposeColor(),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            (movement.fromClub?.name
+                                                ?.let { "$it → " } ?: "") +
+                                                (movement.toClub.name ?: "—"),
+                                            style = PmType.meta,
+                                            color = tokens.textSecondary
+                                                .toComposeColor(),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Text(
                                         eur(movement.feeEur),
-                                    style = PmType.body,
-                                    color = tokens.textPrimary.toComposeColor(),
-                                    maxLines = 1,
-                                )
+                                        style = PmType.tableNumber,
+                                        color = if (movement.involvesUserClub) {
+                                            accent
+                                        } else {
+                                            tokens.textSecondary.toComposeColor()
+                                        },
+                                        maxLines = 1,
+                                    )
+                                }
                             }
                     }
                 }
@@ -224,7 +424,9 @@ fun HomeScreen(holder: AppHolder) {
 @Composable
 private fun ClubSide(
     name: String?,
+    primaryColor: Color?,
     form: DashboardFormSection,
+    isUserClub: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val tokens = LocalTokens.current
@@ -233,42 +435,43 @@ private fun ClubSide(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        InitialsAvatar(name, PmLayout.minifaceSize)
+        CrestSlot(
+            name = name ?: "Clube",
+            primaryColor = primaryColor,
+            size = 64.dp,
+            modifier = Modifier,
+        )
         Text(
             name ?: "Clube sem nome na base",
             style = PmType.blockTitle,
-            color = tokens.textPrimary.toComposeColor(),
+            color = if (isUserClub) {
+                tokens.accent.toComposeColor()
+            } else {
+                tokens.textPrimary.toComposeColor()
+            },
+            textAlign = TextAlign.Center,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
+        if (isUserClub) {
+            Text(
+                "seu clube",
+                style = PmType.meta,
+                color = tokens.accent.toComposeColor(),
+                maxLines = 1,
+            )
+        }
         when (form) {
             is DashboardFormSection.NoneYet -> Text(
                 form.message,
                 style = PmType.meta,
                 color = tokens.textSecondary.toComposeColor(),
+                textAlign = TextAlign.Center,
             )
-            is DashboardFormSection.Available -> Row(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                form.entries.forEach { entry ->
-                    val background = when (entry.result) {
-                        DashboardFormResult.WIN -> tokens.success
-                        DashboardFormResult.DRAW -> tokens.warning
-                        DashboardFormResult.LOSS -> tokens.error
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(background.toComposeColor())
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                    ) {
-                        Text(
-                            entry.result.labelPt,
-                            style = PmType.meta,
-                            color = tokens.textOnAccent.toComposeColor(),
-                        )
-                    }
-                }
-            }
+            is DashboardFormSection.Available -> FormDots(
+                results = form.entries.map { it.result.labelPt.first() },
+                modifier = Modifier,
+            )
         }
     }
 }
