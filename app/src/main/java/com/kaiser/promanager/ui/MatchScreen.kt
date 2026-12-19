@@ -37,7 +37,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Healing
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SportsSoccer
@@ -141,6 +144,9 @@ fun MatchScreen(holder: AppHolder, live: LiveMatch) {
     var speed by remember(live.match.id) { mutableStateOf(PlaybackSpeed.NORMAL) }
     var tab by remember(live.match.id) { mutableStateOf(MatchTab.PITCH) }
     var autoPause by remember(live.match.id) { mutableStateOf(true) }
+    var preMatchDismissed by remember(live.match.id) {
+        mutableStateOf(false)
+    }
     var adjustError by remember(live.match.id) { mutableStateOf<String?>(null) }
 
     // Ajuste aceito: reconstrói cena/narração mantendo o instante assistido.
@@ -298,9 +304,20 @@ fun MatchScreen(holder: AppHolder, live: LiveMatch) {
                 MatchTab.PITCH -> PitchView(
                     live = live,
                     scene = scene,
+                    director = director,
+                    timeMinute = timeMinute,
                     homeColor = homeColor,
                     awayColor = awayColor,
                     visibleLines = visibleLines,
+                    showPreMatch = !preMatchDismissed && !playing &&
+                        timeMinute <= 0.0 &&
+                        scene.period == MatchPeriod.FIRST_HALF,
+                    onStartMatch = {
+                        preMatchDismissed = true
+                        if (!playing) togglePlay()
+                    },
+                    onDismissPreMatch = { preMatchDismissed = true },
+                    onResume = { if (!playing) togglePlay() },
                     onOpenEvents = { tab = MatchTab.OVERVIEW },
                     onOpenTactics = { tab = MatchTab.TACTICS },
                 )
@@ -309,6 +326,7 @@ fun MatchScreen(holder: AppHolder, live: LiveMatch) {
                     scene = scene,
                     director = director,
                     timeMinute = timeMinute,
+                    durationMinute = clock.durationMinute,
                     lines = lines,
                     homeColor = homeColor,
                     awayColor = awayColor,
@@ -748,6 +766,343 @@ private fun CompactActionButton(
 }
 
 /**
+ * Pré-jogo em cena (fluxo do antigo que faltava): os dois times frente
+ * a frente com formação/preset, força média dos 11 titulares (overall
+ * atual real), coesão, capitão e maior overall em campo. Nada de
+ * previsão inventada: é a entrada da partida, lida antes do apito.
+ */
+@Composable
+private fun PreMatchScene(
+    live: LiveMatch,
+    homeColor: Color,
+    awayColor: Color,
+    onStartMatch: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalTokens.current
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(PmLayout.cardRadius))
+            .background(
+                Brush.horizontalGradient(
+                    listOf(
+                        homeColor.copy(alpha = 0.34f),
+                        tokens.background.toComposeColor()
+                            .copy(alpha = 0.94f),
+                        tokens.background.toComposeColor()
+                            .copy(alpha = 0.94f),
+                        awayColor.copy(alpha = 0.34f),
+                    ),
+                ),
+            )
+            .border(
+                1.dp, tokens.border.toComposeColor(),
+                RoundedCornerShape(PmLayout.cardRadius),
+            )
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.EmojiEvents,
+                contentDescription = null,
+                tint = tokens.accent.toComposeColor(),
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                (live.competitionName ?: "Partida") + " · pré-jogo",
+                style = PmType.bodyStrong,
+                color = tokens.textPrimary.toComposeColor(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                "Seu time: " + if (live.userSide == MatchSide.HOME) {
+                    live.homeName
+                } else {
+                    live.awayName
+                },
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Row(
+            Modifier.weight(1f).fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            PreMatchTeamColumn(
+                live = live,
+                side = MatchSide.HOME,
+                teamColor = homeColor,
+                modifier = Modifier.weight(1f),
+            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    "×",
+                    style = PmType.display,
+                    color = tokens.accent.toComposeColor(),
+                    maxLines = 1,
+                )
+                PrimaryButton(
+                    label = "Apitar o início",
+                    icon = Icons.Filled.PlayArrow,
+                    onClick = onStartMatch,
+                )
+                SecondaryButton(
+                    label = "Ver o campo",
+                    onClick = onDismiss,
+                )
+            }
+            PreMatchTeamColumn(
+                live = live,
+                side = MatchSide.AWAY,
+                teamColor = awayColor,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PreMatchTeamColumn(
+    live: LiveMatch,
+    side: MatchSide,
+    teamColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalTokens.current
+    val team = if (side == MatchSide.HOME) {
+        live.session.input.home
+    } else {
+        live.session.input.away
+    }
+    val clubName = if (side == MatchSide.HOME) live.homeName else live.awayName
+    val average = team.starters
+        .map { it.state.currentOverall }.average()
+    val star = team.starters.maxByOrNull { it.state.currentOverall }
+    val captain = team.captainId?.let { captainId ->
+        (team.starters + team.bench)
+            .firstOrNull { it.playerId == captainId }
+    }
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        CrestSlot(clubName, teamColor, size = 42.dp)
+        Text(
+            clubName,
+            style = PmType.blockTitle,
+            color = tokens.textPrimary.toComposeColor(),
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            "${team.preset.formation} · ${team.preset.name}",
+            style = PmType.bodyStrong,
+            color = teamColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            "Força média dos titulares " +
+                formatDecimal(average) +
+                " · coesão ${team.cohesion}",
+            style = PmType.meta,
+            color = tokens.textSecondary.toComposeColor(),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (star != null) {
+            Text(
+                "Destaque: ${star.base.name} " +
+                    "(${star.assignedPosition.labelPt} · OVR " +
+                    "${star.state.currentOverall})",
+                style = PmType.meta,
+                color = tokens.textPrimary.toComposeColor(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text(
+            (captain?.let { "Capitão: ${it.base.name} · " } ?: "") +
+                "banco com ${team.bench.size}",
+            style = PmType.meta,
+            color = tokens.textSecondary.toComposeColor(),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * Intervalo em cena: painel lateral com placar do prefixo, quem fez os
+ * gols, finalizações/xG/cartões até aqui e a leitura do treinador
+ * derivada do estado real (placar do seu lado, amarelos em risco,
+ * substituições já usadas). Ajustar continua na aba Táticas.
+ */
+@Composable
+private fun HalfTimeScenePanel(
+    live: LiveMatch,
+    scene: SceneSnapshot,
+    director: MatchSceneDirector,
+    timeMinute: Double,
+    onResume: () -> Unit,
+    onOpenTactics: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalTokens.current
+    val events = prefixEvents(live, director, timeMinute)
+    val home = sidePrefix(events, MatchSide.HOME)
+    val away = sidePrefix(events, MatchSide.AWAY)
+    val names = remember(live.match.id) {
+        allInputs(live).associate { it.playerId to it.base.name }
+    }
+    val scorers = events.filterIsInstance<MatchEvent.Chance>()
+        .filter { it.outcome == ChanceOutcome.GOAL }
+    val userGoals = if (live.userSide == MatchSide.HOME) {
+        scene.homeGoals
+    } else {
+        scene.awayGoals
+    }
+    val rivalGoals = if (live.userSide == MatchSide.HOME) {
+        scene.awayGoals
+    } else {
+        scene.homeGoals
+    }
+    val userPrefix = if (live.userSide == MatchSide.HOME) home else away
+    val booked = events.filterIsInstance<MatchEvent.YellowCard>()
+        .filter { it.side == live.userSide }
+        .mapNotNull { names[it.playerId] }
+        .distinct()
+    val reading = when {
+        userGoals > rivalGoals ->
+            "Você vai para o vestiário vencendo: segurar o ritmo " +
+                "sem recuar demais protege o resultado."
+        userGoals < rivalGoals ->
+            "Você vai para o vestiário atrás: o segundo tempo pede " +
+                "mais presença no ataque ou troca de mentalidade."
+        scorers.isEmpty() ->
+            "Sem gols até aqui: quem ajustar primeiro tende a " +
+                "destravar o jogo."
+        else ->
+            "Tudo igual no placar: o detalhe do ajuste pode decidir " +
+                "o segundo tempo."
+    }
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(PmLayout.cardRadius))
+            .background(
+                tokens.background.toComposeColor().copy(alpha = 0.94f),
+            )
+            .border(
+                1.dp, tokens.border.toComposeColor(),
+                RoundedCornerShape(PmLayout.cardRadius),
+            )
+            .heightIn(max = 212.dp)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                "INTERVALO",
+                style = PmType.bodyStrong,
+                color = tokens.accent.toComposeColor(),
+                maxLines = 1,
+            )
+            Text(
+                "${live.homeShortName} ${scene.homeGoals} × " +
+                    "${scene.awayGoals} ${live.awayShortName}",
+                style = PmType.blockTitle,
+                color = tokens.textPrimary.toComposeColor(),
+                maxLines = 1,
+            )
+        }
+        Text(
+            if (scorers.isEmpty()) {
+                "Sem gols no primeiro tempo."
+            } else {
+                scorers.joinToString(" · ") { goal ->
+                    "${goal.minute}' ${surnameOf(
+                        names[goal.shooterId] ?: "—",
+                    )} (${if (goal.side == MatchSide.HOME) {
+                        live.homeShortName
+                    } else {
+                        live.awayShortName
+                    }})"
+                }
+            },
+            style = PmType.meta,
+            color = tokens.textSecondary.toComposeColor(),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            "Finalizações ${home.shots} × ${away.shots} · no alvo " +
+                "${home.onTarget} × ${away.onTarget} · xG " +
+                "${formatDecimal(home.xg)} × ${formatDecimal(away.xg)}" +
+                " · cartões ${home.yellow + home.red} × " +
+                "${away.yellow + away.red}",
+            style = PmType.meta,
+            color = tokens.textPrimary.toComposeColor(),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            reading,
+            style = PmType.body,
+            color = tokens.textPrimary.toComposeColor(),
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (booked.isNotEmpty()) {
+            Text(
+                "Amarelados do seu time: " +
+                    booked.joinToString(", ") { surnameOf(it) } +
+                    " — um segundo amarelo expulsa.",
+                style = PmType.meta,
+                color = tokens.warning.toComposeColor(),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text(
+            "Substituições do seu time até aqui: ${userPrefix.subs}.",
+            style = PmType.meta,
+            color = tokens.textSecondary.toComposeColor(),
+            maxLines = 1,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PrimaryButton(
+                label = "2º tempo",
+                icon = Icons.Filled.PlayArrow,
+                onClick = onResume,
+            )
+            SecondaryButton(
+                label = "Táticas",
+                onClick = onOpenTactics,
+            )
+        }
+    }
+}
+
+/**
  * Aba Campo no padrão FM Mobile: gramado em faixas ocupando a tela,
  * jogadores numerados nas cores dos times sobre a cena determinística,
  * comentários em faixa inferior de 60dp e substituição/mentalidade no
@@ -760,9 +1115,15 @@ private fun CompactActionButton(
 private fun PitchView(
     live: LiveMatch,
     scene: SceneSnapshot,
+    director: MatchSceneDirector,
+    timeMinute: Double,
     homeColor: Color,
     awayColor: Color,
     visibleLines: List<CommentaryLine>,
+    showPreMatch: Boolean,
+    onStartMatch: () -> Unit,
+    onDismissPreMatch: () -> Unit,
+    onResume: () -> Unit,
     onOpenEvents: () -> Unit,
     onOpenTactics: () -> Unit,
 ) {
@@ -986,35 +1347,40 @@ private fun PitchView(
             )
         }
 
-        // Intervalo (sheet do antigo, sem cobrir o campo): placar do
-        // prefixo e atalho para os ajustes, no topo do gramado.
+        // Intervalo em cena (sheet do antigo virando painel lateral,
+        // sem cobrir o campo inteiro): placar, prefixo e leitura do
+        // treinador derivada só do que já foi assistido.
         if (scene.period == MatchPeriod.HALF_TIME) {
-            Row(
+            HalfTimeScenePanel(
+                live = live,
+                scene = scene,
+                director = director,
+                timeMinute = timeMinute,
+                onResume = onResume,
+                onOpenTactics = onOpenTactics,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp)
+                    .width(308.dp),
+            )
+        }
+
+        // Pré-jogo em cena: confronto, formações/presets, força média
+        // dos titulares, coesão, capitães e destaques — tudo da
+        // entrada real da partida, antes do apito.
+        if (showPreMatch) {
+            PreMatchScene(
+                live = live,
+                homeColor = homeColor,
+                awayColor = awayColor,
+                onStartMatch = onStartMatch,
+                onDismiss = onDismissPreMatch,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 8.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(tokens.background.toComposeColor().copy(alpha = 0.90f))
-                    .border(1.dp, tokens.border.toComposeColor(), RoundedCornerShape(999.dp))
-                    .clickable(onClick = onOpenTactics)
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    "Intervalo · ${live.homeShortName} ${scene.homeGoals} × " +
-                        "${scene.awayGoals} ${live.awayShortName}",
-                    style = PmType.bodyStrong,
-                    color = tokens.textPrimary.toComposeColor(),
-                    maxLines = 1,
-                )
-                Text(
-                    "ajustar em Táticas",
-                    style = PmType.meta,
-                    color = tokens.accent.toComposeColor(),
-                    maxLines = 1,
-                )
-            }
+                    .padding(8.dp)
+                    .fillMaxWidth()
+                    .height(playHeight - 16.dp),
+            )
         }
 
         // Controles de canto (FM Mobile): substituição e mentalidade,
@@ -1097,6 +1463,7 @@ private fun OverviewView(
     scene: SceneSnapshot,
     director: MatchSceneDirector,
     timeMinute: Double,
+    durationMinute: Double,
     lines: List<CommentaryLine>,
     homeColor: Color,
     awayColor: Color,
@@ -1212,70 +1579,311 @@ private fun OverviewView(
             Column(Modifier.weight(1.5f).fillMaxHeight()) {
                 SectionHeader(title = "Eventos")
                 Spacer(Modifier.height(4.dp))
+                EventTimelineStrip(
+                    director = director,
+                    timeMinute = timeMinute,
+                    durationMinute = durationMinute,
+                    homeColor = homeColor,
+                    awayColor = awayColor,
+                    live = live,
+                    onSeekEvent = onSeekEvent,
+                )
+                Spacer(Modifier.height(4.dp))
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier.weight(1f),
                 ) {
                     items(lines, key = { it.eventIndex }) { line ->
-                        val reached = director.markers
+                        val marker = director.markers
                             .getOrNull(line.eventIndex)
+                        val reached = marker
                             ?.let { it.culminationMinute <= timeMinute } == true
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = PmLayout.minTouchTarget)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(
-                                    if (reached) {
-                                        tokens.surfaceElevated.toComposeColor()
-                                    } else {
-                                        tokens.surface.toComposeColor()
-                                    },
+                        val previous = lines
+                            .getOrNull(lines.indexOf(line) - 1)
+                        Column {
+                            if (previous == null ||
+                                periodLabelOf(previous.minute) !=
+                                periodLabelOf(line.minute)
+                            ) {
+                                Text(
+                                    periodLabelOf(line.minute),
+                                    style = PmType.meta.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                    color = tokens.textSecondary
+                                        .toComposeColor(),
+                                    modifier = Modifier.padding(
+                                        start = 4.dp, top = 2.dp,
+                                        bottom = 2.dp,
+                                    ),
                                 )
-                                .clickable { onSeekEvent(line.eventIndex) }
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Box(
-                                Modifier
-                                    .size(10.dp)
-                                    .clip(CircleShape)
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(
+                                        min = PmLayout.minTouchTarget,
+                                    )
+                                    .clip(RoundedCornerShape(8.dp))
                                     .background(
                                         if (reached) {
-                                            tokens.accent.toComposeColor()
+                                            tokens.surfaceElevated
+                                                .toComposeColor()
                                         } else {
-                                            tokens.border.toComposeColor()
+                                            tokens.surface
+                                                .toComposeColor()
                                         },
                                     )
-                                    .border(
-                                        2.dp,
-                                        tokens.surface.toComposeColor(),
-                                        CircleShape,
+                                    .clickable {
+                                        onSeekEvent(line.eventIndex)
+                                    }
+                                    .padding(
+                                        horizontal = 10.dp,
+                                        vertical = 6.dp,
                                     ),
-                            )
-                            Text(
-                                "${line.minute}'",
-                                style = PmType.bodyStrong,
-                                color = tokens.accent.toComposeColor(),
-                                modifier = Modifier.width(40.dp),
-                                textAlign = TextAlign.End,
-                            )
-                            Text(
-                                if (reached) line.text else "Lance ainda não assistido",
-                                style = PmType.body,
-                                color = if (reached) {
-                                    tokens.textPrimary.toComposeColor()
-                                } else {
-                                    tokens.textSecondary.toComposeColor()
-                                },
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                                verticalAlignment =
+                                    Alignment.CenterVertically,
+                                horizontalArrangement =
+                                    Arrangement.spacedBy(10.dp),
+                            ) {
+                                EventKindBadge(
+                                    kind = marker?.kind,
+                                    reached = reached,
+                                )
+                                Text(
+                                    "${line.minute}'",
+                                    style = PmType.bodyStrong,
+                                    color = tokens.accent.toComposeColor(),
+                                    modifier = Modifier.width(40.dp),
+                                    textAlign = TextAlign.End,
+                                )
+                                Text(
+                                    if (reached) {
+                                        line.text
+                                    } else {
+                                        "Lance ainda não assistido"
+                                    },
+                                    style = PmType.body,
+                                    color = if (reached) {
+                                        tokens.textPrimary
+                                            .toComposeColor()
+                                    } else {
+                                        tokens.textSecondary
+                                            .toComposeColor()
+                                    },
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+private fun periodLabelOf(minute: Int): String = when {
+    minute <= 45 -> "1º tempo"
+    minute <= 90 -> "2º tempo"
+    else -> "Prorrogação"
+}
+
+/** Selo do tipo de lance na timeline; futuro fica neutro (sem spoiler). */
+@Composable
+private fun EventKindBadge(kind: EventMarkerKind?, reached: Boolean) {
+    val tokens = LocalTokens.current
+    val tint = if (!reached) {
+        tokens.border.toComposeColor()
+    } else {
+        when (kind) {
+            EventMarkerKind.GOAL -> tokens.success.toComposeColor()
+            EventMarkerKind.RED_CARD -> tokens.error.toComposeColor()
+            EventMarkerKind.YELLOW_CARD,
+            EventMarkerKind.INJURY -> tokens.warning.toComposeColor()
+            else -> tokens.accent.toComposeColor()
+        }
+    }
+    Box(
+        modifier = Modifier
+            .size(30.dp)
+            .clip(CircleShape)
+            .background(tint.copy(alpha = 0.18f))
+            .border(1.dp, tint.copy(alpha = 0.55f), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        when {
+            reached && kind == EventMarkerKind.YELLOW_CARD ->
+                Box(
+                    Modifier
+                        .size(width = 9.dp, height = 13.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(tokens.warning.toComposeColor()),
+                )
+            reached && kind == EventMarkerKind.RED_CARD ->
+                Box(
+                    Modifier
+                        .size(width = 9.dp, height = 13.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(tokens.error.toComposeColor()),
+                )
+            else -> Icon(
+                imageVector = when {
+                    !reached -> Icons.Filled.Flag
+                    kind == EventMarkerKind.GOAL ||
+                        kind == EventMarkerKind.CHANCE ->
+                        Icons.Filled.SportsSoccer
+                    kind == EventMarkerKind.INJURY ->
+                        Icons.Filled.Healing
+                    kind == EventMarkerKind.SUBSTITUTION ->
+                        Icons.Filled.SwapHoriz
+                    kind == EventMarkerKind.PRESET_CHANGE ->
+                        Icons.Filled.Settings
+                    kind == EventMarkerKind.HALF_TIME ||
+                        kind == EventMarkerKind.FULL_TIME ->
+                        Icons.Filled.CheckCircle
+                    else -> Icons.Filled.Flag
+                },
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(17.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Timeline horizontal dos lances já assistidos: progresso até o
+ * instante atual, marcos de 0/45/90 e um ponto por evento culminado
+ * (gol maior, na cor do time). Lance futuro não é plotado — posição e
+ * tipo adiantariam o jogo. Tocar num ponto salta para o lance.
+ */
+@Composable
+private fun EventTimelineStrip(
+    live: LiveMatch,
+    director: MatchSceneDirector,
+    timeMinute: Double,
+    durationMinute: Double,
+    homeColor: Color,
+    awayColor: Color,
+    onSeekEvent: (Int) -> Unit,
+) {
+    val tokens = LocalTokens.current
+    val duration = durationMinute.coerceAtLeast(1.0)
+    val reachedMarkers = director.markers.filter {
+        it.culminationMinute <= timeMinute &&
+            it.kind != EventMarkerKind.KICK_OFF
+    }
+    fun sideOf(eventIndex: Int): MatchSide? =
+        when (val event = live.session.detail.events
+            .getOrNull(eventIndex)) {
+            is MatchEvent.Chance -> event.side
+            is MatchEvent.YellowCard -> event.side
+            is MatchEvent.RedCard -> event.side
+            is MatchEvent.Injury -> event.side
+            is MatchEvent.SubstitutionMade -> event.side
+            is MatchEvent.PresetChanged -> event.side
+            else -> null
+        }
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(30.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(tokens.surface.toComposeColor())
+                .border(
+                    1.dp, tokens.border.toComposeColor(),
+                    RoundedCornerShape(8.dp),
+                )
+                .semantics {
+                    contentDescription = "Timeline: " +
+                        "${reachedMarkers.size} lance(s) assistido(s) " +
+                        "até o minuto ${timeMinute.toInt()}"
+                },
+        ) {
+            val trackWidth = maxWidth - 24.dp
+            Box(
+                Modifier
+                    .offset(x = 12.dp, y = 14.dp)
+                    .width(trackWidth)
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(tokens.surfaceElevated.toComposeColor()),
+            )
+            Box(
+                Modifier
+                    .offset(x = 12.dp, y = 14.dp)
+                    .width(
+                        trackWidth *
+                            (timeMinute / duration).toFloat()
+                                .coerceIn(0f, 1f),
+                    )
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(tokens.accent.toComposeColor()),
+            )
+            listOf(0, 45, 90).forEach { tick ->
+                if (tick.toDouble() <= duration) {
+                    Box(
+                        Modifier
+                            .offset(
+                                x = 12.dp + trackWidth *
+                                    (tick / duration).toFloat() - 1.dp,
+                                y = 10.dp,
+                            )
+                            .width(2.dp)
+                            .height(11.dp)
+                            .background(
+                                tokens.textSecondary.toComposeColor(),
+                            ),
+                    )
+                }
+            }
+            reachedMarkers.forEach { marker ->
+                val isGoal = marker.kind == EventMarkerKind.GOAL
+                val dotSize = if (isGoal) 16.dp else 10.dp
+                val color = when (sideOf(marker.eventIndex)) {
+                    MatchSide.HOME -> homeColor
+                    MatchSide.AWAY -> awayColor
+                    null -> tokens.accent.toComposeColor()
+                }
+                Box(
+                    modifier = Modifier
+                        .offset(
+                            x = 12.dp + trackWidth *
+                                (marker.minute / duration).toFloat() -
+                                dotSize / 2,
+                            y = 15.dp - dotSize / 2,
+                        )
+                        .size(dotSize)
+                        .clip(CircleShape)
+                        .background(color)
+                        .border(2.dp, Color.White, CircleShape)
+                        .clickable { onSeekEvent(marker.eventIndex) },
+                )
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                "0'",
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+            )
+            Text(
+                "45'",
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+            )
+            Text(
+                "${duration.toInt()}'",
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+            )
         }
     }
 }

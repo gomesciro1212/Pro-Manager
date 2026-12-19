@@ -36,6 +36,12 @@ import androidx.compose.material.icons.filled.SportsSoccer
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Work
+import androidx.compose.material.icons.filled.CompareArrows
+import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -52,6 +58,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kaiser.promanager.core.model.MessagePriority
+import com.kaiser.promanager.core.model.PlayerId
+import com.kaiser.promanager.core.model.SetPieceDuty
 import com.kaiser.promanager.core.model.MessageSourceKind
 import com.kaiser.promanager.core.presentation.career.DashboardFormSection
 import com.kaiser.promanager.core.presentation.career.DashboardInboxHighlight
@@ -94,7 +102,11 @@ fun HomeScreen(holder: AppHolder) {
     val tokens = LocalTokens.current
     val dashboard = holder.dashboard()
     if (dashboard == null) {
-        EmptyState("Nenhuma carreira aberta.")
+        DesignedEmptyPm(
+            title = "Nenhuma carreira aberta",
+            body = "Abra ou crie uma carreira para ver o painel do clube.",
+            icon = Icons.Filled.SportsSoccer,
+        )
         return
     }
     val accent = tokens.accent.toComposeColor()
@@ -114,7 +126,11 @@ fun HomeScreen(holder: AppHolder) {
                         icon = Icons.Filled.SportsSoccer,
                         modifier = Modifier,
                     )
-                    EmptyState(section.message)
+                    DesignedEmptyPm(
+                        title = "Sem próximo jogo",
+                        body = section.message,
+                        icon = Icons.Filled.SportsSoccer,
+                    )
                 }
             is DashboardNextMatchSection.Scheduled -> {
                 val match = section.match
@@ -210,7 +226,11 @@ fun HomeScreen(holder: AppHolder) {
                 )
                 when (val section = dashboard.table) {
                     is DashboardTableSection.Unavailable ->
-                        EmptyState(section.message)
+                        DesignedEmptyPm(
+                            title = "Tabela indisponível",
+                            body = section.message,
+                            icon = Icons.Filled.Leaderboard,
+                        )
                     is DashboardTableSection.Available -> {
                         Text(
                             listOfNotNull(
@@ -294,7 +314,11 @@ fun HomeScreen(holder: AppHolder) {
                 )
                 when (val section = dashboard.inbox) {
                     is DashboardInboxSection.Empty ->
-                        EmptyState(section.message)
+                        DesignedEmptyPm(
+                            title = "Caixa vazia",
+                            body = section.message,
+                            icon = Icons.Filled.Mail,
+                        )
                     is DashboardInboxSection.Available -> {
                         Text(
                             "${section.unreadCount} não lida(s) · " +
@@ -377,7 +401,11 @@ fun HomeScreen(holder: AppHolder) {
                 )
                 when (val section = dashboard.market) {
                     is DashboardMarketSection.Empty ->
-                        EmptyState(section.message)
+                        DesignedEmptyPm(
+                            title = "Mercado parado",
+                            body = section.message,
+                            icon = Icons.Filled.Storefront,
+                        )
                     is DashboardMarketSection.Movements ->
                         section.entries.take(4).forEach { movement ->
                             Row(
@@ -547,6 +575,9 @@ private data class SquadLinePm(
     val contractUntil: Int?,
     val weeklyWageEur: Long?,
     val listed: Boolean,
+    val squadRoleLabel: String?,
+    val isCaptain: Boolean,
+    val duties: List<SetPieceDuty>,
 )
 
 /**
@@ -571,10 +602,23 @@ fun SquadScreen(holder: AppHolder) {
     }
     val tokens = LocalTokens.current
     var view by remember { mutableStateOf(SquadViewPm.GENERAL) }
+    var actionLine by remember { mutableStateOf<SquadLinePm?>(null) }
+    var compareLeft by remember { mutableStateOf<SquadLinePm?>(null) }
+    var comparePair by remember {
+        mutableStateOf<Pair<PlayerId, PlayerId>?>(null)
+    }
     var sort by remember { mutableStateOf(SquadSortPm.POSITION) }
     var query by remember { mutableStateOf("") }
     val model = remember(context.world, clubId) {
         TacticsReadModel.squadScreen(
+            career = context.world.career,
+            playerBases = context.playerBases,
+            clubBases = context.clubBases,
+            clubId = clubId,
+        )
+    }
+    val tacticsModel = remember(context.world, clubId) {
+        TacticsReadModel.tacticsScreen(
             career = context.world.career,
             playerBases = context.playerBases,
             clubBases = context.clubBases,
@@ -613,6 +657,11 @@ fun SquadScreen(holder: AppHolder) {
                 weeklyWageEur = state?.contract?.weeklyWageEur,
                 listed = state?.transferListed == true ||
                     state?.loanListed == true,
+                squadRoleLabel = state?.squadRole?.labelPt,
+                isCaptain = tacticsModel?.captainId == row.playerId,
+                duties = tacticsModel?.starters
+                    ?.firstOrNull { it.playerId == row.playerId }
+                    ?.duties ?: emptyList(),
             )
         }
     }
@@ -779,6 +828,7 @@ fun SquadScreen(holder: AppHolder) {
                                     holder.fullProfilePlayerId =
                                         it.row.playerId
                                 },
+                                onActions = { actionLine = it },
                             )
                         }
                     }
@@ -791,12 +841,171 @@ fun SquadScreen(holder: AppHolder) {
                             onClick = {
                                 holder.fullProfilePlayerId = it.row.playerId
                             },
+                            onActions = { actionLine = it },
                         )
                     }
                 }
             }
         }
     }
+    // Sheet de ações do jogador (antigo: ações rápidas do elenco):
+    // só destinos/comandos que existem — perfil, comparador, táticas
+    // e treino. Nada de listar/emprestar sem comando no núcleo.
+    actionLine?.let { line ->
+        PmSheet(
+            onDismiss = { actionLine = null },
+            title = line.row.name,
+            subtitle = "${line.row.position.labelPt} · OVR " +
+                "${line.row.overall} · ${line.row.age} anos" +
+                (line.squadRoleLabel?.let { " · $it" } ?: "") +
+                (if (line.isCaptain) " · capitão" else ""),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                GeneratedMiniface(line.row.name, 52.dp)
+                Column(Modifier.weight(1f)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        PositionChipPm(line.row.position)
+                        if (line.isCaptain) {
+                            RoleBadgePm(
+                                "CAPITÃO",
+                                PillTonePm.WARNING,
+                                Icons.Filled.Star,
+                            )
+                        }
+                        line.duties.forEach { duty ->
+                            RoleBadgePm(
+                                dutyLabelPm(duty).uppercase(),
+                                PillTonePm.ACCENT,
+                            )
+                        }
+                    }
+                    Text(
+                        "Forma ${line.row.form} · condição " +
+                            "${line.row.fitness} · moral ${line.row.morale}" +
+                            (line.potential?.let { " · potencial $it" }
+                                ?: ""),
+                        style = PmType.meta,
+                        color = tokens.textSecondary.toComposeColor(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                OvrDiamond(line.row.overall, size = 44.dp)
+            }
+            PlayerActionRowPm(
+                icon = Icons.Filled.Person,
+                title = "Ver perfil completo",
+                subtitle = "Atributos, temporada e contrato",
+            ) {
+                actionLine = null
+                holder.fullProfilePlayerId = line.row.playerId
+            }
+            PlayerActionRowPm(
+                icon = Icons.Filled.CompareArrows,
+                title = "Comparar com outro do elenco",
+                subtitle = "Barras lado a lado, dado exato do seu clube",
+            ) {
+                actionLine = null
+                compareLeft = line
+            }
+            PlayerActionRowPm(
+                icon = Icons.Filled.Tune,
+                title = "Ajustar em Táticas",
+                subtitle = if (line.row.inStartingXi) {
+                    "Titular: instrução, capitão e cobradores"
+                } else {
+                    "Formação, banco e funções do XI"
+                },
+            ) {
+                actionLine = null
+                holder.destination = ScreenDestination.TACTICS
+            }
+            PlayerActionRowPm(
+                icon = Icons.Filled.FitnessCenter,
+                title = "Foco em Treino",
+                subtitle = "Plano da semana e foco individual",
+            ) {
+                actionLine = null
+                holder.destination = ScreenDestination.TRAINING
+            }
+        }
+    }
+    // Seletor do segundo jogador: mesma linha primeiro (comparação
+    // que decide vaga), resto do elenco depois.
+    compareLeft?.let { left ->
+        val candidates = lines
+            .filter { it.row.playerId != left.row.playerId }
+            .sortedWith(
+                compareByDescending<SquadLinePm> {
+                    it.row.position.line == left.row.position.line
+                }.thenByDescending { it.row.overall },
+            )
+        PmSheet(
+            onDismiss = { compareLeft = null },
+            title = "Comparar ${left.row.name} com…",
+            subtitle = "Mesma linha primeiro; toque para abrir o " +
+                "comparador.",
+        ) {
+            candidates.take(8).forEach { candidate ->
+                PlayerActionRowPm(
+                    icon = Icons.Filled.CompareArrows,
+                    title = candidate.row.name,
+                    subtitle = "${candidate.row.position.labelPt} · " +
+                        "OVR ${candidate.row.overall} · " +
+                        "${candidate.row.age} anos" +
+                        (candidate.squadRoleLabel?.let { " · $it" }
+                            ?: ""),
+                ) {
+                    comparePair =
+                        left.row.playerId to candidate.row.playerId
+                    compareLeft = null
+                }
+            }
+        }
+    }
+    comparePair?.let { (leftId, rightId) ->
+        val comparison = remember(context.world, leftId, rightId) {
+            TacticsReadModel.compare(
+                career = context.world.career,
+                playerBases = context.playerBases,
+                clubBases = context.clubBases,
+                viewerClubId = clubId,
+                leftPlayerId = leftId,
+                rightPlayerId = rightId,
+            )
+        }
+        PmSheet(
+            onDismiss = { comparePair = null },
+            title = "Comparador",
+            subtitle = "Seu elenco: dado exato dos dois lados.",
+        ) {
+            if (comparison == null) {
+                DesignedEmptyPm(
+                    title = "Comparação indisponível",
+                    body = "Um dos jogadores saiu do elenco.",
+                    icon = Icons.Filled.CompareArrows,
+                )
+            } else {
+                PlayerComparatorPm(
+                    left = compareSidePm(comparison.left),
+                    right = compareSidePm(comparison.right),
+                    metrics = compareMetricsPm(
+                        comparison.left,
+                        comparison.right,
+                    ),
+                )
+            }
+        }
+    }
+}
+
+internal fun dutyLabelPm(duty: SetPieceDuty): String = when (duty) {
+    SetPieceDuty.PENALTY -> "pênalti"
+    SetPieceDuty.FREE_KICK -> "falta"
+    SetPieceDuty.CORNER -> "escanteio"
 }
 
 @Composable
@@ -976,6 +1185,7 @@ private fun SquadColumnHeaderPm(
             }
         }
         HeaderCellPm("OVR", SquadSortPm.OVERALL, sort, Modifier.width(52.dp), onSort)
+        Box(Modifier.width(36.dp))
     }
 }
 
@@ -1026,6 +1236,7 @@ private fun SquadLineRowPm(
     seasonYear: Int,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
+    onActions: () -> Unit,
 ) {
     val tokens = LocalTokens.current
     val row = line.row
@@ -1079,9 +1290,25 @@ private fun SquadLineRowPm(
                     color = tokens.textSecondary.toComposeColor(),
                     maxLines = 1,
                 )
+                if (line.isCaptain) {
+                    RoleBadgePm(
+                        "CAPITÃO",
+                        PillTonePm.WARNING,
+                        Icons.Filled.Star,
+                    )
+                }
+                line.duties.forEach { duty ->
+                    RoleBadgePm(
+                        dutyLabelPm(duty).uppercase(),
+                        PillTonePm.ACCENT,
+                    )
+                }
                 when {
                     row.inStartingXi -> StatusPillPm("TITULAR", PillTonePm.ACCENT)
                     row.onBench -> StatusPillPm("BANCO", PillTonePm.NEUTRAL)
+                }
+                line.squadRoleLabel?.let { role ->
+                    StatusPillPm(role.uppercase(), PillTonePm.NEUTRAL)
                 }
                 val pot = line.potential
                 if (row.age <= 21 && pot != null && pot - row.overall >= 5) {
@@ -1152,6 +1379,21 @@ private fun SquadLineRowPm(
             }
         }
         OvrSealPm(row.overall)
+        Box(
+            Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(tokens.surfaceElevated.toComposeColor())
+                .clickable(onClick = onActions),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Filled.MoreVert,
+                contentDescription = "Ações de ${row.name}",
+                tint = tokens.textSecondary.toComposeColor(),
+                modifier = Modifier.size(20.dp),
+            )
+        }
     }
 }
 
@@ -1340,4 +1582,121 @@ private fun SquadEmptyPm(
             }
         }
     }
+}
+
+
+/** Lado do comparador a partir do perfil do read model. */
+internal fun compareSidePm(
+    profile: com.kaiser.promanager.core.tactics.PlayerProfileModel,
+): CompareSidePm = CompareSidePm(
+    name = profile.name,
+    subtitle = "${profile.clubName ?: "Agente livre"} · " +
+        "${profile.age} anos · ${profile.nationalityCode}",
+    position = profile.position,
+    overall = profile.overall,
+    ownClub = profile.ownClub,
+)
+
+/**
+ * Métricas do comparador já filtradas pela regra de informação:
+ * overall/idade/temporada são públicos; potencial do alheio só como
+ * faixa (barra pelo teto da faixa, texto declara a faixa); forma/
+ * moral/condição só entram se os dois forem do próprio clube.
+ */
+internal fun compareMetricsPm(
+    left: com.kaiser.promanager.core.tactics.PlayerProfileModel,
+    right: com.kaiser.promanager.core.tactics.PlayerProfileModel,
+): List<CompareMetricPm> {
+    fun potentialText(
+        profile: com.kaiser.promanager.core.tactics.PlayerProfileModel,
+    ): String = when {
+        profile.ownClub -> profile.potential?.toString() ?: "—"
+        profile.estimatedPotential != null ->
+            "${profile.estimatedPotential.low}–" +
+                "${profile.estimatedPotential.high} est."
+        else -> "sem estimativa"
+    }
+    fun potentialFraction(
+        profile: com.kaiser.promanager.core.tactics.PlayerProfileModel,
+    ): Float = ((profile.potential
+        ?: profile.estimatedPotential?.high ?: 0) / 100f)
+        .coerceIn(0f, 1f)
+    val metrics = mutableListOf(
+        CompareMetricPm(
+            "Overall (exato)",
+            left.overall.toString(),
+            right.overall.toString(),
+            left.overall / 100f,
+            right.overall / 100f,
+        ),
+        CompareMetricPm(
+            "Potencial",
+            potentialText(left),
+            potentialText(right),
+            potentialFraction(left),
+            potentialFraction(right),
+        ),
+        CompareMetricPm(
+            "Idade",
+            "${left.age} anos",
+            "${right.age} anos",
+            left.age / 45f,
+            right.age / 45f,
+            lowerBetter = true,
+        ),
+        CompareMetricPm(
+            "Valor de mercado",
+            left.marketValueEur?.let { eur(it) } ?: "—",
+            right.marketValueEur?.let { eur(it) } ?: "—",
+            valueFractionPm(left.marketValueEur, right.marketValueEur),
+            valueFractionPm(right.marketValueEur, left.marketValueEur),
+        ),
+        CompareMetricPm(
+            "Jogos / gols / assist.",
+            "${left.seasonAppearances ?: 0} / " +
+                "${left.seasonGoals ?: 0} / ${left.seasonAssists ?: 0}",
+            "${right.seasonAppearances ?: 0} / " +
+                "${right.seasonGoals ?: 0} / ${right.seasonAssists ?: 0}",
+            ((left.seasonGoals ?: 0) + (left.seasonAssists ?: 0)) / 30f,
+            ((right.seasonGoals ?: 0) + (right.seasonAssists ?: 0)) / 30f,
+        ),
+        CompareMetricPm(
+            "Nota média",
+            left.averageRating?.let { PtBrFormat.decimal2(it) } ?: "—",
+            right.averageRating?.let { PtBrFormat.decimal2(it) } ?: "—",
+            ((left.averageRating ?: 0.0) / 10.0).toFloat(),
+            ((right.averageRating ?: 0.0) / 10.0).toFloat(),
+        ),
+    )
+    if (left.ownClub && right.ownClub) {
+        metrics += CompareMetricPm(
+            "Forma",
+            left.form?.toString() ?: "—",
+            right.form?.toString() ?: "—",
+            (left.form ?: 0) / 100f,
+            (right.form ?: 0) / 100f,
+        )
+        metrics += CompareMetricPm(
+            "Condição física",
+            left.fitness?.toString() ?: "—",
+            right.fitness?.toString() ?: "—",
+            (left.fitness ?: 0) / 100f,
+            (right.fitness ?: 0) / 100f,
+        )
+        metrics += CompareMetricPm(
+            "Moral",
+            left.morale?.toString() ?: "—",
+            right.morale?.toString() ?: "—",
+            (left.morale ?: 0) / 100f,
+            (right.morale ?: 0) / 100f,
+        )
+    }
+    return metrics
+}
+
+/** Fração relativa do valor (maior dos dois = barra cheia). */
+private fun valueFractionPm(value: Long?, other: Long?): Float {
+    val max = maxOf(value ?: 0L, other ?: 0L)
+    if (max <= 0L) return 0f
+    return ((value ?: 0L).toFloat() / max).coerceIn(0f, 1f)
 }

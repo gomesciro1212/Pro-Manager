@@ -28,7 +28,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -48,8 +50,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,6 +79,11 @@ import com.kaiser.promanager.theme.toComposeColor
  * skeleton, stepper, opção, ícone) vivem em Foundation.kt sobre [PmTone].
  * Estados: normal, selecionado, desabilitado com motivo, vazio honesto,
  * erro, carregando nomeado — sem dado falso nem botão morto.
+ *
+ * Frente A (19 dez 2026, noite): sheet de confirmação (com variante
+ * destrutiva de verdade), snackbar de cena e estado de erro com retry —
+ * famílias do antigo que viviam privadas (`DecisionDialog` da abertura,
+ * Snackbar de estoque na MainActivity) ou só como texto de erro solto.
  */
 
 @Composable
@@ -1065,6 +1074,289 @@ fun PmWideDialog(
                     )
                 }
             }
+        }
+    }
+}
+
+// ------------------------------------------- compostos do antigo (frente A)
+// Confirmação destrutiva, snackbar de cena e erro com retry: promovem a
+// cópia privada DecisionDialog (9 usos em abertura/base/mercado/diretoria,
+// confirmar sempre em acento mesmo para apagar/dispensar/demitir), o
+// Snackbar de estoque da MainActivity e os textos de erro sem caminho.
+
+/**
+ * Sheet de confirmação horizontal: ícone em círculo, título + consequência
+ * real à esquerda e ações empilhadas à direita (~110dp de altura, cabe
+ * nos 393dp sem rolagem). [destructive] pinta confirmar em erro cheio —
+ * apagar save, dispensar, demitir, pedir demissão; sem ele, confirmar é
+ * a ação primária comum (salvar e sair, importar, aceitar proposta).
+ * [detail] opcional sob o corpo para custo/consequência em linhas
+ * (rescisão, o que sai/entra no slot). Cancelar sempre existe e é o
+ * caminho seguro; dispensar o sheet equivale a cancelar.
+ */
+@Composable
+fun PmConfirmSheet(
+    title: String,
+    body: String,
+    confirmLabel: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    destructive: Boolean = false,
+    cancelLabel: String = "Cancelar",
+    icon: ImageVector? = null,
+    detail: (@Composable () -> Unit)? = null,
+) {
+    val tokens = LocalTokens.current
+    val tone = if (destructive) PmTone.ERROR else PmTone.ACCENT
+    val toneColor = tone.containerColor()
+    PmSheet(onDismiss = onDismiss) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(toneColor.copy(alpha = 0.16f))
+                    .border(1.dp, toneColor.copy(alpha = 0.5f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon ?: if (destructive) {
+                        Icons.Filled.WarningAmber
+                    } else {
+                        Icons.Filled.Info
+                    },
+                    contentDescription = null,
+                    tint = toneColor,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = PmType.blockTitle,
+                    color = tokens.textPrimary.toComposeColor(),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = body,
+                    style = PmType.body,
+                    color = tokens.textSecondary.toComposeColor(),
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (detail != null) detail()
+            }
+            Column(
+                modifier = Modifier.widthIn(min = 152.dp, max = 208.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = onConfirm,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = toneColor,
+                        contentColor = tone.contentColor(),
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = PmLayout.minTouchTarget),
+                ) {
+                    Text(
+                        text = confirmLabel,
+                        style = PmType.button,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(12.dp),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        tokens.border.toComposeColor(),
+                    ),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = tokens.textPrimary.toComposeColor(),
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = PmLayout.minTouchTarget),
+                ) {
+                    Text(
+                        text = cancelLabel,
+                        style = PmType.button,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Snackbar/toast de cena: aviso transitório sobre a tela (resultado de
+ * comando, save gravado, recusa do núcleo) com tom, ação opcional e
+ * fechar de 44dp — substitui o Snackbar de estoque com botão outlined
+ * da MainActivity. Só apresentação: quem chama decide quando mostrar,
+ * quando some e o que a ação faz; largura máxima de 560dp para não
+ * atravessar a tela horizontal inteira.
+ */
+@Composable
+fun PmSnackbar(
+    message: String,
+    modifier: Modifier = Modifier,
+    tone: PmTone = PmTone.ACCENT,
+    icon: ImageVector? = null,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+    onDismiss: (() -> Unit)? = null,
+) {
+    val tokens = LocalTokens.current
+    val toneColor = tone.containerColor()
+    val shape = RoundedCornerShape(PmLayout.cardRadius)
+    Row(
+        modifier = modifier
+            .widthIn(max = 560.dp)
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clip(shape)
+            .background(tokens.surfaceElevated.toComposeColor())
+            .border(1.dp, toneColor.copy(alpha = 0.55f), shape)
+            .padding(start = 12.dp)
+            .semantics {
+                liveRegion = LiveRegionMode.Polite
+                contentDescription = message
+            },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = icon ?: tone.defaultIcon(),
+            contentDescription = null,
+            tint = toneColor,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = message,
+            style = PmType.body,
+            color = tokens.textPrimary.toComposeColor(),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .padding(vertical = 8.dp),
+        )
+        if (actionLabel != null && onAction != null) {
+            Spacer(Modifier.width(6.dp))
+            Box(
+                modifier = Modifier
+                    .heightIn(min = PmLayout.minTouchTarget)
+                    .clip(RoundedCornerShape(999.dp))
+                    .clickable(role = Role.Button, onClick = onAction)
+                    .padding(horizontal = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = actionLabel,
+                    style = PmType.bodyStrong,
+                    color = tokens.accent.toComposeColor(),
+                    maxLines = 1,
+                )
+            }
+        }
+        if (onDismiss != null) {
+            PmCloseButton(
+                contentDescription = "Fechar aviso",
+                onClick = onDismiss,
+            )
+        } else {
+            Spacer(Modifier.width(12.dp))
+        }
+    }
+}
+
+/**
+ * Estado de erro com caminho de volta: título + motivo real do núcleo e
+ * retry só quando repetir faz sentido (carregar save, importar arquivo,
+ * comando recusado por estado transitório). Diferente de [EmptyState]
+ * (ausência legítima) e de [PmBanner] (aviso inline sem bloquear a
+ * seção): aqui a seção falhou e a tela declara isso em tom de erro.
+ */
+@Composable
+fun ErrorState(
+    title: String,
+    message: String,
+    modifier: Modifier = Modifier,
+    retryLabel: String = "Tentar de novo",
+    onRetry: (() -> Unit)? = null,
+) {
+    val tokens = LocalTokens.current
+    val errorColor = tokens.error.toComposeColor()
+    val shape = RoundedCornerShape(PmLayout.cardRadius)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+            .clip(shape)
+            .background(errorColor.copy(alpha = 0.10f))
+            .border(1.dp, errorColor.copy(alpha = 0.45f), shape)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .semantics {
+                contentDescription = "$title. $message"
+            },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(errorColor.copy(alpha = 0.16f))
+                .border(1.dp, errorColor.copy(alpha = 0.5f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Filled.WarningAmber,
+                contentDescription = null,
+                tint = errorColor,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = title,
+                style = PmType.bodyStrong,
+                color = tokens.textPrimary.toComposeColor(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = message,
+                style = PmType.body,
+                color = tokens.textSecondary.toComposeColor(),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (onRetry != null) {
+            Spacer(Modifier.width(10.dp))
+            PrimaryButton(
+                label = retryLabel,
+                icon = Icons.Filled.Refresh,
+                onClick = onRetry,
+            )
         }
     }
 }

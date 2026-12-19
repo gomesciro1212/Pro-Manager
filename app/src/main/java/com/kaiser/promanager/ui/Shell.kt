@@ -1,5 +1,6 @@
 package com.kaiser.promanager.ui
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -35,10 +36,13 @@ import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MenuOpen
 import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Settings
@@ -230,6 +234,7 @@ fun CareerShell(holder: AppHolder) {
         return
     }
     var drawerOpen by remember { mutableStateOf(false) }
+    var showExitSheet by remember { mutableStateOf(false) }
     val drawerWidth by animateDpAsState(
         targetValue = if (drawerOpen) PmLayout.drawerWidth else 68.dp,
         animationSpec = tween(240),
@@ -261,7 +266,7 @@ fun CareerShell(holder: AppHolder) {
                     .sumOf { section ->
                         section.entries.sumOf { it.totalBadgeCount }
                     },
-                onExitCareer = holder::openSlotsFromCareer,
+                onExitCareer = { showExitSheet = true },
                 onToggle = { drawerOpen = !drawerOpen },
                 onSelect = { destination ->
                     holder.destination = destination
@@ -433,6 +438,89 @@ fun CareerShell(holder: AppHolder) {
                         }
                     }
                 }
+            }
+        }
+    }
+    // Sheet de sair/salvar do antigo: sair deixou de ser toque direto
+    // sem confirmação. Os dois caminhos usam os comandos existentes
+    // do holder, que gravam o autosave no slot atual antes de sair;
+    // falha de gravação continua aparecendo como erro na tela.
+    if (showExitSheet) {
+        PmSheet(
+            onDismiss = { showExitSheet = false },
+            title = "Sair da carreira?",
+            subtitle = listOfNotNull(
+                club?.name ?: "Sem clube",
+                world.career.managerName.takeIf { it.isNotBlank() },
+                PtBrFormat.date(world.currentDate),
+            ).joinToString(" · "),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (club != null) {
+                    CrestSlot(
+                        name = club.name ?: club.shortName ?: "Clube",
+                        primaryColor = clubColor,
+                        size = 44.dp,
+                    )
+                } else {
+                    InitialsAvatar(world.career.managerName, 44.dp)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "O salvamento automático grava a carreira " +
+                            "no slot atual antes de sair. Você pode " +
+                            "continuar depois pelo menu ou pelos slots.",
+                        style = PmType.body,
+                        color = tokens.textSecondary.toComposeColor(),
+                    )
+                    if (nextMatchDays != null || unreadCount > 0) {
+                        Text(
+                            listOfNotNull(
+                                nextMatchDays?.let { days ->
+                                    when (days) {
+                                        0L -> "Próximo jogo: hoje"
+                                        1L -> "Próximo jogo: amanhã"
+                                        else ->
+                                            "Próximo jogo em ${days}d"
+                                    }
+                                },
+                                unreadCount.takeIf { it > 0 }?.let {
+                                    "$it mensagem(ns) não lida(s)"
+                                },
+                            ).joinToString(" · "),
+                            style = PmType.meta,
+                            color = tokens.textSecondary
+                                .toComposeColor(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PrimaryButton(
+                    label = "Salvar e ver carreiras",
+                    icon = Icons.Filled.Save,
+                    enabled = !holder.isBusy,
+                ) {
+                    showExitSheet = false
+                    holder.openSlotsFromCareer()
+                }
+                SecondaryButton(
+                    label = "Salvar e ir ao menu",
+                    icon = Icons.Filled.Home,
+                    enabled = !holder.isBusy,
+                ) {
+                    showExitSheet = false
+                    holder.exitToMenu()
+                }
+                SecondaryButton(
+                    label = "Continuar jogando",
+                    icon = Icons.Filled.PlayArrow,
+                ) { showExitSheet = false }
             }
         }
     }
@@ -612,19 +700,22 @@ private fun CareerDrawerPm(
                     key = { it.destination.name },
                 ) { entry ->
                     val selected = entry.destination == holder.destination
+                    val selectedBackground by animateColorAsState(
+                        targetValue = if (selected) {
+                            accent.copy(alpha = 0.16f)
+                        } else {
+                            Color.Transparent
+                        },
+                        animationSpec = tween(220),
+                        label = "drawerSelectedBackground",
+                    )
                     if (open) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = PmLayout.minTouchTarget)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(
-                                    if (selected) {
-                                        accent.copy(alpha = 0.16f)
-                                    } else {
-                                        Color.Transparent
-                                    },
-                                )
+                                .background(selectedBackground)
                                 .clickable { onSelect(entry.destination) }
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -679,13 +770,7 @@ private fun CareerDrawerPm(
                                 .fillMaxWidth()
                                 .heightIn(min = PmLayout.minTouchTarget)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(
-                                    if (selected) {
-                                        accent.copy(alpha = 0.16f)
-                                    } else {
-                                        Color.Transparent
-                                    },
-                                )
+                                .background(selectedBackground)
                                 .clickable { onSelect(entry.destination) }
                                 .semantics {
                                     contentDescription = destinationLabelPm(
@@ -737,8 +822,61 @@ private fun CareerDrawerPm(
                 }
             }
         }
-        // Sair da carreira do antigo (`NavigationSidebar`): autosave
-        // e volta aos slots, sem perder a carreira.
+        // Indicador de save: o holder grava autosave após cada ação
+        // aceita, mas não expõe horário da última gravação — o
+        // indicador declara só o que é verdade (ativo, ou o rótulo
+        // de ocupação real enquanto um comando roda).
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 36.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(
+                    tokens.success.toComposeColor().copy(alpha = 0.12f),
+                )
+                .semantics {
+                    contentDescription = holder.busyLabel
+                        ?: "Salvamento automático ativo"
+                }
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = if (open) {
+                Arrangement.Start
+            } else {
+                Arrangement.Center
+            },
+        ) {
+            Icon(
+                Icons.Filled.Save,
+                contentDescription = null,
+                tint = tokens.success.toComposeColor(),
+                modifier = Modifier.size(18.dp),
+            )
+            if (open) {
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        holder.busyLabel ?: "Autosave ativo",
+                        style = PmType.body,
+                        color = tokens.textPrimary.toComposeColor(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (holder.busyLabel == null) {
+                        Text(
+                            "Grava após cada ação",
+                            style = PmType.meta,
+                            color = tokens.textSecondary
+                                .toComposeColor(),
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        // Sair da carreira do antigo (`NavigationSidebar`): abre o
+        // sheet de sair/salvar, sem perder a carreira.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -747,7 +885,7 @@ private fun CareerDrawerPm(
                 .clickable(onClick = onExitCareer)
                 .semantics {
                     contentDescription =
-                        "Sair da carreira, com salvamento automático"
+                        "Sair da carreira, abrir opções de salvar"
                 }
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,

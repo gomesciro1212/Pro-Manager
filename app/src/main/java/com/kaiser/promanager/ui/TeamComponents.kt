@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,7 +22,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -1515,4 +1520,538 @@ fun DeltaPillPm(delta: Int, modifier: Modifier = Modifier) {
         else -> "→ 0" to PillTonePm.NEUTRAL
     }
     StatusPillPm(label = label, tone = tone, modifier = modifier)
+}
+
+
+// ------------------------------------------------------------------
+// Frente C: componentes do antigo que ainda faltavam (sheet de ações,
+// comparador, timeline de evolução, badge de papel, vazio desenhado).
+// Visual/geometria do antigo; dado sempre do read model de quem chama.
+// ------------------------------------------------------------------
+
+/**
+ * Badge de papel selado (capitão, cobrador, jogador-chave): ícone +
+ * rótulo em fundo do tom, distinto da pill de status (ponto + texto).
+ * Só rótulo — quem chama decide se há toque ao redor.
+ */
+@Composable
+fun RoleBadgePm(
+    label: String,
+    tone: PillTonePm = PillTonePm.ACCENT,
+    icon: ImageVector? = null,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalTokens.current
+    val color = when (tone) {
+        PillTonePm.SUCCESS -> tokens.success.toComposeColor()
+        PillTonePm.WARNING -> tokens.warning.toComposeColor()
+        PillTonePm.ERROR -> tokens.error.toComposeColor()
+        PillTonePm.ACCENT -> tokens.accent.toComposeColor()
+        PillTonePm.NEUTRAL -> tokens.textSecondary.toComposeColor()
+    }
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(color.copy(alpha = 0.20f))
+            .border(1.dp, color.copy(alpha = 0.65f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .semantics { contentDescription = label },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (icon != null) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = color,
+                modifier = Modifier.size(13.dp),
+            )
+        }
+        Text(
+            text = label,
+            style = PmType.meta,
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** Linha de ação do sheet do jogador (antigo: ações rápidas do elenco). */
+@Composable
+fun PlayerActionRowPm(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val tokens = LocalTokens.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(tokens.surfaceElevated.toComposeColor())
+            .border(
+                1.dp,
+                tokens.border.toComposeColor(),
+                RoundedCornerShape(12.dp),
+            )
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(
+                    tokens.accent.toComposeColor().copy(alpha = 0.16f),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = tokens.accent.toComposeColor(),
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                style = PmType.bodyStrong,
+                color = tokens.textPrimary.toComposeColor(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                subtitle,
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Icon(
+            Icons.Filled.ChevronRight,
+            contentDescription = null,
+            tint = tokens.textSecondary.toComposeColor(),
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+/** Um lado do comparador: identidade já resolvida pelo read model. */
+data class CompareSidePm(
+    val name: String,
+    val subtitle: String,
+    val position: Position,
+    val overall: Int,
+    val ownClub: Boolean,
+)
+
+/**
+ * Métrica comparada. Frações 0..1 só para a barra; o texto é a verdade
+ * exibível (exato do próprio clube, faixa estimada do alheio).
+ * [lowerBetter] inverte quem "vence" (idade, fadiga).
+ */
+data class CompareMetricPm(
+    val label: String,
+    val leftText: String,
+    val rightText: String,
+    val leftFraction: Float,
+    val rightFraction: Float,
+    val lowerBetter: Boolean = false,
+)
+
+/** Barra divergente do comparador: esquerda cresce p/ esquerda. */
+@Composable
+private fun CompareBarPm(metric: CompareMetricPm) {
+    val tokens = LocalTokens.current
+    val leftWins = if (metric.lowerBetter) {
+        metric.leftFraction < metric.rightFraction
+    } else {
+        metric.leftFraction > metric.rightFraction
+    }
+    val rightWins = if (metric.lowerBetter) {
+        metric.rightFraction < metric.leftFraction
+    } else {
+        metric.rightFraction > metric.leftFraction
+    }
+    val winColor = tokens.success.toComposeColor()
+    val baseColor = tokens.accent.toComposeColor()
+    val leftAnimated by animateFloatAsState(
+        targetValue = metric.leftFraction.coerceIn(0f, 1f),
+        animationSpec = tween(500),
+        label = "compareLeft",
+    )
+    val rightAnimated by animateFloatAsState(
+        targetValue = metric.rightFraction.coerceIn(0f, 1f),
+        animationSpec = tween(500),
+        label = "compareRight",
+    )
+    Row(
+        Modifier.fillMaxWidth().height(30.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            metric.leftText,
+            style = PmType.tableNumber,
+            color = if (leftWins) {
+                winColor
+            } else {
+                tokens.textPrimary.toComposeColor()
+            },
+            maxLines = 1,
+            textAlign = TextAlign.End,
+            modifier = Modifier.width(64.dp),
+        )
+        Box(
+            Modifier
+                .weight(1f)
+                .height(8.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(tokens.surfaceElevated.toComposeColor()),
+            contentAlignment = Alignment.CenterEnd,
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth(leftAnimated)
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (leftWins) winColor else baseColor),
+            )
+        }
+        Text(
+            metric.label,
+            style = PmType.meta,
+            color = tokens.textSecondary.toComposeColor(),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.width(104.dp),
+        )
+        Box(
+            Modifier
+                .weight(1f)
+                .height(8.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(tokens.surfaceElevated.toComposeColor()),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth(rightAnimated)
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(
+                        if (rightWins) {
+                            winColor
+                        } else {
+                            tokens.warning.toComposeColor()
+                        },
+                    ),
+            )
+        }
+        Text(
+            metric.rightText,
+            style = PmType.tableNumber,
+            color = if (rightWins) {
+                winColor
+            } else {
+                tokens.textPrimary.toComposeColor()
+            },
+            maxLines = 1,
+            modifier = Modifier.width(64.dp),
+        )
+    }
+}
+
+/**
+ * Cena do comparador de jogadores (antigo: comparação de scout):
+ * dois cards frente a frente e barras divergentes por métrica.
+ * Quem chama monta as métricas já filtradas pela regra de informação
+ * (alheio só faixa/overall exato) — aqui nada é calculado do estado.
+ */
+@Composable
+fun PlayerComparatorPm(
+    left: CompareSidePm,
+    right: CompareSidePm,
+    metrics: List<CompareMetricPm>,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalTokens.current
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            CompareSideCardPm(left, Modifier.weight(1f))
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(tokens.accent.toComposeColor()),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "VS",
+                    style = PmType.bodyStrong,
+                    color = tokens.textOnAccent.toComposeColor(),
+                    maxLines = 1,
+                )
+            }
+            CompareSideCardPm(right, Modifier.weight(1f))
+        }
+        metrics.forEach { CompareBarPm(it) }
+    }
+}
+
+@Composable
+private fun CompareSideCardPm(
+    side: CompareSidePm,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalTokens.current
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                Brush.horizontalGradient(
+                    colors = listOf(
+                        sectorColor(side.position).copy(alpha = 0.22f),
+                        tokens.surfaceElevated.toComposeColor(),
+                    ),
+                ),
+            )
+            .border(
+                1.dp,
+                sectorColor(side.position).copy(alpha = 0.5f),
+                RoundedCornerShape(12.dp),
+            )
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        GeneratedMiniface(side.name, 44.dp)
+        Column(Modifier.weight(1f)) {
+            Text(
+                side.name,
+                style = PmType.bodyStrong,
+                color = tokens.textPrimary.toComposeColor(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                side.subtitle,
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                PositionChipPm(side.position)
+                StatusPillPm(
+                    if (side.ownClub) "SEU ELENCO" else "OUTRO CLUBE",
+                    if (side.ownClub) {
+                        PillTonePm.ACCENT
+                    } else {
+                        PillTonePm.NEUTRAL
+                    },
+                )
+            }
+        }
+        OvrDiamond(side.overall, size = 40.dp)
+    }
+}
+
+/** Nó da timeline de evolução: marco real com valor e variação. */
+data class TimelineNodePm(
+    val label: String,
+    val value: String,
+    val delta: Int? = null,
+    val note: String? = null,
+)
+
+/**
+ * Timeline horizontal de evolução (antigo: histórico do perfil):
+ * nós ligados por fio, variação em pill. Só marcos que o núcleo
+ * guarda — quem chama não inventa ponto para encher a linha.
+ */
+@Composable
+fun EvolutionTimelinePm(
+    nodes: List<TimelineNodePm>,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalTokens.current
+    if (nodes.isEmpty()) return
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(tokens.surface.toComposeColor())
+            .border(1.dp, tokens.border.toComposeColor(), RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        nodes.forEachIndexed { index, node ->
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Box(
+                    Modifier.fillMaxWidth().height(14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(2.dp)
+                            .background(
+                                tokens.border.toComposeColor(),
+                            ),
+                    )
+                    Box(
+                        Modifier
+                            .size(12.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (index == nodes.lastIndex) {
+                                    tokens.accent.toComposeColor()
+                                } else {
+                                    tokens.surfaceElevated
+                                        .toComposeColor()
+                                },
+                            )
+                            .border(
+                                2.dp,
+                                tokens.accent.toComposeColor(),
+                                CircleShape,
+                            ),
+                    )
+                }
+                Text(
+                    node.label,
+                    style = PmType.meta,
+                    color = tokens.textSecondary.toComposeColor(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    node.value,
+                    style = PmType.bodyStrong,
+                    color = tokens.textPrimary.toComposeColor(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+                if (node.delta != null) {
+                    DeltaPillPm(node.delta)
+                } else if (node.note != null) {
+                    Text(
+                        node.note,
+                        style = PmType.meta,
+                        color = tokens.textSecondary.toComposeColor(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Estado vazio desenhado compartilhado (vidro + ícone em círculo +
+ * motivo real + ação opcional): substitui o texto seco onde a tela
+ * ainda só declarava a ausência numa linha.
+ */
+@Composable
+fun DesignedEmptyPm(
+    title: String,
+    body: String,
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
+    val tokens = LocalTokens.current
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        tokens.surfaceElevated.toComposeColor(),
+                        tokens.surface.toComposeColor(),
+                    ),
+                ),
+            )
+            .border(
+                1.dp,
+                tokens.accent.toComposeColor().copy(alpha = 0.35f),
+                RoundedCornerShape(16.dp),
+            )
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(
+                        tokens.accent.toComposeColor().copy(alpha = 0.16f),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    tint = tokens.accent.toComposeColor(),
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    title,
+                    style = PmType.blockTitle,
+                    color = tokens.textPrimary.toComposeColor(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    body,
+                    style = PmType.body,
+                    color = tokens.textSecondary.toComposeColor(),
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (actionLabel != null && onAction != null) {
+                PmChip(
+                    label = actionLabel,
+                    selected = true,
+                    onClick = onAction,
+                )
+            }
+        }
+    }
 }

@@ -1663,11 +1663,32 @@ private fun LeadersTabPm(
             )
             return@Column
         }
+        // Pódio da artilharia/garçons (cena do antigo): os três
+        // primeiros em degraus, o resto segue na lista abaixo. Com
+        // menos de três líderes não há pódio fingido — só a lista.
+        val podium = if (leaders.size >= 3) leaders.take(3) else emptyList()
+        if (podium.isNotEmpty()) {
+            LeadersPodiumPm(
+                holder = holder,
+                context = context,
+                podium = podium,
+                goals = goals,
+                rankOf = { leader ->
+                    leaders.count {
+                        (if (goals) it.goals else it.assists) >
+                            (if (goals) leader.goals else leader.assists)
+                    } + 1
+                },
+            )
+        }
         LazyColumn(
             Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            items(leaders, key = { it.playerId.value }) { leader ->
+            items(
+                leaders.drop(podium.size),
+                key = { it.playerId.value },
+            ) { leader ->
                 val rank = leaders.count {
                     (if (goals) it.goals else it.assists) >
                         (if (goals) leader.goals else leader.assists)
@@ -1750,6 +1771,136 @@ private fun LeadersTabPm(
                     LeaderStatPm(
                         if (goals) "assist." else "gols",
                         if (goals) leader.assists else leader.goals,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Pódio em degraus (2º · 1º · 3º) com miniface, escudo, clube e o
+ * número que manda na aba; empate mantém a posição real da lista na
+ * medalha, sem reordenar ninguém. Toque abre o perfil, como na lista.
+ * Altura contida (~140dp) para a lista continuar visível nos 393dp.
+ */
+@Composable
+private fun LeadersPodiumPm(
+    holder: AppHolder,
+    context: ReadModelContext,
+    podium: List<LeaderRowPm>,
+    goals: Boolean,
+    rankOf: (LeaderRowPm) -> Int,
+) {
+    val tokens = LocalTokens.current
+    val order = listOf(1, 0, 2) // índices: prata, ouro, bronze
+    val stepHeights = listOf(22.dp, 34.dp, 16.dp)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        order.forEachIndexed { slot, index ->
+            val leader = podium[index]
+            val isUserPlayer = leader.clubId == context.userClubId
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        if (index == 0) {
+                            tokens.warning.toComposeColor()
+                                .copy(alpha = 0.16f)
+                        } else {
+                            tokens.surface.toComposeColor()
+                        },
+                    )
+                    .border(
+                        1.dp,
+                        if (isUserPlayer) {
+                            tokens.accent.toComposeColor()
+                        } else {
+                            tokens.border.toComposeColor()
+                        },
+                        RoundedCornerShape(12.dp),
+                    )
+                    .clickable {
+                        holder.fullProfilePlayerId = leader.playerId
+                    }
+                    .padding(top = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    GeneratedMiniface(
+                        leader.name,
+                        if (index == 0) 38.dp else 32.dp,
+                        clubColor = clubPrimaryColor(
+                            holder, leader.clubId,
+                        ),
+                    )
+                    PositionMedalPm(
+                        position = rankOf(leader),
+                        isUserClub = isUserPlayer,
+                    )
+                }
+                Text(
+                    leader.name,
+                    style = PmType.bodyStrong,
+                    color = tokens.textPrimary.toComposeColor(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "${if (goals) leader.goals else leader.assists} " +
+                        if (goals) "gols" else "assistências",
+                    style = PmType.bigNumber,
+                    color = if (index == 0) {
+                        tokens.warning.toComposeColor()
+                    } else {
+                        tokens.accent.toComposeColor()
+                    },
+                    maxLines = 1,
+                )
+                Text(
+                    clubNamePm(context, leader.clubId) + " · " +
+                        leader.positionLabel + " · " +
+                        "${leader.appearances} jogos · OVR ${leader.overall}" +
+                        " · ${if (goals) {
+                            leader.assists
+                        } else {
+                            leader.goals
+                        }} ${if (goals) "assist." else "gols"}",
+                    style = PmType.meta,
+                    color = tokens.textSecondary.toComposeColor(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(stepHeights[slot])
+                        .background(
+                            when (index) {
+                                0 -> tokens.warning.toComposeColor()
+                                    .copy(alpha = 0.45f)
+                                1 -> tokens.textSecondary
+                                    .toComposeColor()
+                                    .copy(alpha = 0.35f)
+                                else -> tokens.error.toComposeColor()
+                                    .copy(alpha = 0.30f)
+                            },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        rankOf(leader).toString(),
+                        style = PmType.screenTitle,
+                        color = tokens.textPrimary.toComposeColor(),
+                        maxLines = 1,
                     )
                 }
             }

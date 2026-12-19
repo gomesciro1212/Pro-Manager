@@ -1,5 +1,7 @@
 package com.kaiser.promanager.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,18 +28,22 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.PersonSearch
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.TravelExplore
 import androidx.compose.material.icons.filled.Work
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -917,6 +923,13 @@ fun MarketBoardScreen(holder: AppHolder) {
     var selectedId by remember { mutableStateOf<PlayerId?>(null) }
     var proposalTarget by remember { mutableStateOf<PlayerId?>(null) }
     var counterTarget by remember { mutableStateOf<Long?>(null) }
+    // Cutscene de conclusão: guarda a linha aceita e só celebra quando
+    // o núcleo confirma (negociação sai das ativas ou vira aceita/
+    // concluída); recusa mantém a linha aberta e nada é celebrado.
+    var pendingDeal by remember { mutableStateOf<NegotiationRow?>(null) }
+    var concludedDeal by remember { mutableStateOf<NegotiationRow?>(null) }
+    // Shortlist comparada: até 3 alvos lado a lado (cabe no horizontal).
+    var compareIds by remember { mutableStateOf<Set<PlayerId>>(emptySet()) }
 
     // Projeção do app sobre o read model: busca por nome/posição no
     // núcleo (overall exato + estimativa do olheiro), limite largo para
@@ -969,6 +982,23 @@ fun MarketBoardScreen(holder: AppHolder) {
     val selected = visibleRows.firstOrNull {
         it.public.playerId == selectedId
     } ?: visibleRows.firstOrNull()
+
+    LaunchedEffect(pendingDeal, holder.isBusy, negotiations) {
+        val pending = pendingDeal ?: return@LaunchedEffect
+        if (holder.isBusy) return@LaunchedEffect
+        val current = negotiations.firstOrNull {
+            it.negotiationId == pending.negotiationId
+        }
+        when {
+            current == null ||
+                current.status == NegotiationStatus.ACCEPTED ||
+                current.status == NegotiationStatus.COMPLETED -> {
+                concludedDeal = current ?: pending
+                pendingDeal = null
+            }
+            else -> pendingDeal = null // recusado: erro já visível
+        }
+    }
 
     Column(
         Modifier.fillMaxSize(),
@@ -1183,6 +1213,9 @@ fun MarketBoardScreen(holder: AppHolder) {
                                             counterTarget =
                                                 row.negotiationId
                                         },
+                                        onAccepting = {
+                                            pendingDeal = row
+                                        },
                                     )
                                 }
                             }
@@ -1197,6 +1230,32 @@ fun MarketBoardScreen(holder: AppHolder) {
                                     "relatórios dos olheiros.",
                             )
                         } else {
+                            val compared = shortlistRows.filter {
+                                it.playerId in compareIds
+                            }
+                            if (compared.size >= 2) {
+                                ShortlistComparePm(
+                                    holder = holder,
+                                    rows = compared,
+                                    clubNameOf = { playerId ->
+                                        searchRows.firstOrNull {
+                                            it.public.playerId == playerId
+                                        }?.public?.clubName
+                                    },
+                                    onClear = { compareIds = emptySet() },
+                                )
+                            } else {
+                                Text(
+                                    "Toque em Comparar em 2 ou 3 alvos " +
+                                        "para vê-los lado a lado " +
+                                        "(${compared.size}/3 marcados).",
+                                    style = PmType.meta,
+                                    color = tokens.textSecondary
+                                        .toComposeColor(),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                             LazyColumn(
                                 Modifier.weight(1f),
                                 verticalArrangement =
@@ -1219,6 +1278,21 @@ fun MarketBoardScreen(holder: AppHolder) {
                                         canAct = clubId != null,
                                         onPropose = {
                                             proposalTarget = row.playerId
+                                        },
+                                        compareSelected =
+                                            row.playerId in compareIds,
+                                        onToggleCompare = {
+                                            compareIds = when {
+                                                row.playerId in
+                                                    compareIds ->
+                                                    compareIds -
+                                                        row.playerId
+                                                compareIds.size >= 3 ->
+                                                    compareIds
+                                                else ->
+                                                    compareIds +
+                                                        row.playerId
+                                            }
                                         },
                                     )
                                 }
@@ -1306,6 +1380,7 @@ fun MarketBoardScreen(holder: AppHolder) {
                 title = "Contraproposta: ${row.playerName ?: "jogador"}",
                 freeAgent = row.kind == NegotiationKind.FREE_AGENT,
                 fixedKind = row.kind,
+                counterOf = row,
                 referenceValueEur = referenceValue(row.playerId),
                 initialFeeEur = row.feeEur,
                 initialWageEur = row.weeklyWageEur,
@@ -1334,6 +1409,367 @@ fun MarketBoardScreen(holder: AppHolder) {
                     }
                 },
             )
+        }
+    }
+    concludedDeal?.let { deal ->
+        DealConcludedCutscenePm(
+            holder = holder,
+            deal = deal,
+            onDismiss = { concludedDeal = null },
+        )
+    }
+}
+
+/**
+ * Cutscene curta e pulável de negócio concluído (a `TransferCutscene`
+ * do antigo, sem inventar dado): jogador em destaque com miniface e
+ * OVR exato, de onde para onde, termos reais aceitos e custo total do
+ * contrato. Só aparece depois da confirmação do núcleo.
+ */
+@Composable
+private fun DealConcludedCutscenePm(
+    holder: AppHolder,
+    deal: NegotiationRow,
+    onDismiss: () -> Unit,
+) {
+    val tokens = LocalTokens.current
+    var shown by remember(deal.negotiationId) { mutableStateOf(false) }
+    LaunchedEffect(deal.negotiationId) { shown = true }
+    val reveal by animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = tween(650),
+        label = "dealReveal",
+    )
+    val title = when {
+        deal.kind == NegotiationKind.RENEWAL -> "Renovação concluída"
+        deal.kind == NegotiationKind.LOAN && deal.userIsBuyer ->
+            "Empréstimo fechado"
+        deal.userIsBuyer -> "Contratação concluída"
+        else -> "Venda concluída"
+    }
+    Dialog(onDismissRequest = onDismiss) {
+        GlassSurface(
+            modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp),
+            contentPadding = 18.dp,
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.CheckCircle,
+                        contentDescription = null,
+                        tint = tokens.success.toComposeColor(),
+                        modifier = Modifier.size(24.dp),
+                    )
+                    Text(
+                        title.uppercase(),
+                        style = PmType.blockTitle,
+                        color = tokens.textPrimary.toComposeColor(),
+                        maxLines = 1,
+                    )
+                    PmPill(negotiationKindPt(deal.kind), PillTone.SUCCESS)
+                }
+                // Faixa de revelação: miniface cresce com o véu da cor
+                // do comprador; escudos marcam origem → destino.
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(118.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    tokens.surfaceElevated
+                                        .toComposeColor(),
+                                    tokens.accent.toComposeColor()
+                                        .copy(alpha = 0.35f * reveal),
+                                    tokens.surfaceElevated
+                                        .toComposeColor(),
+                                ),
+                            ),
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement =
+                            Arrangement.spacedBy(18.dp),
+                    ) {
+                        Column(
+                            horizontalAlignment =
+                                Alignment.CenterHorizontally,
+                        ) {
+                            CrestSlot(
+                                name = deal.seller?.name,
+                                primaryColor = clubPrimaryColor(
+                                    holder, deal.seller?.clubId,
+                                ),
+                                size = 52.dp,
+                            )
+                            Text(
+                                deal.seller?.name ?: "Agente livre",
+                                style = PmType.meta,
+                                color = tokens.textSecondary
+                                    .toComposeColor(),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Filled.SwapHoriz,
+                            contentDescription = "para",
+                            tint = tokens.accent.toComposeColor(),
+                            modifier = Modifier.size(28.dp),
+                        )
+                        GeneratedMiniface(
+                            deal.playerName ?: "Jogador",
+                            (64 + 28 * reveal).dp,
+                            clubColor = clubPrimaryColor(
+                                holder, deal.buyer.clubId,
+                            ),
+                        )
+                        Icon(
+                            imageVector = Icons.Filled.SwapHoriz,
+                            contentDescription = "para",
+                            tint = tokens.accent.toComposeColor(),
+                            modifier = Modifier.size(28.dp),
+                        )
+                        Column(
+                            horizontalAlignment =
+                                Alignment.CenterHorizontally,
+                        ) {
+                            CrestSlot(
+                                name = deal.buyer.name,
+                                primaryColor = clubPrimaryColor(
+                                    holder, deal.buyer.clubId,
+                                ),
+                                size = 52.dp,
+                            )
+                            Text(
+                                deal.buyer.name ?: "—",
+                                style = PmType.meta,
+                                color = tokens.textSecondary
+                                    .toComposeColor(),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        deal.playerName ?: "Jogador",
+                        style = PmType.screenTitle,
+                        color = tokens.textPrimary.toComposeColor(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    deal.playerOverall?.let { OvrSealPm(it) }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (deal.feeEur > 0L) {
+                        MoneyChipPm("Taxa", eur(deal.feeEur))
+                    }
+                    MoneyChipPm(
+                        "Salário", eur(deal.weeklyWageEur) + "/sem",
+                    )
+                    MoneyChipPm(
+                        "Contrato", "${deal.contractYears} ano(s)",
+                    )
+                    MoneyChipPm(
+                        "Custo total",
+                        eur(
+                            deal.feeEur + deal.weeklyWageEur * 52L *
+                                deal.contractYears.coerceAtLeast(1),
+                        ),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PrimaryButton("Continuar", onClick = onDismiss)
+                    SecondaryButton("Ver perfil") {
+                        onDismiss()
+                        holder.fullProfilePlayerId = deal.playerId
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Shortlist comparada lado a lado: 2–3 colunas com as mesmas métricas
+ * alinhadas (OVR exato; potencial/confiança/encaixe só estimados) e o
+ * melhor valor de cada linha em destaque. Idade menor vence; o resto,
+ * maior vence. Sem coluna decorativa: tudo vem da [ComparisonRow].
+ */
+@Composable
+private fun ShortlistComparePm(
+    holder: AppHolder,
+    rows: List<ComparisonRow>,
+    clubNameOf: (PlayerId) -> String?,
+    onClear: () -> Unit,
+) {
+    val tokens = LocalTokens.current
+    GlassSurface(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = 10.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .heightIn(max = 252.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    "Comparando ${rows.size} alvos",
+                    style = PmType.bodyStrong,
+                    color = tokens.textPrimary.toComposeColor(),
+                    modifier = Modifier.weight(1f),
+                )
+                SecondaryButton("Limpar", onClick = onClear)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Spacer(Modifier.width(92.dp))
+                rows.forEach { row ->
+                    Column(
+                        Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        GeneratedMiniface(
+                            row.name,
+                            36.dp,
+                            clubColor = clubPrimaryColor(
+                                holder, row.clubId,
+                            ),
+                        )
+                        Text(
+                            row.name,
+                            style = PmType.bodyStrong,
+                            color = tokens.textPrimary.toComposeColor(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            "${row.position.labelPt} · " +
+                                (clubNameOf(row.playerId)
+                                    ?: if (row.clubId == null) {
+                                        "Agente livre"
+                                    } else {
+                                        "Clube atual"
+                                    }),
+                            style = PmType.meta,
+                            color = tokens.textSecondary.toComposeColor(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            CompareMetricRowPm(
+                "Overall", rows.map { it.overall.toString() },
+                bestIndex = rows.indices.maxByOrNull {
+                    rows[it].overall
+                },
+            )
+            CompareMetricRowPm(
+                "Potencial est.",
+                rows.map {
+                    "${it.estimatedPotential.low}–" +
+                        "${it.estimatedPotential.high}"
+                },
+                bestIndex = rows.indices.maxByOrNull {
+                    rows[it].estimatedPotential.midpoint
+                },
+            )
+            CompareMetricRowPm(
+                "Nota do alvo", rows.map { it.score.toString() },
+                bestIndex = rows.indices.maxByOrNull { rows[it].score },
+            )
+            CompareMetricRowPm(
+                "Encaixe", rows.map { it.presetFit.toString() },
+                bestIndex = rows.indices.maxByOrNull {
+                    rows[it].presetFit
+                },
+            )
+            CompareMetricRowPm(
+                "Confiança", rows.map { it.confidence.toString() },
+                bestIndex = rows.indices.maxByOrNull {
+                    rows[it].confidence
+                },
+            )
+            CompareMetricRowPm(
+                "Idade", rows.map { "${it.age} anos" },
+                bestIndex = rows.indices.minByOrNull { rows[it].age },
+            )
+            CompareMetricRowPm(
+                "Observações", rows.map { it.observations.toString() },
+                bestIndex = rows.indices.maxByOrNull {
+                    rows[it].observations
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun CompareMetricRowPm(
+    label: String,
+    values: List<String>,
+    bestIndex: Int?,
+) {
+    val tokens = LocalTokens.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            label,
+            style = PmType.meta,
+            color = tokens.textSecondary.toComposeColor(),
+            modifier = Modifier.width(92.dp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        values.forEachIndexed { index, value ->
+            val best = index == bestIndex
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(
+                        if (best) {
+                            tokens.success.toComposeColor()
+                                .copy(alpha = 0.22f)
+                        } else {
+                            tokens.surfaceElevated.toComposeColor()
+                        },
+                    )
+                    .padding(vertical = 3.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    value,
+                    style = PmType.tableNumber,
+                    color = if (best) {
+                        tokens.success.toComposeColor()
+                    } else {
+                        tokens.textPrimary.toComposeColor()
+                    },
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -1646,6 +2082,7 @@ private fun NegotiationCardPm(
     holder: AppHolder,
     row: NegotiationRow,
     onCounter: () -> Unit,
+    onAccepting: () -> Unit = {},
 ) {
     val tokens = LocalTokens.current
     val clubId = holder.userClubId
@@ -1730,6 +2167,7 @@ private fun NegotiationCardPm(
             ) {
                 if (!row.lastOfferFromUserClub) {
                     PrimaryButton("Aceitar", enabled = !holder.isBusy) {
+                        onAccepting()
                         holder.careerCommand("Aceitando…") {
                                 career, commandContext, pkg ->
                             clubMarketOutcome(
@@ -1802,6 +2240,8 @@ private fun ComparisonRowPm(
     clubName: String?,
     canAct: Boolean,
     onPropose: () -> Unit,
+    compareSelected: Boolean? = null,
+    onToggleCompare: (() -> Unit)? = null,
 ) {
     val tokens = LocalTokens.current
     val clubId = holder.userClubId
@@ -1875,6 +2315,16 @@ private fun ComparisonRowPm(
                     enabled = !holder.isBusy,
                     onClick = onPropose,
                 )
+                if (compareSelected != null && onToggleCompare != null) {
+                    SecondaryButton(
+                        if (compareSelected) {
+                            "Comparando ✓"
+                        } else {
+                            "Comparar"
+                        },
+                        onClick = onToggleCompare,
+                    )
+                }
                 SecondaryButton(
                     "Prioridade −",
                     enabled = !holder.isBusy,
@@ -1926,6 +2376,95 @@ private fun ComparisonRowPm(
 }
 
 /**
+ * Cena da contraproposta: o que está na mesa (termos reais da
+ * negociação aberta, quem propôs e prazo) contra a sua resposta, com
+ * o delta de cada termo ao vivo enquanto edita as etapas abaixo.
+ */
+@Composable
+private fun CounterSceneStripPm(
+    onTable: NegotiationRow,
+    feeEur: Long,
+    wageEur: Long,
+    years: Int,
+) {
+    val tokens = LocalTokens.current
+    fun delta(label: String, mine: Long, theirs: Long, suffix: String) =
+        "$label ${eur(mine)}$suffix (" +
+            (if (mine == theirs) {
+                "igual"
+            } else {
+                (if (mine > theirs) "+" else "−") +
+                    eur(kotlin.math.abs(mine - theirs))
+            }) + ")"
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                tokens.warning.toComposeColor().copy(alpha = 0.14f),
+            )
+            .border(
+                1.dp,
+                tokens.warning.toComposeColor().copy(alpha = 0.55f),
+                RoundedCornerShape(12.dp),
+            )
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .semantics {
+                contentDescription = "Contraproposta sobre os termos " +
+                    "na mesa de ${onTable.playerName ?: "jogador"}"
+            },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Handshake,
+            contentDescription = null,
+            tint = tokens.warning.toComposeColor(),
+            modifier = Modifier.size(26.dp),
+        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                "Na mesa: taxa ${eur(onTable.feeEur)} · salário " +
+                    "${eur(onTable.weeklyWageEur)}/sem · " +
+                    "${onTable.contractYears} ano(s) · expira em " +
+                    "${onTable.daysToExpiry} dia(s)",
+                style = PmType.bodyStrong,
+                color = tokens.textPrimary.toComposeColor(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                "Sua resposta: " +
+                    delta("taxa", feeEur, onTable.feeEur, "") +
+                    " · " +
+                    delta(
+                        "salário", wageEur, onTable.weeklyWageEur,
+                        "/sem",
+                    ) +
+                    " · $years ano(s)" +
+                    (if (years == onTable.contractYears) {
+                        " (igual)"
+                    } else {
+                        " (${if (years > onTable.contractYears) {
+                            "+"
+                        } else {
+                            ""
+                        }}${years - onTable.contractYears})"
+                    }),
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        PmPill(
+            negotiationStatusPt(onTable.status),
+            PillTone.WARNING,
+        )
+    }
+}
+
+/**
  * Proposta em etapas, como a cena do antigo: 1) tipo e taxa (presets
  * sobre o valor de referência, entrada/parcelas que fecham a taxa,
  * venda futura; no empréstimo, parte do salário, opção de compra e
@@ -1944,6 +2483,8 @@ private fun ProposalStagedDialog(
     initialYears: Int = 3,
     transferBudgetEur: Long? = null,
     wageMarginWeeklyEur: Long? = null,
+    /** Negociação respondida, quando é contraproposta (cena na mesa). */
+    counterOf: NegotiationRow? = null,
     onDismiss: () -> Unit,
     onSubmit: (NegotiationKind, NegotiationTerms) -> Unit,
 ) {
@@ -2027,6 +2568,14 @@ private fun ProposalStagedDialog(
             onSelect = { step = it },
             modifier = Modifier.fillMaxWidth(),
         )
+        if (counterOf != null) {
+            CounterSceneStripPm(
+                onTable = counterOf,
+                feeEur = fee,
+                wageEur = wage,
+                years = years,
+            )
+        }
         // Etapas em duas colunas (horizontal): cada etapa cabe no
         // dialogo de 400dp sem rolagem, botoes sempre visiveis.
         when (step) {
@@ -3570,24 +4119,13 @@ fun BoardRoomScreen(holder: AppHolder) {
                     val atRisk = board.objectives.filter {
                         it.atRisk && !it.status.isResolved
                     }
-                    Text(
-                        if (atRisk.isEmpty()) {
-                            "Nenhum objetivo em risco no momento."
-                        } else {
-                            "${atRisk.size} objetivo(s) em risco: " +
-                                atRisk.joinToString(" · ") { objective ->
-                                    "${objective.title} (prazo " +
-                                        PtBrFormat.date(
-                                            objective.deadlineDate,
-                                        ) + ")"
-                                }
-                        },
-                        style = PmType.meta,
-                        color = if (atRisk.isEmpty()) {
-                            tokens.textSecondary.toComposeColor()
-                        } else {
-                            tokens.warning.toComposeColor()
-                        },
+                    BoardChargeScenePm(
+                        confidence = board.confidence,
+                        pressureLevel = board.pressureLevel,
+                        pressureReason = board.pressureReason,
+                        ultimatumLabel = board.ultimatumDeadlineDate
+                            ?.let { PtBrFormat.date(it) },
+                        atRisk = atRisk,
                     )
                     if (board.objectives.isEmpty()) {
                         EmptyState(
@@ -3682,10 +4220,150 @@ fun BoardRoomScreen(holder: AppHolder) {
     }
 }
 
+/**
+ * Cena de cobrança da diretoria (reunião do antigo, sem reunião
+ * fingida): quando há objetivo em risco, pressão formal ou ultimato,
+ * o presidente cobra com os números reais — confiança, motivo, prazo
+ * mais curto e peso somado do que está em risco. Sem risco, a cena
+ * vira o reconhecimento enxuto, também só com dado real.
+ */
+@Composable
+private fun BoardChargeScenePm(
+    confidence: Int,
+    pressureLevel: BoardPressureLevel,
+    pressureReason: String,
+    ultimatumLabel: String?,
+    atRisk: List<BoardObjectiveRow>,
+) {
+    val tokens = LocalTokens.current
+    val charged = atRisk.isNotEmpty() ||
+        pressureLevel != BoardPressureLevel.STABLE ||
+        ultimatumLabel != null
+    val tone = when {
+        pressureLevel == BoardPressureLevel.ULTIMATUM ||
+            pressureLevel ==
+            BoardPressureLevel.DISMISSAL_RECOMMENDED ||
+            pressureLevel ==
+            BoardPressureLevel.RESTRICTED_AUTONOMY ->
+            tokens.error.toComposeColor()
+        charged -> tokens.warning.toComposeColor()
+        else -> tokens.success.toComposeColor()
+    }
+    val nearest = atRisk.minByOrNull { it.daysToDeadline }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(tone.copy(alpha = 0.13f))
+            .border(1.dp, tone.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 9.dp)
+            .semantics {
+                contentDescription = if (charged) {
+                    "Cobrança da diretoria: ${pressurePt(pressureLevel)}"
+                } else {
+                    "Diretoria sem cobrança formal"
+                }
+            },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(tone.copy(alpha = 0.20f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = if (charged) {
+                    Icons.Filled.Gavel
+                } else {
+                    Icons.Filled.CheckCircle
+                },
+                contentDescription = null,
+                tint = tone,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+        Column(Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    if (charged) {
+                        "A diretoria cobra"
+                    } else {
+                        "Diretoria tranquila"
+                    },
+                    style = PmType.bodyStrong,
+                    color = tokens.textPrimary.toComposeColor(),
+                    maxLines = 1,
+                )
+                PmPill(
+                    pressurePt(pressureLevel),
+                    pressureTone(pressureLevel),
+                )
+                if (ultimatumLabel != null) {
+                    PmPill("ultimato até $ultimatumLabel", PillTone.ERROR)
+                }
+            }
+            Text(
+                when {
+                    atRisk.isNotEmpty() ->
+                        "${atRisk.size} objetivo(s) em risco" +
+                            (nearest?.let {
+                                " · o mais urgente é “${it.title}”, " +
+                                    "prazo em ${it.daysToDeadline} " +
+                                    "dia(s) (${PtBrFormat.date(
+                                        it.deadlineDate,
+                                    )})"
+                            } ?: "") +
+                            " · peso somado na avaliação: " +
+                            "${atRisk.sumOf { it.weight }}"
+                    pressureReason.isNotBlank() -> pressureReason
+                    else -> "Nenhum objetivo em risco no momento; " +
+                        "confiança em $confidence."
+                },
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (atRisk.isNotEmpty() && pressureReason.isNotBlank()) {
+                Text(
+                    pressureReason,
+                    style = PmType.meta,
+                    color = tone,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                confidence.toString(),
+                style = PmType.bigNumber,
+                color = tone,
+                maxLines = 1,
+            )
+            Text(
+                "confiança",
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+                maxLines = 1,
+            )
+        }
+    }
+}
+
 @Composable
 private fun ObjectiveCardPm(objective: BoardObjectiveRow) {
     val tokens = LocalTokens.current
-    PmCard(modifier = Modifier.fillMaxWidth()) {
+    PmCard(
+        modifier = Modifier.fillMaxWidth(),
+        highlight = objective.atRisk && !objective.status.isResolved,
+    ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -3765,6 +4443,19 @@ private fun ObjectiveCardPm(objective: BoardObjectiveRow) {
             fraction = (objective.weight / 100f).coerceIn(0f, 1f),
             valueLabel = objective.weight.toString(),
         )
+        if (!objective.status.isResolved) {
+            // Urgência do prazo sem escala inventada: a barra enche
+            // conforme o prazo aperta nos últimos 90 dias declarados.
+            SceneGaugePm(
+                label = "Prazo até a cobrança",
+                fraction = (1f - objective.daysToDeadline
+                    .coerceIn(0L, 90L) / 90f),
+                valueLabel = "${objective.daysToDeadline} dia(s)",
+                danger = objective.atRisk ||
+                    objective.daysToDeadline <= 30L,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }
 

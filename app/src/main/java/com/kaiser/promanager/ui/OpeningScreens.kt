@@ -87,6 +87,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -846,6 +847,34 @@ fun MenuScreen(holder: AppHolder) {
                         )
                     }
                 }
+                // Próximo passo real do hero (card "continuar" do
+                // antigo, sem inventar estado): com save, onde a
+                // carreira parou; sem save, as 3 etapas reais da
+                // criação que o botão ao lado abre.
+                Spacer(Modifier.height(14.dp))
+                if (recent != null && meta != null) {
+                    SceneTag(
+                        label = "Próximo passo: continuar" +
+                            (meta.userClubName?.let { " no $it" } ?: "") +
+                            " · ${meta.gameDate}",
+                        icon = Icons.Filled.PlayArrow,
+                    )
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SceneTag(
+                            label = "1 · Treinador",
+                            icon = Icons.Filled.Person,
+                        )
+                        SceneTag(
+                            label = "2 · Clube",
+                            icon = Icons.Filled.Shield,
+                        )
+                        SceneTag(
+                            label = "3 · Presidente",
+                            icon = Icons.Filled.Handshake,
+                        )
+                    }
+                }
             }
             // Ações compactadas para os ~393dp: continuar, nova
             // carreira, carreiras e sobre/créditos sem rolagem.
@@ -946,7 +975,16 @@ fun MenuScreen(holder: AppHolder) {
                 MenuActionRow(
                     icon = Icons.Filled.FolderOpen,
                     title = "Carreiras",
-                    subtitle = "Slots, exportar e importar saves",
+                    subtitle = holder.slots
+                        .count { it is SaveSlotState.Occupied }
+                        .let { occupied ->
+                            if (occupied > 0) {
+                                "$occupied carreira(s) salva(s) · " +
+                                    "slots, exportar e importar"
+                            } else {
+                                "Slots, exportar e importar saves"
+                            }
+                        },
                     enabled = !holder.isBusy,
                     onClick = holder::openSlots,
                 )
@@ -3271,6 +3309,16 @@ private fun InterviewStep(holder: AppHolder, draft: CareerCreationDraft) {
     }
     val listState = rememberLazyListState()
     val answeredCount = questions.count { answers[it.id] != null }
+    // Clima da conversa: soma real dos efeitos das respostas já dadas
+    // (confiança/paciência declaradas pelo núcleo), para o cabeçalho
+    // reagir visualmente a cada resposta — sem humor inventado.
+    val answeredOptions = questions.mapNotNull { question ->
+        question.options.firstOrNull { it.id == answers[question.id] }
+    }
+    val moodConfidence = answeredOptions
+        .sumOf { it.effects.confidenceDelta }
+    val moodPatience = answeredOptions
+        .sumOf { it.effects.patienceDelta }
     LaunchedEffect(index, typing, phase, answeredCount, preSeasonChoice) {
         val target = listState.layoutInfo.totalItemsCount - 1
         if (target >= 0) listState.animateScrollToItem(target)
@@ -3312,6 +3360,10 @@ private fun InterviewStep(holder: AppHolder, draft: CareerCreationDraft) {
                         ChatHeader(
                             club = club,
                             clubName = clubName,
+                            moodConfidence = moodConfidence
+                                .takeIf { answeredCount > 0 },
+                            moodPatience = moodPatience
+                                .takeIf { answeredCount > 0 },
                             status = when {
                                 typing -> "digitando…"
                                 phase == InterviewPhase.QUESTIONS ->
@@ -3762,8 +3814,23 @@ private fun ChatHeader(
     club: ClubSummary?,
     clubName: String?,
     status: String,
+    moodConfidence: Int? = null,
+    moodPatience: Int? = null,
 ) {
     val tokens = LocalTokens.current
+    // Reação visual do presidente: a pílula de clima muda de cor com o
+    // sinal da confiança acumulada das respostas reais (verde sobe,
+    // alerta desce, acento neutro) e anima a troca a cada resposta.
+    val moodColor by animateColorAsState(
+        targetValue = when {
+            moodConfidence == null -> tokens.accent.toComposeColor()
+            moodConfidence > 0 -> tokens.success.toComposeColor()
+            moodConfidence < 0 -> tokens.warning.toComposeColor()
+            else -> tokens.accent.toComposeColor()
+        },
+        animationSpec = tween(350),
+        label = "presidentMood",
+    )
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -3800,6 +3867,41 @@ private fun ChatHeader(
                     style = PmType.meta,
                     color = tokens.textSecondary.toComposeColor(),
                     maxLines = 1,
+                )
+            }
+        }
+        if (moodConfidence != null) {
+            fun signed(value: Int): String =
+                if (value > 0) "+$value" else "$value"
+            Row(
+                modifier = Modifier
+                    .height(28.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(moodColor.copy(alpha = 0.16f))
+                    .border(
+                        1.dp,
+                        moodColor.copy(alpha = 0.55f),
+                        RoundedCornerShape(999.dp),
+                    )
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Handshake,
+                    contentDescription = null,
+                    tint = moodColor,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    "Confiança ${signed(moodConfidence)}" +
+                        (moodPatience?.let {
+                            " · Paciência ${signed(it)}"
+                        } ?: ""),
+                    style = PmType.meta,
+                    color = tokens.textPrimary.toComposeColor(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -4400,6 +4502,16 @@ private fun ConfirmationStep(holder: AppHolder, draft: CareerCreationDraft) {
     val club = draft.selectedClubId?.let {
         CareerCreationEngine.clubSummary(draft.input, it)
     }
+    // Cena de apresentação do antigo: treinador e escudo entram com
+    // fade + escala curta ao abrir a confirmação (a transição de
+    // etapa já existe; aqui é a encenação dentro da cena).
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+    val entrance by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(450, easing = FastOutSlowInEasing),
+        label = "confirmationEntrance",
+    )
     OldBackground(primary = club?.let { Color(it.primaryColorArgb) }) {
         Column(
             modifier = Modifier
@@ -4430,7 +4542,15 @@ private fun ConfirmationStep(holder: AppHolder, draft: CareerCreationDraft) {
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     profile?.avatar?.let { avatar ->
-                        ManagerAvatarCanvas(avatar, 116.dp)
+                        ManagerAvatarCanvas(
+                            avatar,
+                            116.dp,
+                            modifier = Modifier.graphicsLayer {
+                                alpha = entrance
+                                scaleX = 0.92f + 0.08f * entrance
+                                scaleY = 0.92f + 0.08f * entrance
+                            },
+                        )
                     }
                     Column(
                         modifier = Modifier.weight(1f),
@@ -4469,7 +4589,57 @@ private fun ConfirmationStep(holder: AppHolder, draft: CareerCreationDraft) {
                             name = club.name,
                             primaryColor = Color(club.primaryColorArgb),
                             size = 88.dp,
+                            modifier = Modifier.graphicsLayer {
+                                alpha = entrance
+                                scaleX = 0.92f + 0.08f * entrance
+                                scaleY = 0.92f + 0.08f * entrance
+                            },
                         )
+                    }
+                }
+                // Faixa visual do resumo: medidores reais do clube
+                // (força do XI e reputação, mesmas escalas da escolha
+                // de clube) e tags de elenco/orçamento quando o
+                // pacote declara — ausência não vira número.
+                if (club != null) {
+                    Row(
+                        horizontalArrangement =
+                            Arrangement.spacedBy(20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        club.bestElevenStrengthTenths?.let { tenths ->
+                            GaugeBar(
+                                label = "Força do XI",
+                                fraction = (tenths / 1000f)
+                                    .coerceIn(0f, 1f),
+                                valueLabel =
+                                    PtBrFormat.decimal1(tenths / 10.0),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        GaugeBar(
+                            label = "Reputação",
+                            fraction = (club.reputation / 100f)
+                                .coerceIn(0f, 1f),
+                            valueLabel = club.reputation.toString(),
+                            modifier = Modifier.weight(1f),
+                        )
+                        Column(
+                            verticalArrangement =
+                                Arrangement.spacedBy(6.dp),
+                        ) {
+                            SceneTag(
+                                label = "Elenco: ${club.squadSize}",
+                                icon = Icons.Filled.Groups,
+                            )
+                            club.transferBudgetEur?.let { budget ->
+                                SceneTag(
+                                    label = "Orçamento: " +
+                                        PtBrFormat.eur(budget),
+                                    icon = Icons.Filled.BusinessCenter,
+                                )
+                            }
+                        }
                     }
                 }
             }

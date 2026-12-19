@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.SportsSoccer
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import com.kaiser.promanager.core.market.MarketEngine
 import com.kaiser.promanager.core.model.PlayerId
 import com.kaiser.promanager.core.presentation.readmodel.ScreenDestination
+import com.kaiser.promanager.core.presentation.readmodel.ScreenReadModelBuilder
 import com.kaiser.promanager.core.scouting.ScoutingEngine
 import com.kaiser.promanager.core.scouting.ScoutingResult
 import com.kaiser.promanager.core.tactics.TacticsEngine
@@ -120,6 +122,24 @@ fun FullPlayerProfileScreen(holder: AppHolder, playerId: PlayerId) {
     }
     var tab by remember(playerId) { mutableStateOf(ProfileTab.OVERVIEW) }
     var renewOpen by remember(playerId) { mutableStateOf(false) }
+    var compareOpen by remember(playerId) { mutableStateOf(false) }
+    val tacticsModel = remember(world, viewerClubId) {
+        TacticsReadModel.tacticsScreen(
+            career = world.career,
+            playerBases = context.playerBases,
+            clubBases = context.clubBases,
+            clubId = viewerClubId,
+        )
+    }
+    val isCaptain = profile.ownClub &&
+        tacticsModel?.captainId == playerId
+    val duties = if (profile.ownClub) {
+        tacticsModel?.starters
+            ?.firstOrNull { it.playerId == playerId }?.duties
+            ?: emptyList()
+    } else {
+        emptyList()
+    }
     Row(
         modifier = Modifier
             .fillMaxSize()
@@ -222,11 +242,28 @@ fun FullPlayerProfileScreen(holder: AppHolder, playerId: PlayerId) {
                     },
                 )
                 profile.squadRole?.takeIf { profile.ownClub }?.let { role ->
-                    StatusPillPm(
-                        role.uppercase(),
+                    RoleBadgePm(
+                        squadRolePtPm(role).uppercase(),
                         PillTonePm.SUCCESS,
-                        Modifier.weight(1f, fill = false),
+                        modifier = Modifier.weight(1f, fill = false),
                     )
+                }
+            }
+            if (isCaptain || duties.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    if (isCaptain) {
+                        RoleBadgePm(
+                            "CAPITÃO",
+                            PillTonePm.WARNING,
+                            Icons.Filled.Star,
+                        )
+                    }
+                    duties.forEach { duty ->
+                        RoleBadgePm(
+                            dutyLabelPm(duty).uppercase(),
+                            PillTonePm.ACCENT,
+                        )
+                    }
                 }
             }
             profile.unavailableReason?.let { reason ->
@@ -268,7 +305,10 @@ fun FullPlayerProfileScreen(holder: AppHolder, playerId: PlayerId) {
                     when (tab) {
                         ProfileTab.OVERVIEW -> ProfileOverviewPm(profile)
                         ProfileTab.ATTRIBUTES -> ProfileAttributesPm(profile)
-                        ProfileTab.SEASON -> ProfileSeasonPm(profile)
+                        ProfileTab.SEASON -> ProfileSeasonPm(
+                            profile,
+                            holder,
+                        )
                         ProfileTab.CONTRACT -> ProfileContractPm(
                             profile, context.today.year,
                         )
@@ -288,8 +328,100 @@ fun FullPlayerProfileScreen(holder: AppHolder, playerId: PlayerId) {
                     }
                     ScoutActions(holder, playerId)
                 }
+                SecondaryButton("Comparar") { compareOpen = true }
                 SecondaryButton("Voltar") {
                     holder.fullProfilePlayerId = null
+                }
+            }
+        }
+    }
+    if (compareOpen) {
+        val ownSquad = remember(world, viewerClubId) {
+            TacticsReadModel.squadScreen(
+                career = world.career,
+                playerBases = context.playerBases,
+                clubBases = context.clubBases,
+                clubId = viewerClubId,
+            ).rows
+        }
+        var opponentId by remember(playerId) {
+            mutableStateOf<PlayerId?>(
+                ownSquad
+                    .filter { it.playerId != playerId }
+                    .sortedWith(
+                        compareByDescending<
+                            com.kaiser.promanager.core.tactics.SquadRow,
+                        > {
+                            it.position.line == profile.position.line
+                        }.thenByDescending { it.overall },
+                    )
+                    .firstOrNull()?.playerId,
+            )
+        }
+        PmSheet(
+            onDismiss = { compareOpen = false },
+            title = "Comparar ${profile.name}",
+            subtitle = if (profile.ownClub) {
+                "Contra outro do seu elenco: dado exato dos dois lados."
+            } else {
+                "Contra o seu elenco: dele, só overall exato e faixa " +
+                    "estimada do scout."
+            },
+        ) {
+            val candidates = ownSquad
+                .filter { it.playerId != playerId }
+                .sortedWith(
+                    compareByDescending<
+                        com.kaiser.promanager.core.tactics.SquadRow,
+                    > {
+                        it.position.line == profile.position.line
+                    }.thenByDescending { it.overall },
+                )
+                .take(6)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                candidates.forEach { candidate ->
+                    PmChip(
+                        label = "${candidate.position.labelPt} " +
+                            candidate.name.substringAfterLast(' '),
+                        selected = candidate.playerId == opponentId,
+                        onClick = { opponentId = candidate.playerId },
+                    )
+                }
+            }
+            val opponent = opponentId
+            if (opponent == null) {
+                DesignedEmptyPm(
+                    title = "Sem elenco para comparar",
+                    body = "Seu clube não tem outro jogador no elenco " +
+                        "principal agora.",
+                    icon = Icons.Filled.CompareArrows,
+                )
+            } else {
+                val comparison = remember(world, playerId, opponent) {
+                    TacticsReadModel.compare(
+                        career = world.career,
+                        playerBases = context.playerBases,
+                        clubBases = context.clubBases,
+                        viewerClubId = viewerClubId,
+                        leftPlayerId = playerId,
+                        rightPlayerId = opponent,
+                    )
+                }
+                if (comparison == null) {
+                    DesignedEmptyPm(
+                        title = "Comparação indisponível",
+                        body = "Um dos jogadores saiu da carreira.",
+                        icon = Icons.Filled.CompareArrows,
+                    )
+                } else {
+                    PlayerComparatorPm(
+                        left = compareSidePm(comparison.left),
+                        right = compareSidePm(comparison.right),
+                        metrics = compareMetricsPm(
+                            comparison.left,
+                            comparison.right,
+                        ),
+                    )
                 }
             }
         }
@@ -852,7 +984,7 @@ private fun RangeBarRowPm(
 }
 
 @Composable
-private fun ProfileSeasonPm(profile: ProfileModel) {
+private fun ProfileSeasonPm(profile: ProfileModel, holder: AppHolder) {
     val tokens = LocalTokens.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -916,21 +1048,83 @@ private fun ProfileSeasonPm(profile: ProfileModel) {
                         modifier = Modifier.fillMaxWidth(),
                     )
                 } else {
-                    Text(
-                        "Sem nota média: nenhum jogo avaliado ainda.",
-                        style = PmType.body,
-                        color = tokens.textSecondary.toComposeColor(),
+                    DesignedEmptyPm(
+                        title = "Sem nota média ainda",
+                        body = "Nenhum jogo avaliado nesta temporada.",
+                        icon = Icons.Filled.Star,
                     )
                 }
             }
         }
-        Text(
-            "Números da temporada corrente nesta carreira. Histórico " +
-                "de temporadas anteriores não é guardado pelo núcleo " +
-                "atual, então não é desenhado aqui.",
-            style = PmType.body,
-            color = tokens.textSecondary.toComposeColor(),
+        // Timeline de evolução só com marcos que o núcleo guarda:
+        // último relatório de treino (antes→depois), OVR de hoje,
+        // potencial (exato próprio / faixa alheia) e contrato/idade.
+        val context = holder.readContext()
+        val trainingEntry = remember(
+            context?.world,
+            profile.playerId,
+            profile.ownClub,
+        ) {
+            if (!profile.ownClub || context == null) {
+                null
+            } else {
+                val report = ScreenReadModelBuilder.training(context)
+                    .lastReport
+                (report as?
+                    com.kaiser.promanager.core.presentation.readmodel
+                        .ScreenContent.Available)?.value?.entries
+                    ?.firstOrNull { it.playerId == profile.playerId }
+            }
+        }
+        val nodes = mutableListOf<TimelineNodePm>()
+        if (trainingEntry != null) {
+            nodes += TimelineNodePm(
+                label = "Último treino",
+                value = "${trainingEntry.overallBefore} → " +
+                    "${trainingEntry.overallAfter}",
+                delta = trainingEntry.overallAfter -
+                    trainingEntry.overallBefore,
+            )
+        }
+        nodes += TimelineNodePm(
+            label = "OVR hoje",
+            value = profile.overall.toString(),
+            note = "${profile.age} anos",
         )
+        nodes += TimelineNodePm(
+            label = if (profile.ownClub) "Potencial" else "Potencial est.",
+            value = when {
+                profile.ownClub ->
+                    profile.potential?.toString() ?: "—"
+                profile.estimatedPotential != null ->
+                    "${profile.estimatedPotential.low}–" +
+                        "${profile.estimatedPotential.high}"
+                else -> "sem estimativa"
+            },
+            delta = profile.potential
+                ?.takeIf { profile.ownClub }
+                ?.let { it - profile.overall },
+            note = if (profile.ownClub) {
+                null
+            } else {
+                "faixa do scout"
+            },
+        )
+        if (profile.ownClub) {
+            nodes += TimelineNodePm(
+                label = "Contrato até",
+                value = profile.contractUntilSeasonYear
+                    ?.toString() ?: "—",
+                note = profile.weeklyWageEur?.let { "${eur(it)}/sem" },
+            )
+        } else {
+            nodes += TimelineNodePm(
+                label = "Valor de mercado",
+                value = profile.marketValueEur?.let { eur(it) } ?: "—",
+                note = profile.clubName ?: "agente livre",
+            )
+        }
+        EvolutionTimelinePm(nodes)
     }
 }
 
@@ -1435,4 +1629,15 @@ private fun ProfileEmptyPm(title: String, reason: String) {
             )
         }
     }
+}
+
+
+/** Papel do elenco em PT-BR (o read model entrega o nome do enum). */
+private fun squadRolePtPm(role: String): String = when (role) {
+    "KEY_PLAYER" -> "jogador-chave"
+    "FIRST_TEAM" -> "titular"
+    "ROTATION" -> "rotação"
+    "BACKUP" -> "reserva"
+    "YOUTH" -> "base sub-20"
+    else -> role.lowercase()
 }

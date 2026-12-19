@@ -40,6 +40,10 @@ import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.SportsSoccer
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.ArrowForward
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.TrendingDown
+import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -762,9 +766,17 @@ private fun fitPt(fit: com.kaiser.promanager.core.tactics.PositionFit): String =
  */
 @Composable
 fun TacticsScreen(holder: AppHolder) {
-    val context = holder.readContext() ?: return EmptyState("Sem carreira aberta.")
+    val context = holder.readContext() ?: return DesignedEmptyPm(
+        title = "Sem carreira aberta",
+        body = "Abra ou crie uma carreira para usar esta tela.",
+        icon = Icons.Filled.SportsSoccer,
+    )
     val clubId = holder.userClubId
-        ?: return EmptyState("Você está sem clube no momento.")
+        ?: return DesignedEmptyPm(
+            title = "Sem clube no momento",
+            body = "Assine com um clube para montar o XI e as funções.",
+            icon = Icons.Filled.Tune,
+        )
     val model = remember(context.world) {
         TacticsReadModel.tacticsScreen(
             career = context.world.career,
@@ -772,7 +784,11 @@ fun TacticsScreen(holder: AppHolder) {
             clubBases = context.clubBases,
             clubId = clubId,
         )
-    } ?: return EmptyState("Táticas indisponíveis para este clube.")
+    } ?: return DesignedEmptyPm(
+        title = "Táticas indisponíveis",
+        body = "O núcleo não montou o modelo tático deste clube agora.",
+        icon = Icons.Filled.Tune,
+    )
     val squad = remember(context.world) {
         TacticsReadModel.squadScreen(
             career = context.world.career,
@@ -1546,11 +1562,12 @@ private fun TacticsInstructionsTabPm(
                 }
             }
         }
+        // Sem cabeçalho próprio: a cena da instrução nomeia o bloco
+        // e os 259dp úteis fecham (chips 44 + cena 44 + grade 144).
         Column(
             Modifier.weight(1.15f).fillMaxHeight(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            SectionHeader("Instrução individual")
             if (model.starters.isEmpty()) {
                 RichEmptyStatePm(
                     title = "Sem titulares para instruir",
@@ -1568,31 +1585,7 @@ private fun TacticsInstructionsTabPm(
                     }
                 }
                 if (starter != null) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        PositionChipPm(starter.position)
-                        StatusPillPm(
-                            fitPt(starter.fit),
-                            PillTonePm.ACCENT,
-                        )
-                        StatusPillPm("forma ${starter.form}")
-                        StatusPillPm(
-                            "condição ${starter.fitness}",
-                            if (starter.fitness >= 65) {
-                                PillTonePm.SUCCESS
-                            } else {
-                                PillTonePm.WARNING
-                            },
-                        )
-                        starter.unavailableReason?.let { reason ->
-                            StatusPillPm(
-                                reason,
-                                PillTonePm.ERROR,
-                            )
-                        }
-                    }
+                    InstructionScenePm(starter)
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         RoleInstruction.entries.chunked(3).forEach { options ->
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1649,6 +1642,8 @@ private fun TacticsRolesTabPm(
         ) {
             RoleRowPm(
                 title = "Capitão",
+                badgeLabel = "CAPITÃO",
+                badgeIcon = Icons.Filled.Star,
                 holderName = captain?.name,
                 selected = target == "captain",
                 onClick = { target = "captain" },
@@ -1669,6 +1664,8 @@ private fun TacticsRolesTabPm(
                 }
                 RoleRowPm(
                     title = dutyPt(duty),
+                    badgeLabel = dutyPt(duty).uppercase(),
+                    badgeIcon = Icons.Filled.SportsSoccer,
                     holderName = taker?.name,
                     selected = target == duty.name,
                     onClick = { target = duty.name },
@@ -1779,6 +1776,8 @@ private fun TacticsRolesTabPm(
 @Composable
 private fun RoleRowPm(
     title: String,
+    badgeLabel: String,
+    badgeIcon: ImageVector,
     holderName: String?,
     selected: Boolean,
     onClick: () -> Unit,
@@ -1850,6 +1849,13 @@ private fun RoleRowPm(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        if (holderName != null) {
+            RoleBadgePm(
+                badgeLabel,
+                PillTonePm.WARNING,
+                badgeIcon,
+            )
+        }
         StatusPillPm(
             label = if (holderName != null) "definido" else "aberto",
             tone = if (holderName != null) {
@@ -1917,7 +1923,11 @@ private fun trainingFlagPt(
  */
 @Composable
 fun TrainingScreen(holder: AppHolder) {
-    val context = holder.readContext() ?: return EmptyState("Sem carreira aberta.")
+    val context = holder.readContext() ?: return DesignedEmptyPm(
+        title = "Sem carreira aberta",
+        body = "Abra ou crie uma carreira para usar esta tela.",
+        icon = Icons.Filled.SportsSoccer,
+    )
     val clubId = holder.userClubId
     val screen = remember(context.world) { ScreenReadModelBuilder.training(context) }
     val tokens = LocalTokens.current
@@ -2783,6 +2793,12 @@ fun TrainingScreen(holder: AppHolder) {
                                 },
                             )
                         }
+                        TrainingReportScenePm(
+                            entries = report.entries,
+                            onPlayer = {
+                                holder.fullProfilePlayerId = it
+                            },
+                        )
                         LazyColumn(
                             Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(5.dp),
@@ -2868,11 +2884,38 @@ private fun trainingErrorPt(
  */
 @Composable
 fun AcademyScreen(holder: AppHolder) {
-    val context = holder.readContext() ?: return EmptyState("Sem carreira aberta.")
+    val context = holder.readContext() ?: return DesignedEmptyPm(
+        title = "Sem carreira aberta",
+        body = "Abra ou crie uma carreira para usar esta tela.",
+        icon = Icons.Filled.SportsSoccer,
+    )
     val screen = remember(context.world) { ScreenReadModelBuilder.academy(context) }
     val tokens = LocalTokens.current
     var releaseCandidate by remember {
         mutableStateOf<Pair<PlayerId, String>?>(null)
+    }
+    var promoteCandidate by remember {
+        mutableStateOf<
+            com.kaiser.promanager.core.presentation.readmodel.YouthRow?,
+        >(null)
+    }
+    val proAvgOverall = remember(context.world, holder.userClubId) {
+        val clubId = holder.userClubId
+        if (clubId == null) {
+            null
+        } else {
+            val rows = TacticsReadModel.squadScreen(
+                career = context.world.career,
+                playerBases = context.playerBases,
+                clubBases = context.clubBases,
+                clubId = clubId,
+            ).rows
+            if (rows.isEmpty()) {
+                null
+            } else {
+                rows.sumOf { it.overall } / rows.size
+            }
+        }
     }
     val allRows = screen.youth.valueOrNull() ?: emptyList()
     val rows = allRows.filter { it.status == YouthStatus.ACADEMY }
@@ -3037,30 +3080,10 @@ fun AcademyScreen(holder: AppHolder) {
                         YouthRowPm(
                             row = row,
                             busy = holder.isBusy,
-                            onPromote = {
-                                holder.careerCommand("Promovendo o jovem…") {
-                                        career, ctx, _ ->
-                                    when (
-                                        val result = AcademyEngine.promote(
-                                            career,
-                                            row.playerId,
-                                            ctx.date.epochDay,
-                                        )
-                                    ) {
-                                        is AcademyEngine.AcademyResult.Success ->
-                                            CareerCommandOutcome.Success(
-                                                result.career,
-                                                "${row.name ?: "Jovem"} " +
-                                                    "promovido ao " +
-                                                    "profissional.",
-                                            )
-                                        is AcademyEngine.AcademyResult.Failure ->
-                                            CareerCommandOutcome.Failure(
-                                                result.reason,
-                                            )
-                                    }
-                                }
-                            },
+                            readyToPromote = proAvgOverall != null &&
+                                row.overall != null &&
+                                row.overall >= proAvgOverall - 3,
+                            onPromote = { promoteCandidate = row },
                             onRelease = {
                                 releaseCandidate = row.playerId to
                                     (row.name ?: "este jovem")
@@ -3070,6 +3093,152 @@ fun AcademyScreen(holder: AppHolder) {
                             },
                         )
                     }
+                }
+            }
+        }
+    }
+    // Cena de promoção da base (antigo: celebração de subida):
+    // leitura de prontidão contra o OVR médio real do profissional,
+    // potencial só como faixa estimada, confirmação chama o motor.
+    promoteCandidate?.let { row ->
+        val youthOverall = row.overall
+        val ready = proAvgOverall != null && youthOverall != null &&
+            youthOverall >= proAvgOverall - 3
+        PmSheet(
+            onDismiss = { promoteCandidate = null },
+            title = "Promover ${row.name ?: "jovem"} ao profissional?",
+            subtitle = "Ele sai da base sub-20 e entra no elenco " +
+                "principal; a vaga no XI continua sendo decisão sua " +
+                "em Táticas.",
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                GeneratedMiniface(row.name ?: "Jovem", 64.dp)
+                Column(
+                    Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        row.position?.let { PositionChipPm(it) }
+                        if (ready) {
+                            RoleBadgePm(
+                                "PRONTO P/ SUBIR",
+                                PillTonePm.SUCCESS,
+                                Icons.Filled.TrendingUp,
+                            )
+                        } else {
+                            RoleBadgePm(
+                                "AINDA EM FORMAÇÃO",
+                                PillTonePm.WARNING,
+                                Icons.Filled.School,
+                            )
+                        }
+                    }
+                    Text(
+                        listOfNotNull(
+                            row.age?.let { "$it anos" },
+                            "fornada ${row.intakeSeasonYear}",
+                            "${row.professionalMinutes} min de " +
+                                "profissional",
+                        ).joinToString(" · "),
+                        style = PmType.meta,
+                        color = tokens.textSecondary.toComposeColor(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        "Potencial estimado " +
+                            "${row.estimatedPotential.low}–" +
+                            "${row.estimatedPotential.high} " +
+                            "(faixa, não valor exato)",
+                        style = PmType.body,
+                        color = tokens.textPrimary.toComposeColor(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (youthOverall != null) {
+                    OvrDiamond(youthOverall, size = 48.dp)
+                }
+            }
+            EvolutionTimelinePm(
+                nodes = listOf(
+                    TimelineNodePm(
+                        label = "Fornada",
+                        value = row.intakeSeasonYear.toString(),
+                        note = row.age?.let { "$it anos" },
+                    ),
+                    TimelineNodePm(
+                        label = "OVR na base",
+                        value = youthOverall?.toString() ?: "—",
+                        note = proAvgOverall?.let {
+                            "profissional médio $it"
+                        },
+                    ),
+                    TimelineNodePm(
+                        label = "Potencial est.",
+                        value = "${row.estimatedPotential.low}–" +
+                            "${row.estimatedPotential.high}",
+                        note = "faixa estimada",
+                    ),
+                    TimelineNodePm(
+                        label = "Destino",
+                        value = "Profissional",
+                        note = "elenco principal",
+                    ),
+                ),
+            )
+            Text(
+                when {
+                    youthOverall == null ->
+                        "Sem OVR registrado na base: promover é " +
+                            "aposta no potencial estimado."
+                    proAvgOverall == null ->
+                        "Sem elenco profissional para comparar a " +
+                            "prontidão agora."
+                    ready ->
+                        "OVR $youthOverall contra média $proAvgOverall " +
+                            "do profissional: já compete por vaga."
+                    else ->
+                        "OVR $youthOverall contra média $proAvgOverall " +
+                            "do profissional: sobe para treinar com o " +
+                            "grupo e ganhar minutos aos poucos."
+                },
+                style = PmType.body,
+                color = tokens.textSecondary.toComposeColor(),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PrimaryButton(
+                    "Promover ao profissional",
+                    enabled = !holder.isBusy,
+                ) {
+                    promoteCandidate = null
+                    holder.careerCommand("Promovendo o jovem…") {
+                            career, ctx, _ ->
+                        when (
+                            val result = AcademyEngine.promote(
+                                career,
+                                row.playerId,
+                                ctx.date.epochDay,
+                            )
+                        ) {
+                            is AcademyEngine.AcademyResult.Success ->
+                                CareerCommandOutcome.Success(
+                                    result.career,
+                                    "${row.name ?: "Jovem"} promovido " +
+                                        "ao profissional.",
+                                )
+                            is AcademyEngine.AcademyResult.Failure ->
+                                CareerCommandOutcome.Failure(
+                                    result.reason,
+                                )
+                        }
+                    }
+                }
+                SecondaryButton("Ainda não") {
+                    promoteCandidate = null
                 }
             }
         }
@@ -3103,6 +3272,7 @@ fun AcademyScreen(holder: AppHolder) {
 private fun YouthRowPm(
     row: com.kaiser.promanager.core.presentation.readmodel.YouthRow,
     busy: Boolean,
+    readyToPromote: Boolean,
     onPromote: () -> Unit,
     onRelease: () -> Unit,
     onProfile: () -> Unit,
@@ -3146,17 +3316,29 @@ private fun YouthRowPm(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                listOfNotNull(
-                    row.age?.let { "$it anos" },
-                    "fornada ${row.intakeSeasonYear}",
-                    "${row.professionalMinutes} min de profissional",
-                ).joinToString(" · "),
-                style = PmType.meta,
-                color = tokens.textSecondary.toComposeColor(),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    listOfNotNull(
+                        row.age?.let { "$it anos" },
+                        "fornada ${row.intakeSeasonYear}",
+                        "${row.professionalMinutes} min de profissional",
+                    ).joinToString(" · "),
+                    style = PmType.meta,
+                    color = tokens.textSecondary.toComposeColor(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (readyToPromote) {
+                    RoleBadgePm(
+                        "PRONTO P/ SUBIR",
+                        PillTonePm.SUCCESS,
+                        Icons.Filled.TrendingUp,
+                    )
+                }
+            }
         }
         // Faixa de potencial desenhada sobre 0–100 (estimativa).
         Column(
@@ -3249,7 +3431,11 @@ fun ScoutingScreen(holder: AppHolder) = ScoutingBoardScreen(holder)
 
 @Composable
 fun FinancesScreen(holder: AppHolder) {
-    val context = holder.readContext() ?: return EmptyState("Sem carreira aberta.")
+    val context = holder.readContext() ?: return DesignedEmptyPm(
+        title = "Sem carreira aberta",
+        body = "Abra ou crie uma carreira para usar esta tela.",
+        icon = Icons.Filled.SportsSoccer,
+    )
     val screen = remember(context.world) { ScreenReadModelBuilder.finances(context) }
     val tokens = LocalTokens.current
     Column(
@@ -3350,7 +3536,11 @@ fun ManagerHistoryScreen(holder: AppHolder) = CoachScreen(holder)
 
 @Composable
 fun SettingsScreen(holder: AppHolder) {
-    val context = holder.readContext() ?: return EmptyState("Sem carreira aberta.")
+    val context = holder.readContext() ?: return DesignedEmptyPm(
+        title = "Sem carreira aberta",
+        body = "Abra ou crie uma carreira para usar esta tela.",
+        icon = Icons.Filled.SportsSoccer,
+    )
     val screen = remember(context.world, holder.slots) {
         ScreenReadModelBuilder.settings(context, holder.slots)
     }
@@ -3538,7 +3728,11 @@ fun SettingsScreen(holder: AppHolder) {
 
 @Composable
 fun EditorScreen(holder: AppHolder) {
-    val pkg = holder.dataPackage ?: return EmptyState("Pacote não carregado.")
+    val pkg = holder.dataPackage ?: return DesignedEmptyPm(
+        title = "Pacote não carregado",
+        body = "O pacote de dados ainda não foi carregado para editar.",
+        icon = Icons.Filled.Edit,
+    )
     val dataPackage = holder.editedPackage ?: pkg.dataPackage
     val screen = remember(dataPackage) {
         com.kaiser.promanager.core.presentation.readmodel.EditorScreen
@@ -3827,5 +4021,274 @@ private fun EditClubForm(
                 ),
             )
         }
+    }
+}
+
+
+/**
+ * Cena da instrução individual: mini-campo horizontal com o jogador
+ * e a seta do movimento que a instrução pede, mais a leitura real
+ * (encaixe/forma/condição). Mesma altura da antiga fileira de pills.
+ */
+@Composable
+private fun InstructionScenePm(
+    starter: com.kaiser.promanager.core.tactics.TacticsPlayerRow,
+) {
+    val tokens = LocalTokens.current
+    val (arrowLabel, explanation) = when (starter.instruction) {
+        RoleInstruction.DEFAULT ->
+            "equilíbrio" to "Segue o desenho do preset, sem desvio."
+        RoleInstruction.ATTACKING ->
+            "ataca o espaço →" to "Sobe e ataca o espaço nas costas."
+        RoleInstruction.DEFENSIVE ->
+            "← protege as costas" to "Recua e protege as costas da linha."
+        RoleInstruction.HOLD_POSITION ->
+            "guarda a posição" to "Fica na zona, sem sair para caçar."
+        RoleInstruction.ROAM ->
+            "liberdade ↝" to "Sai da posição para aparecer entre linhas."
+        RoleInstruction.PRESS_MORE ->
+            "pressiona ↑" to "Sai para pressionar quem tem a bola."
+        RoleInstruction.PRESS_LESS ->
+            "contém ↓" to "Contém a pressão e guarda o bloco."
+        RoleInstruction.CUT_INSIDE ->
+            "corta p/ dentro ↙" to "Corta da ponta para o meio."
+        RoleInstruction.STAY_WIDE ->
+            "largura ↔" to "Mantém a largura colado na linha."
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                Brush.horizontalGradient(
+                    colors = listOf(
+                        tokens.success.toComposeColor()
+                            .copy(alpha = 0.20f),
+                        tokens.surface.toComposeColor(),
+                    ),
+                ),
+            )
+            .border(
+                1.dp,
+                tokens.success.toComposeColor().copy(alpha = 0.45f),
+                RoundedCornerShape(12.dp),
+            )
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        GeneratedMiniface(starter.name, 32.dp)
+        Column(Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                PositionChipPm(starter.position)
+                Text(
+                    "${instructionPt(starter.instruction)} · $arrowLabel",
+                    style = PmType.bodyStrong,
+                    color = tokens.textPrimary.toComposeColor(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Text(
+                "$explanation ${fitPt(starter.fit)} · forma " +
+                    "${starter.form} · condição ${starter.fitness}" +
+                    (starter.unavailableReason?.let { " · $it" } ?: ""),
+                style = PmType.meta,
+                color = if (starter.unavailableReason != null) {
+                    tokens.error.toComposeColor()
+                } else {
+                    tokens.textSecondary.toComposeColor()
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Icon(
+            Icons.Filled.ArrowForward,
+            contentDescription = null,
+            tint = tokens.success.toComposeColor(),
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+/**
+ * Cena do relatório de treino: maior evolução, maior queda e risco
+ * de lesão da semana, com rosto e toque para o perfil. Só dado do
+ * relatório real; semana sem variação declara isso no tile.
+ */
+@Composable
+private fun TrainingReportScenePm(
+    entries: List<
+        com.kaiser.promanager.core.presentation.readmodel
+            .TrainingReportRow,
+    >,
+    onPlayer: (PlayerId) -> Unit,
+) {
+    val tokens = LocalTokens.current
+    if (entries.isEmpty()) return
+    val riser = entries.maxByOrNull { it.overallAfter - it.overallBefore }
+    val faller = entries.minByOrNull { it.overallAfter - it.overallBefore }
+    val riskCount = entries.count {
+        com.kaiser.promanager.core.model.TrainingReportFlag
+            .INJURY_RISK in it.flags
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (riser != null) {
+            TrainingSceneTilePm(
+                label = "Maior evolução",
+                name = riser.playerName ?: "Jogador",
+                detail = "${riser.overallBefore} → ${riser.overallAfter}",
+                delta = riser.overallAfter - riser.overallBefore,
+                icon = Icons.Filled.TrendingUp,
+                modifier = Modifier.weight(1f),
+                onClick = { onPlayer(riser.playerId) },
+            )
+        }
+        if (faller != null && faller.playerId != riser?.playerId) {
+            TrainingSceneTilePm(
+                label = "Maior queda",
+                name = faller.playerName ?: "Jogador",
+                detail = "${faller.overallBefore} → ${faller.overallAfter}",
+                delta = faller.overallAfter - faller.overallBefore,
+                icon = Icons.Filled.TrendingDown,
+                modifier = Modifier.weight(1f),
+                onClick = { onPlayer(faller.playerId) },
+            )
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .height(64.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(tokens.surface.toComposeColor())
+                .border(
+                    1.dp,
+                    if (riskCount > 0) {
+                        tokens.warning.toComposeColor()
+                            .copy(alpha = 0.6f)
+                    } else {
+                        tokens.border.toComposeColor()
+                    },
+                    RoundedCornerShape(12.dp),
+                )
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    Icons.Filled.Healing,
+                    contentDescription = null,
+                    tint = if (riskCount > 0) {
+                        tokens.warning.toComposeColor()
+                    } else {
+                        tokens.success.toComposeColor()
+                    },
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    "Risco de lesão",
+                    style = PmType.meta,
+                    color = tokens.textSecondary.toComposeColor(),
+                    maxLines = 1,
+                )
+            }
+            Text(
+                if (riskCount == 0) {
+                    "ninguém em risco"
+                } else {
+                    "$riskCount jogador(es) em risco"
+                },
+                style = PmType.bodyStrong,
+                color = tokens.textPrimary.toComposeColor(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                "carga e fadiga no detalhe abaixo",
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TrainingSceneTilePm(
+    label: String,
+    name: String,
+    detail: String,
+    delta: Int,
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val tokens = LocalTokens.current
+    Row(
+        modifier = modifier
+            .height(64.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                Brush.horizontalGradient(
+                    colors = listOf(
+                        tokens.accent.toComposeColor()
+                            .copy(alpha = 0.16f),
+                        tokens.surface.toComposeColor(),
+                    ),
+                ),
+            )
+            .border(
+                1.dp,
+                tokens.accent.toComposeColor().copy(alpha = 0.4f),
+                RoundedCornerShape(12.dp),
+            )
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        GeneratedMiniface(name, 40.dp)
+        Column(Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    tint = tokens.accent.toComposeColor(),
+                    modifier = Modifier.size(15.dp),
+                )
+                Text(
+                    label,
+                    style = PmType.meta,
+                    color = tokens.textSecondary.toComposeColor(),
+                    maxLines = 1,
+                )
+            }
+            Text(
+                name,
+                style = PmType.bodyStrong,
+                color = tokens.textPrimary.toComposeColor(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                "OVR $detail",
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+                maxLines = 1,
+            )
+        }
+        DeltaPillPm(delta)
     }
 }
