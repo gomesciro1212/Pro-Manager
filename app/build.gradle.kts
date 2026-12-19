@@ -1,3 +1,5 @@
+import java.util.zip.GZIPOutputStream
+
 // Módulo :app do novo Pro Manager — scaffold Android/Compose horizontal.
 //
 // STAGING (subfrente 3, 17 dez 2026): escrito localmente, NÃO enviado ao
@@ -140,7 +142,7 @@ val copyDataPackage by tasks.registering {
         val outFile = target.get().asFile
         outFile.parentFile.mkdirs()
         source.inputStream().buffered().use { input ->
-            java.util.zip.GZIPOutputStream(
+            GZIPOutputStream(
                 outFile.outputStream().buffered(),
             ).use { gzip -> input.copyTo(gzip) }
         }
