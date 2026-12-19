@@ -41,6 +41,10 @@ import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.filled.SportsSoccer
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Work
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -347,1068 +351,76 @@ fun CalendarBoardScreen(holder: AppHolder) {
 
     Column(
         Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        // Cabeçalho da agenda antiga: mês, modos e próximo jogo sob demanda.
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            MonthNavButtonPm(
-                icon = Icons.Filled.ChevronLeft,
-                description = "Mês anterior",
-                enabled = safeMonthIndex > 0,
-            ) { monthIndex = safeMonthIndex - 1 }
-            Column(Modifier.width(190.dp)) {
-                Text(
-                    monthLabelPm(selYear, selMonth),
-                    style = PmType.blockTitle,
-                    color = tokens.textPrimary.toComposeColor(),
-                    maxLines = 1,
-                )
-                Text(
-                    "hoje: ${PtBrFormat.date(today)}",
-                    style = PmType.meta,
-                    color = tokens.textSecondary.toComposeColor(),
-                    maxLines = 1,
-                )
-            }
-            MonthNavButtonPm(
-                icon = Icons.Filled.ChevronRight,
-                description = "Próximo mês",
-                enabled = safeMonthIndex < months.lastIndex,
-            ) { monthIndex = safeMonthIndex + 1 }
-            PmTabs(
-                labels = CalendarViewPm.entries.map { it.label },
-                selectedIndex = view.ordinal,
-                onSelect = { view = CalendarViewPm.entries[it] },
-                modifier = Modifier.width(220.dp),
-            )
-            Spacer(Modifier.weight(1f))
-            if (nextMatch != null) {
-                PrimaryButton(
-                    label = "Próximo jogo · " +
-                        clubShortPm(
-                            context,
-                            if (nextMatch.homeClubId == userClubId) {
-                                nextMatch.awayClubId
-                            } else {
-                                nextMatch.homeClubId
-                            },
-                        ) + " · " + PtBrFormat.date(nextMatch.date),
-                    enabled = !holder.isBusy,
-                ) { fullMatchId = nextMatch.id }
-            }
-        }
-        if (userClubId == null) {
-            EmptyState(
-                "Você está sem clube no momento: a agenda volta quando " +
-                    "assinar com um clube.",
-            )
-            return@Column
-        }
-        when (view) {
-            CalendarViewPm.LIST -> Row(
-                Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Column(
-                    Modifier.width(210.dp).fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        "Filtrar",
-                        style = PmType.bodyStrong,
-                        color = tokens.textPrimary.toComposeColor(),
-                    )
-                    CalendarFilterPm.entries.forEach { option ->
-                        PmChip(
-                            label = option.label,
-                            selected = filter == option,
-                            onClick = { filter = option },
-                        )
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "Jogos de",
-                        style = PmType.bodyStrong,
-                        color = tokens.textPrimary.toComposeColor(),
-                    )
-                    PmChip(
-                        label = "Meu clube",
-                        selected = !allCompetitions,
-                        onClick = { allCompetitions = false },
-                    )
-                    PmChip(
-                        label = "Todas as competições",
-                        selected = allCompetitions,
-                        onClick = { allCompetitions = true },
-                    )
-                    Spacer(Modifier.weight(1f))
-                    CalendarSummaryPm(
-                        context = context,
-                        userMatches = userMatches,
-                        today = today,
-                    )
-                }
-                CalendarTimelinePm(
-                    holder = holder,
-                    context = context,
-                    matches = if (filter == CalendarFilterPm.EVENTS) {
-                        emptyList()
-                    } else {
-                        monthMatches
-                    },
-                    events = if (filter == CalendarFilterPm.MATCHES) {
-                        emptyList()
-                    } else {
-                        monthEvents
-                    },
-                    today = today,
-                    onMatchClick = { fullMatchId = it.id },
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                )
-            }
-            CalendarViewPm.MONTH -> Row(
-                Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Column(
-                    Modifier.weight(1.35f).fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    MonthGridPm(
-                        context = context,
-                        year = selYear,
-                        month = selMonth,
-                        userMatches = userMatches,
-                        events = events,
-                        today = today,
-                        selectedDay = selectedDay,
-                        onSelectDay = { selectedDay = it },
-                        modifier = Modifier.weight(1f),
-                    )
-                    CalendarLegendPm()
-                }
-                Column(
-                    Modifier.weight(1f).fillMaxHeight()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    DayPanelPm(
-                        holder = holder,
-                        context = context,
-                        day = selectedDay,
-                        matches = allMatches.filter { it.date == selectedDay },
-                        events = events.filter { it.date == selectedDay },
-                        onMatchClick = { fullMatchId = it.id },
-                    )
-                    CalendarSummaryPm(
-                        context = context,
-                        userMatches = userMatches,
-                        today = today,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MonthNavButtonPm(
-    icon: ImageVector,
-    description: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    val tokens = LocalTokens.current
-    Box(
-        modifier = Modifier
-            .size(PmLayout.minTouchTarget)
-            .clip(RoundedCornerShape(10.dp))
-            .background(tokens.surface.toComposeColor())
-            .border(1.dp, tokens.border.toComposeColor(), RoundedCornerShape(10.dp))
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            icon,
-            contentDescription = description,
-            tint = if (enabled) {
-                tokens.textPrimary.toComposeColor()
-            } else {
-                tokens.textSecondary.toComposeColor().copy(alpha = 0.4f)
-            },
-            modifier = Modifier.size(22.dp),
-        )
-    }
-}
-
-/** Resumo da agenda antiga: último jogo e próximas competições. */
-@Composable
-private fun CalendarSummaryPm(
-    context: ReadModelContext,
-    userMatches: List<ScheduledMatch>,
-    today: GameDate,
-) {
-    val tokens = LocalTokens.current
-    val userClubId = context.userClubId
-    PmCard(modifier = Modifier.fillMaxWidth()) {
-        SectionHeader(
-            title = "Resumo",
-            icon = Icons.Filled.Event,
-            modifier = Modifier,
-        )
-        val last = userMatches.lastOrNull { it.isPlayed }
-        if (last == null || userClubId == null) {
-            Text(
-                "Nenhum jogo disputado ainda nesta temporada.",
-                style = PmType.meta,
-                color = tokens.textSecondary.toComposeColor(),
-            )
-        } else {
-            val outcome = last.outcome!!
-            val userHome = last.homeClubId == userClubId
-            val goalsFor = if (userHome) outcome.homeGoals else outcome.awayGoals
-            val goalsAgainst = if (userHome) {
-                outcome.awayGoals
-            } else {
-                outcome.homeGoals
-            }
-            val resultLabel = when {
-                goalsFor > goalsAgainst -> "Vitória"
-                goalsFor < goalsAgainst -> "Derrota"
-                else -> "Empate"
-            }
-            Text(
-                "Último jogo: $resultLabel $goalsFor × $goalsAgainst",
-                style = PmType.bodyStrong,
-                color = tokens.textPrimary.toComposeColor(),
-            )
-            Text(
-                clubNamePm(context, last.homeClubId) + " × " +
-                    clubNamePm(context, last.awayClubId) + " · " +
-                    competitionNamePm(last.competitionId) + " · " +
-                    PtBrFormat.date(last.date),
-                style = PmType.meta,
-                color = tokens.textSecondary.toComposeColor(),
-            )
-        }
-        val upcomingByCompetition = userMatches
-            .filter { !it.isPlayed && it.date >= today }
-            .groupBy { it.competitionId }
-            .values
-            .mapNotNull { matches -> matches.minByOrNull { it.date } }
-            .sortedBy { it.date }
-        if (upcomingByCompetition.isNotEmpty()) {
-            Text(
-                "Próximas competições",
-                style = PmType.bodyStrong,
-                color = tokens.textPrimary.toComposeColor(),
-            )
-            upcomingByCompetition.forEach { match ->
-                DetailLine(
-                    competitionNamePm(match.competitionId),
-                    PtBrFormat.date(match.date) + " · " + stageLabelPm(match),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CalendarTimelinePm(
-    holder: AppHolder,
-    context: ReadModelContext,
-    matches: List<ScheduledMatch>,
-    events: List<CalendarEventPm>,
-    today: GameDate,
-    onMatchClick: (ScheduledMatch) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val tokens = LocalTokens.current
-    val days = (matches.map { it.date } + events.map { it.date })
-        .distinct()
-        .sorted()
-    if (days.isEmpty()) {
-        Box(modifier, contentAlignment = Alignment.Center) {
-            EmptyState("Nada neste mês com o filtro escolhido.")
-        }
-        return
-    }
-    LazyColumn(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        days.forEach { day ->
-            item(key = "day-" + day.toString()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(top = 8.dp),
-                ) {
-                    Box(
-                        Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(
-                                if (day == today) {
-                                    tokens.accent.toComposeColor()
-                                } else {
-                                    tokens.surface.toComposeColor()
-                                },
-                            )
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                    ) {
-                        Text(
-                            day.day.toString().padStart(2, '0'),
-                            style = PmType.bodyStrong,
-                            color = if (day == today) {
-                                tokens.textOnAccent.toComposeColor()
-                            } else {
-                                tokens.textPrimary.toComposeColor()
-                            },
-                        )
-                    }
-                    Text(
-                        weekdayLabelPm(day) +
-                            if (day == today) " · hoje" else "",
-                        style = PmType.bodyStrong,
-                        color = tokens.textPrimary.toComposeColor(),
-                    )
-                    Text(
-                        PtBrFormat.date(day),
-                        style = PmType.meta,
-                        color = tokens.textSecondary.toComposeColor(),
-                    )
-                }
-            }
-            items(
-                matches.filter { it.date == day },
-                key = { "match-" + it.id },
-            ) { match ->
-                MatchRowPm(
-                    holder = holder,
-                    context = context,
-                    match = match,
-                    onClick = { onMatchClick(match) },
-                )
-            }
-            items(
-                events.filter { it.date == day },
-                key = { "event-" + it.key },
-            ) { event ->
-                EventRowPm(event)
-            }
-        }
-    }
-}
-
-@Composable
-private fun MatchRowPm(
-    holder: AppHolder,
-    context: ReadModelContext,
-    match: ScheduledMatch,
-    onClick: () -> Unit,
-) {
-    val tokens = LocalTokens.current
-    val userClubId = context.userClubId
-    val involvesUser = match.homeClubId == userClubId ||
-        match.awayClubId == userClubId
-    val outcome = match.outcome
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 52.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(
-                if (involvesUser) {
-                    tokens.surfaceElevated.toComposeColor()
-                } else {
-                    tokens.surface.toComposeColor()
-                },
-            )
-            .border(
-                1.dp,
-                if (involvesUser) {
-                    tokens.accent.toComposeColor().copy(alpha = 0.55f)
-                } else {
-                    tokens.border.toComposeColor()
-                },
-                RoundedCornerShape(10.dp),
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        CrestSlot(
-            name = clubNamePm(context, match.homeClubId),
-            primaryColor = clubPrimaryColor(holder, match.homeClubId),
-            size = 30.dp,
-            modifier = Modifier,
-        )
-        Text(
-            clubNamePm(context, match.homeClubId),
-            style = if (match.homeClubId == userClubId) {
-                PmType.bodyStrong
-            } else {
-                PmType.body
-            },
-            color = tokens.textPrimary.toComposeColor(),
-            modifier = Modifier.weight(1f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.End,
-        )
-        Box(
-            Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .background(tokens.surface.toComposeColor())
-                .padding(horizontal = 10.dp, vertical = 4.dp),
-        ) {
-            Text(
-                if (outcome != null) {
-                    "${outcome.homeGoals} × ${outcome.awayGoals}"
-                } else {
-                    PtBrFormat.date(match.date).substring(0, 5)
-                },
-                style = PmType.tableNumber,
-                color = tokens.textPrimary.toComposeColor(),
-                maxLines = 1,
-            )
-        }
-        Text(
-            clubNamePm(context, match.awayClubId),
-            style = if (match.awayClubId == userClubId) {
-                PmType.bodyStrong
-            } else {
-                PmType.body
-            },
-            color = tokens.textPrimary.toComposeColor(),
-            modifier = Modifier.weight(1f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        CrestSlot(
-            name = clubNamePm(context, match.awayClubId),
-            primaryColor = clubPrimaryColor(holder, match.awayClubId),
-            size = 30.dp,
-            modifier = Modifier,
-        )
-        Column(Modifier.width(150.dp)) {
-            Text(
-                competitionNamePm(match.competitionId),
-                style = PmType.meta,
-                color = tokens.textSecondary.toComposeColor(),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                stageLabelPm(match) +
-                    (outcome?.penaltyWinnerClubId?.let {
-                        " · pênaltis: " + clubShortPm(context, it)
-                    } ?: ""),
-                style = PmType.meta,
-                color = tokens.textSecondary.toComposeColor(),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@Composable
-private fun EventRowPm(event: CalendarEventPm) {
-    val tokens = LocalTokens.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(tokens.surface.toComposeColor())
-            .border(1.dp, tokens.border.toComposeColor(), RoundedCornerShape(10.dp))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Icon(
-            event.icon,
-            contentDescription = null,
-            tint = tokens.warning.toComposeColor(),
-            modifier = Modifier.size(20.dp),
-        )
-        Column(Modifier.weight(1f)) {
-            Text(
-                event.title,
-                style = PmType.bodyStrong,
-                color = tokens.textPrimary.toComposeColor(),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (event.detail.isNotBlank()) {
-                Text(
-                    event.detail,
-                    style = PmType.meta,
-                    color = tokens.textSecondary.toComposeColor(),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        Text(
-            PtBrFormat.date(event.date),
-            style = PmType.meta,
-            color = tokens.textSecondary.toComposeColor(),
-        )
-    }
-}
-
-@Composable
-private fun MonthGridPm(
-    context: ReadModelContext,
-    year: Int,
-    month: Int,
-    userMatches: List<ScheduledMatch>,
-    events: List<CalendarEventPm>,
-    today: GameDate,
-    selectedDay: GameDate,
-    onSelectDay: (GameDate) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val tokens = LocalTokens.current
-    val userClubId = context.userClubId
-    val firstDay = GameDate(year, month, 1)
-    val offset = (firstDay.dayOfWeek + 6) % 7
-    val daysInMonth = GameDate.daysInMonth(year, month)
-    val cells: List<GameDate?> =
-        List(offset) { null } +
-            (1..daysInMonth).map { GameDate(year, month, it) }
-    val weeks = cells.chunked(7)
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            listOf("SEG", "TER", "QUA", "QUI", "SEX", "SÁB", "DOM")
-                .forEach { label ->
-                    Text(
-                        label,
-                        style = PmType.meta,
-                        color = tokens.textSecondary.toComposeColor(),
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-        }
-        weeks.forEach { week ->
-            Row(
-                Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                week.forEach { day ->
-                    if (day == null) {
-                        Spacer(Modifier.weight(1f))
-                    } else {
-                        val dayMatches = userMatches.filter { it.date == day }
-                        val dayEvents = events.filter { it.date == day }
-                        val selected = day == selectedDay
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(
-                                    when {
-                                        day == today ->
-                                            tokens.accent.toComposeColor()
-                                                .copy(alpha = 0.22f)
-                                        selected ->
-                                            tokens.surfaceElevated
-                                                .toComposeColor()
-                                        else -> tokens.surface.toComposeColor()
-                                    },
-                                )
-                                .border(
-                                    if (selected) 2.dp else 1.dp,
-                                    if (selected) {
-                                        tokens.accent.toComposeColor()
-                                    } else {
-                                        tokens.border.toComposeColor()
-                                    },
-                                    RoundedCornerShape(10.dp),
-                                )
-                                .clickable { onSelectDay(day) }
-                                .padding(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Text(
-                                day.day.toString(),
-                                style = PmType.bodyStrong,
-                                color = tokens.textPrimary.toComposeColor(),
-                            )
-                            dayMatches.take(1).forEach { match ->
-                                val outcome = match.outcome
-                                val marker = if (outcome == null) {
-                                    "● " + clubShortPm(
-                                        context,
-                                        if (match.homeClubId == userClubId) {
-                                            match.awayClubId
-                                        } else {
-                                            match.homeClubId
-                                        },
-                                    )
-                                } else {
-                                    val userHome =
-                                        match.homeClubId == userClubId
-                                    val goalsFor = if (userHome) {
-                                        outcome.homeGoals
-                                    } else {
-                                        outcome.awayGoals
-                                    }
-                                    val goalsAgainst = if (userHome) {
-                                        outcome.awayGoals
-                                    } else {
-                                        outcome.homeGoals
-                                    }
-                                    val letter = when {
-                                        goalsFor > goalsAgainst -> "V"
-                                        goalsFor < goalsAgainst -> "D"
-                                        else -> "E"
-                                    }
-                                    "$letter $goalsFor×$goalsAgainst"
-                                }
-                                Text(
-                                    marker,
-                                    style = PmType.meta,
-                                    color = tokens.accent.toComposeColor(),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            if (dayEvents.isNotEmpty()) {
-                                Text(
-                                    "◆ marco",
-                                    style = PmType.meta,
-                                    color = tokens.warning.toComposeColor(),
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                    }
-                }
-                // Completa a última semana para as células não esticarem.
-                repeat(7 - week.size) { Spacer(Modifier.weight(1f)) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CalendarLegendPm() {
-    val tokens = LocalTokens.current
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        LegendItemPm("● jogo do seu clube", tokens.accent.toComposeColor())
-        LegendItemPm("V/E/D resultado", tokens.textSecondary.toComposeColor())
-        LegendItemPm("◆ marco da temporada", tokens.warning.toComposeColor())
-        LegendItemPm("dia destacado = hoje", tokens.textSecondary.toComposeColor())
-    }
-}
-
-@Composable
-private fun LegendItemPm(label: String, color: Color) {
-    Text(label, style = PmType.meta, color = color, maxLines = 1)
-}
-
-@Composable
-private fun DayPanelPm(
-    holder: AppHolder,
-    context: ReadModelContext,
-    day: GameDate,
-    matches: List<ScheduledMatch>,
-    events: List<CalendarEventPm>,
-    onMatchClick: (ScheduledMatch) -> Unit,
-) {
-    val tokens = LocalTokens.current
-    val userClubId = context.userClubId
-    val userDayMatches = matches.filter {
-        it.homeClubId == userClubId || it.awayClubId == userClubId
-    }
-    val otherMatches = matches.filter { it !in userDayMatches }
-    PmCard(modifier = Modifier.fillMaxWidth()) {
-        SectionHeader(
-            title = weekdayLabelPm(day).replaceFirstChar { it.uppercase() } +
-                " · " + PtBrFormat.date(day),
-            icon = Icons.Filled.CalendarMonth,
-            modifier = Modifier,
-        )
-        if (matches.isEmpty() && events.isEmpty()) {
-            Text(
-                "Nenhum jogo ou marco neste dia.",
-                style = PmType.meta,
-                color = tokens.textSecondary.toComposeColor(),
-            )
-        }
-        userDayMatches.forEach { match ->
-            MatchRowPm(holder, context, match) { onMatchClick(match) }
-        }
-        events.forEach { event -> EventRowPm(event) }
-        if (otherMatches.isNotEmpty()) {
-            Text(
-                "Outros jogos do dia (${otherMatches.size})",
-                style = PmType.bodyStrong,
-                color = tokens.textPrimary.toComposeColor(),
-            )
-            otherMatches.take(12).forEach { match ->
-                MatchRowPm(holder, context, match) { onMatchClick(match) }
-            }
-            if (otherMatches.size > 12) {
-                Text(
-                    "e mais ${otherMatches.size - 12} jogo(s) neste dia " +
-                        "nas outras competições.",
-                    style = PmType.meta,
-                    color = tokens.textSecondary.toComposeColor(),
-                )
-            }
-        }
-    }
-}
-
-/**
- * Próximo jogo em tela cheia, só sob demanda (item 13): escudos grandes,
- * forma dos dois clubes, posição na tabela da competição, confrontos já
- * disputados na temporada e avanço quando é o próximo jogo do clube.
- */
-@Composable
-private fun MatchFullScreenPm(
-    holder: AppHolder,
-    context: ReadModelContext,
-    match: ScheduledMatch,
-    isNext: Boolean,
-    onBack: () -> Unit,
-) {
-    val tokens = LocalTokens.current
-    val world = context.world
-    val today = world.currentDate
-    val allMatches = remember(world) { allMatchesPm(context) }
-    val tableRows = remember(world, match.competitionId) {
-        ScreenReadModelBuilder.table(context, match.competitionId)
-            .rows.valueOrNull().orEmpty()
-    }
-    val meetings = allMatches.filter {
-        it.isPlayed && it.id != match.id &&
-            setOf(it.homeClubId, it.awayClubId) ==
-            setOf(match.homeClubId, match.awayClubId)
-    }
-    val daysUntil = today.daysUntil(match.date)
-    GlassSurface(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PmLayout.cardPaddingHighlight,
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            SecondaryButton("Voltar") { onBack() }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    if (isNext) "Próximo jogo" else "Jogo",
-                    style = PmType.screenTitle,
-                    color = tokens.textPrimary.toComposeColor(),
-                )
-                Text(
-                    competitionNamePm(match.competitionId) + " · " +
-                        stageLabelPm(match) + " · " +
-                        weekdayLabelPm(match.date) + ", " +
-                        PtBrFormat.date(match.date) +
-                        when {
-                            match.isPlayed -> " · disputado"
-                            daysUntil == 0L -> " · hoje"
-                            daysUntil == 1L -> " · amanhã"
-                            daysUntil > 1L -> " · em $daysUntil dias"
-                            else -> ""
-                        },
-                    style = PmType.meta,
-                    color = tokens.textSecondary.toComposeColor(),
-                )
-            }
-            if (isNext) {
-                val target = holder.advanceTarget()
-                PrimaryButton(
-                    label = target?.let {
-                        if (holder.advanceOpensUserMatch()) {
-                            "Avançar e jogar · ${PtBrFormat.date(it)}"
-                        } else {
-                            "Avançar até ${PtBrFormat.date(it)}"
-                        }
-                    } ?: "Avançar",
-                    enabled = !holder.isBusy,
-                    onClick = holder::advance,
-                )
-            }
-        }
-        Row(
-            Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            MatchFullSidePm(
-                holder = holder,
-                context = context,
-                clubId = match.homeClubId,
-                form = clubFormPm(allMatches, match.homeClubId),
-                position = tableRows.firstOrNull {
-                    it.club.clubId == match.homeClubId
-                }?.position,
-                modifier = Modifier.weight(1f),
-            )
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                val outcome = match.outcome
-                Text(
-                    if (outcome != null) {
-                        "${outcome.homeGoals} × ${outcome.awayGoals}"
-                    } else {
-                        "×"
-                    },
-                    style = PmType.display,
-                    color = tokens.textPrimary.toComposeColor(),
-                )
-                match.outcome?.penaltyWinnerClubId?.let { winner ->
-                    Text(
-                        "pênaltis: " + clubNamePm(context, winner),
-                        style = PmType.meta,
-                        color = tokens.textSecondary.toComposeColor(),
-                    )
-                }
-                Text(
-                    if (match.homeClubId == context.userClubId) {
-                        "você em casa"
-                    } else if (match.awayClubId == context.userClubId) {
-                        "você fora de casa"
-                    } else {
-                        "jogo de terceiros"
-                    },
-                    style = PmType.meta,
-                    color = tokens.accent.toComposeColor(),
-                )
-            }
-            MatchFullSidePm(
-                holder = holder,
-                context = context,
-                clubId = match.awayClubId,
-                form = clubFormPm(allMatches, match.awayClubId),
-                position = tableRows.firstOrNull {
-                    it.club.clubId == match.awayClubId
-                }?.position,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        if (meetings.isNotEmpty()) {
-            Text(
-                "Confrontos já disputados nesta temporada",
-                style = PmType.bodyStrong,
-                color = tokens.textPrimary.toComposeColor(),
-            )
-            meetings.forEach { meeting ->
-                val outcome = meeting.outcome!!
-                DetailLine(
-                    clubShortPm(context, meeting.homeClubId) +
-                        " ${outcome.homeGoals} × ${outcome.awayGoals} " +
-                        clubShortPm(context, meeting.awayClubId),
-                    competitionNamePm(meeting.competitionId) + " · " +
-                        PtBrFormat.date(meeting.date),
-                )
-            }
-        } else if (!match.isPlayed) {
-            Text(
-                "Primeiro confronto entre os clubes nesta temporada.",
-                style = PmType.meta,
-                color = tokens.textSecondary.toComposeColor(),
-            )
-        }
-    }
-}
-
-@Composable
-private fun MatchFullSidePm(
-    holder: AppHolder,
-    context: ReadModelContext,
-    clubId: ClubId,
-    form: List<Char>,
-    position: Int?,
-    modifier: Modifier = Modifier,
-) {
-    val tokens = LocalTokens.current
-    val isUserClub = clubId == context.userClubId
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        CrestSlot(
-            name = clubNamePm(context, clubId),
-            primaryColor = clubPrimaryColor(holder, clubId),
-            size = 96.dp,
-            modifier = Modifier,
-        )
-        Text(
-            clubNamePm(context, clubId),
-            style = PmType.screenTitle,
-            color = if (isUserClub) {
-                tokens.accent.toComposeColor()
-            } else {
-                tokens.textPrimary.toComposeColor()
-            },
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (position != null) {
-            Text(
-                "${position}º na competição",
-                style = PmType.body,
-                color = tokens.textSecondary.toComposeColor(),
-            )
-        }
-        if (form.isEmpty()) {
-            Text(
-                "Sem jogos disputados ainda.",
-                style = PmType.meta,
-                color = tokens.textSecondary.toComposeColor(),
-            )
-        } else {
-            FormDots(results = form, modifier = Modifier)
-        }
-    }
-}
-
-// ----------------------------------------------------------------- tabela
-
-private enum class TableTabPm(val label: String) {
-    TABLE("Tabela"),
-    CALENDAR("Calendário"),
-    GOALS("Gols"),
-    ASSISTS("Assistências"),
-}
-
-/**
- * Tabela do antigo adaptada (item 14): componente de classificação com
- * zonas, forma recente e colunas completas, navegação entre todas as
- * ligas ativas (setas + chips) e abas Calendário (rodadas da liga e
- * playoffs), Gols e Assistências (líderes da temporada entre os
- * jogadores dos clubes da liga — o núcleo acumula estatísticas por
- * temporada, não por competição, e a tela declara isso).
- */
-@Composable
-fun TableBoardScreen(holder: AppHolder) {
-    val context = holder.readContext()
-    if (context == null) {
-        EmptyState("Sem carreira aberta.")
-        return
-    }
-    val tokens = LocalTokens.current
-    val world = context.world
-    val competitions = remember(world) {
-        val order = CompetitionDefinitions.ALL.map { it.id }
-        world.competitions.values
-            .filter { it.clubIds.isNotEmpty() }
-            .sortedBy { order.indexOf(it.competitionId) }
-    }
-    if (competitions.isEmpty()) {
-        TableEmptyPm(
-            icon = Icons.Filled.Leaderboard,
-            title = "Nenhuma competição ativa",
-            hint = "A tabela aparece quando o mundo tiver " +
-                "competições com clubes.",
-        )
-        return
-    }
-    val userClubId = context.userClubId
-    var selectedId by remember(world.career.careerId) {
-        mutableStateOf<CompetitionId?>(null)
-    }
-    val defaultCompetition = competitions.firstOrNull { competition ->
-        userClubId != null && userClubId in competition.clubIds &&
-            CompetitionDefinitions.byId(competition.competitionId)?.kind ==
-            CompetitionKind.LEAGUE
-    } ?: competitions.firstOrNull { competition ->
-        userClubId != null && userClubId in competition.clubIds
-    } ?: competitions.first()
-    val competition = competitions.firstOrNull {
-        it.competitionId == selectedId
-    } ?: defaultCompetition
-    val competitionIndex = competitions.indexOf(competition)
-    val definition = CompetitionDefinitions.byId(competition.competitionId)
-    var tab by remember { mutableStateOf(TableTabPm.TABLE) }
-    val table = remember(world, competition.competitionId) {
-        ScreenReadModelBuilder.table(context, competition.competitionId)
-    }
-
-    Column(
-        Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
+        // Estrutura do mockup aprovado (19/12): abas grandes à
+        // esquerda e seletor de liga em pílula à direita, numa linha.
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            MonthNavButtonPm(
-                icon = Icons.Filled.ChevronLeft,
-                description = "Liga anterior",
-                enabled = competitionIndex > 0,
-            ) {
-                selectedId =
-                    competitions[competitionIndex - 1].competitionId
-            }
-            Column(Modifier.width(210.dp)) {
-                Text(
-                    definition?.name
-                        ?: competitionNamePm(competition.competitionId),
-                    style = PmType.blockTitle,
-                    color = tokens.textPrimary.toComposeColor(),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    listOfNotNull(
-                        definition?.countryCode,
-                        "temporada ${competition.seasonYear}",
-                        table.userPosition?.let { "você em ${it}º" },
-                        table.champion?.name?.let { "campeão: $it" },
-                    ).joinToString(" · "),
-                    style = PmType.meta,
-                    color = tokens.textSecondary.toComposeColor(),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            MonthNavButtonPm(
-                icon = Icons.Filled.ChevronRight,
-                description = "Próxima liga",
-                enabled = competitionIndex < competitions.lastIndex,
-            ) {
-                selectedId =
-                    competitions[competitionIndex + 1].competitionId
-            }
             PmTabs(
                 labels = TableTabPm.entries.map { it.label },
                 selectedIndex = tab.ordinal,
                 onSelect = { tab = TableTabPm.entries[it] },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1.5f),
             )
-        }
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            items(competitions, key = { it.competitionId.value }) { option ->
-                PmChip(
-                    label = competitionNamePm(option.competitionId),
-                    selected = option.competitionId ==
-                        competition.competitionId,
-                    onClick = { selectedId = option.competitionId },
-                )
+            var leagueMenuOpen by remember { mutableStateOf(false) }
+            Box {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(tokens.surface.toComposeColor())
+                        .border(
+                            1.dp, tokens.border.toComposeColor(),
+                            RoundedCornerShape(999.dp),
+                        )
+                        .clickable { leagueMenuOpen = true }
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        definition?.name
+                            ?: competitionNamePm(competition.competitionId),
+                        style = PmType.bodyStrong,
+                        color = tokens.textPrimary.toComposeColor(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Icon(
+                        imageVector = Icons.Filled.ArrowDropDown,
+                        contentDescription = "Escolher liga",
+                        tint = tokens.textSecondary.toComposeColor(),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                DropdownMenu(
+                    expanded = leagueMenuOpen,
+                    onDismissRequest = { leagueMenuOpen = false },
+                ) {
+                    competitions.forEach { option ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    competitionNamePm(option.competitionId),
+                                    style = if (
+                                        option.competitionId ==
+                                        competition.competitionId
+                                    ) {
+                                        PmType.bodyStrong
+                                    } else {
+                                        PmType.body
+                                    },
+                                )
+                            },
+                            onClick = {
+                                selectedId = option.competitionId
+                                leagueMenuOpen = false
+                            },
+                        )
+                    }
+                }
             }
         }
         Box(Modifier.weight(1f)) {
@@ -1577,6 +589,14 @@ private fun PointsSealPm(points: Int, isUserClub: Boolean) {
     }
 }
 
+/**
+ * Classificação na estrutura do mockup aprovado por Kaiser (19/12):
+ * card glass único, legenda de zonas em pílulas + "Seu clube",
+ * posição preenchida pela cor da zona, PTS em volt logo após o
+ * clube, J V E D GP GC SG, forma V/E/D e linha do usuário com
+ * borda volt e selo VOCÊ. Zonas e faixas vêm da definição real da
+ * competição — nada de Champions/Europa inventado.
+ */
 @Composable
 private fun StandingsTabPm(
     holder: AppHolder,
@@ -1592,60 +612,160 @@ private fun StandingsTabPm(
         world.competitions[competitionId]?.matches.orEmpty()
     }
     val definition = CompetitionDefinitions.byId(competitionId)
-    Column(
-        Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+    val userClubName = context.userClubId?.let { clubNamePm(context, it) }
+
+    fun zoneColor(zone: TableZone): Color = when (zone) {
+        TableZone.PROMOTION -> tokens.success.toComposeColor()
+        TableZone.PLAYOFF -> tokens.accent.toComposeColor()
+        TableZone.RELEGATION -> tokens.error.toComposeColor()
+        TableZone.NONE -> Color.Transparent
+    }
+
+    GlassSurface(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = 10.dp,
     ) {
+        // Legenda de zonas (só as que a liga tem) + seu clube.
+        val legend = mutableListOf<Pair<String, Color>>()
+        if (definition != null && definition.directPromotionSlots > 0) {
+            legend += "Acesso direto 1–${definition.directPromotionSlots}" to
+                tokens.success.toComposeColor()
+        }
+        val playoffSlots = definition?.playoffFormat?.playoffSpots ?: 0
+        if (definition != null && definition.playoffPromotionSlots > 0) {
+            legend += "Playoff de acesso (${definition.playoffPromotionSlots})" to
+                tokens.accent.toComposeColor()
+        } else if (playoffSlots > 0) {
+            legend += "Playoffs ($playoffSlots classificados)" to
+                tokens.accent.toComposeColor()
+        }
+        if (definition != null && definition.relegationSlots > 0) {
+            val total = definition.expectedClubCount
+            legend += "Rebaixamento " +
+                "${total - definition.relegationSlots + 1}–$total" to
+                tokens.error.toComposeColor()
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            legend.forEach { (label, color) ->
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(color.copy(alpha = 0.22f))
+                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(color),
+                    )
+                    Text(
+                        label,
+                        style = PmType.meta,
+                        color = tokens.textPrimary.toComposeColor(),
+                        maxLines = 1,
+                    )
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            if (userClubName != null) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(tokens.surfaceElevated.toComposeColor())
+                        .border(
+                            1.dp,
+                            tokens.accent.toComposeColor().copy(alpha = 0.6f),
+                            RoundedCornerShape(999.dp),
+                        )
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Star,
+                        contentDescription = null,
+                        tint = tokens.accent.toComposeColor(),
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        "Seu clube: $userClubName" +
+                            (table.userPosition?.let { " · ${it}º" } ?: ""),
+                        style = PmType.meta,
+                        color = tokens.textPrimary.toComposeColor(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
         StandingsHeaderPm()
         ScreenSection(table.rows, Modifier.weight(1f)) { rows ->
             LazyColumn(
                 Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 items(rows, key = { it.club.clubId.value }) { row ->
-                    val zoneColor = when (row.zone) {
-                        TableZone.PROMOTION -> tokens.success.toComposeColor()
-                        TableZone.PLAYOFF -> tokens.accent.toComposeColor()
-                        TableZone.RELEGATION -> tokens.error.toComposeColor()
-                        TableZone.NONE -> Color.Transparent
-                    }
+                    val zColor = zoneColor(row.zone)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 38.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .heightIn(min = 34.dp)
+                            .clip(RoundedCornerShape(8.dp))
                             .background(
                                 if (row.club.isUserClub) {
-                                    tokens.surfaceElevated.toComposeColor()
+                                    tokens.accent.toComposeColor()
+                                        .copy(alpha = 0.14f)
                                 } else {
-                                    tokens.surface.toComposeColor()
+                                    Color.Transparent
                                 },
                             )
                             .border(
-                                1.dp,
-                                if (row.club.isUserClub) {
+                                width = if (row.club.isUserClub) 1.5.dp else 0.dp,
+                                color = if (row.club.isUserClub) {
                                     tokens.accent.toComposeColor()
-                                        .copy(alpha = 0.55f)
                                 } else {
-                                    tokens.border.toComposeColor()
+                                    Color.Transparent
                                 },
-                                RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(8.dp),
                             )
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                            .padding(end = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        // Posição preenchida pela cor da zona.
                         Box(
-                            Modifier
-                                .width(4.dp)
-                                .height(24.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(zoneColor),
-                        )
-                        PositionMedalPm(
-                            position = row.position,
-                            isUserClub = row.club.isUserClub,
-                        )
+                            modifier = Modifier
+                                .width(36.dp)
+                                .height(34.dp)
+                                .background(
+                                    if (zColor == Color.Transparent) {
+                                        tokens.surfaceElevated
+                                            .toComposeColor()
+                                            .copy(alpha = 0.55f)
+                                    } else {
+                                        zColor.copy(alpha = 0.85f)
+                                    },
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                row.position.toString(),
+                                style = PmType.bodyStrong,
+                                color = if (zColor == Color.Transparent) {
+                                    tokens.textSecondary.toComposeColor()
+                                } else {
+                                    tokens.textOnAccent.toComposeColor()
+                                },
+                                maxLines = 1,
+                            )
+                        }
                         CrestSlot(
                             name = row.club.name ?: row.club.shortName
                                 ?: "Clube",
@@ -1653,24 +773,52 @@ private fun StandingsTabPm(
                                 holder,
                                 row.club.clubId,
                             ),
-                            size = 26.dp,
+                            size = 24.dp,
                             modifier = Modifier,
                         )
-                        Text(
-                            row.club.name ?: "—",
-                            style = if (row.club.isUserClub) {
-                                PmType.bodyStrong
-                            } else {
-                                PmType.body
-                            },
-                            color = if (row.club.isUserClub) {
-                                tokens.accent.toComposeColor()
-                            } else {
-                                tokens.textPrimary.toComposeColor()
-                            },
+                        Row(
                             modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                row.club.name ?: "—",
+                                style = if (row.club.isUserClub) {
+                                    PmType.bodyStrong
+                                } else {
+                                    PmType.body
+                                },
+                                color = tokens.textPrimary.toComposeColor(),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (row.club.isUserClub) {
+                                Text(
+                                    "VOCÊ",
+                                    style = PmType.meta,
+                                    color = tokens.textOnAccent
+                                        .toComposeColor(),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(
+                                            tokens.accent.toComposeColor(),
+                                        )
+                                        .padding(
+                                            horizontal = 6.dp,
+                                            vertical = 1.dp,
+                                        ),
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                        // PTS em volt, logo após o clube (mockup).
+                        Text(
+                            row.points.toString(),
+                            style = PmType.bodyStrong,
+                            color = tokens.accent.toComposeColor(),
+                            modifier = Modifier.width(44.dp),
+                            textAlign = TextAlign.Center,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                         StandingNumberPm(row.played)
                         StandingNumberPm(row.won)
@@ -1679,11 +827,7 @@ private fun StandingsTabPm(
                         StandingNumberPm(row.goalsFor)
                         StandingNumberPm(row.goalsAgainst)
                         StandingNumberPm(row.goalDifference, signed = true)
-                        PointsSealPm(
-                            points = row.points,
-                            isUserClub = row.club.isUserClub,
-                        )
-                        Box(Modifier.width(130.dp)) {
+                        Box(Modifier.width(124.dp)) {
                             val form = clubFormPm(
                                 competitionMatches,
                                 row.club.clubId,
@@ -1696,53 +840,32 @@ private fun StandingsTabPm(
                                         .toComposeColor(),
                                 )
                             } else {
-                                FormDots(results = form, modifier = Modifier)
+                                FormDots(
+                                    results = form,
+                                    modifier = Modifier,
+                                    dotSize = 20.dp,
+                                )
                             }
                         }
                     }
                 }
             }
         }
-        // Legenda só das zonas que esta liga realmente tem.
-        val legend = mutableListOf<Pair<String, Color>>()
-        if (definition != null && definition.directPromotionSlots > 0) {
-            legend += "acesso direto (${definition.directPromotionSlots})" to
-                tokens.success.toComposeColor()
-        }
-        val playoffSlots = definition?.playoffFormat?.playoffSpots ?: 0
-        if (definition != null && definition.playoffPromotionSlots > 0) {
-            legend += "playoff de acesso " +
-                "(${definition.playoffPromotionSlots})" to
-                tokens.accent.toComposeColor()
-        } else if (playoffSlots > 0) {
-            legend += "playoffs ($playoffSlots classificados)" to
-                tokens.accent.toComposeColor()
-        }
-        if (definition != null && definition.relegationSlots > 0) {
-            legend += "rebaixamento (${definition.relegationSlots})" to
-                tokens.error.toComposeColor()
-        }
-        if (legend.isNotEmpty()) {
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                legend.forEach { (label, color) ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Box(
-                            Modifier
-                                .size(12.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(color),
-                        )
-                        Text(
-                            label,
-                            style = PmType.meta,
-                            color = tokens.textSecondary.toComposeColor(),
-                        )
-                    }
-                }
-            }
+        // Rodapé do mockup: temporada e campeão quando houver.
+        val footer = listOfNotNull(
+            definition?.countryCode,
+            table.seasonYear?.let { "temporada $it" },
+            table.champion?.name?.let { "campeão: $it" },
+        ).joinToString(" · ")
+        if (footer.isNotEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                footer,
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -1753,28 +876,28 @@ private fun StandingsHeaderPm() {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp),
+            .padding(end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Spacer(Modifier.width(4.dp))
-        HeaderCellTablePm("#", 30.dp)
-        Spacer(Modifier.width(26.dp))
+        HeaderCellTablePm("POS", 36.dp)
+        Spacer(Modifier.width(24.dp))
         Text(
             "CLUBE",
             style = PmType.meta,
             color = tokens.textSecondary.toComposeColor(),
             modifier = Modifier.weight(1f),
         )
+        HeaderCellTablePm("PTS", 44.dp)
         listOf("J", "V", "E", "D", "GP", "GC", "SG").forEach { label ->
             HeaderCellTablePm(label, 34.dp)
         }
-        HeaderCellTablePm("PTS", 40.dp)
         Text(
             "FORMA",
             style = PmType.meta,
             color = tokens.textSecondary.toComposeColor(),
-            modifier = Modifier.width(130.dp),
+            modifier = Modifier.width(124.dp),
+            textAlign = TextAlign.Center,
         )
     }
 }
@@ -1795,7 +918,7 @@ private fun StandingNumberPm(value: Int, signed: Boolean = false) {
     Text(
         if (signed && value > 0) "+$value" else value.toString(),
         style = PmType.tableNumber,
-        color = LocalTokens.current.textSecondary.toComposeColor(),
+        color = LocalTokens.current.textPrimary.toComposeColor(),
         modifier = Modifier.width(34.dp),
         textAlign = TextAlign.Center,
     )
