@@ -62,7 +62,7 @@ jobs:
         run: |
           nucleo=false
           app=false
-          if [ -f gradlew ] && [ -f gradle/libs.versions.toml ]; then
+          if [ -f gradle/libs.versions.toml ]; then
             nucleo=true
           fi
           if [ -f app/build.gradle.kts ]; then
@@ -73,7 +73,7 @@ jobs:
           echo "Etapa núcleo executável: $nucleo"
           echo "Etapa app executável: $app"
           if [ "$nucleo" = "false" ]; then
-            echo "::notice::Etapa núcleo NÃO executada: faltam gradlew e/ou gradle/libs.versions.toml. Nada foi compilado neste run."
+            echo "::notice::Etapa núcleo NÃO executada: falta gradle/libs.versions.toml. Nada foi compilado neste run."
           fi
           if [ "$app" = "false" ]; then
             echo "::notice::Etapa app NÃO executada: app/build.gradle.kts ainda não existe (scaffold estacionado)."
@@ -92,6 +92,14 @@ jobs:
         with:
           # Repo privado: cache "basic" (o enhanced virou proprietário).
           cache-provider: basic
+
+      - name: Gerar wrapper se ausente
+        if: steps.etapa.outputs.nucleo == 'true' || steps.etapa.outputs.app == 'true'
+        run: |
+          if [ ! -f gradlew ]; then
+            gradle wrapper --gradle-version 8.10.2
+          fi
+          chmod +x gradlew
 
       - name: "Etapa núcleo: testes do :core"
         if: steps.etapa.outputs.nucleo == 'true'

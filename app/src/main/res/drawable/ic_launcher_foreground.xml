@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Sinal do icone, versao melhorada (relatorio de playtest 19/12/2026,
+  item 1): mesma ideia — campo horizontal deitado + bola volt, sem
+  texto — com acabamento: campo maior e arredondado, faixas de corte
+  do gramado, areas esquerda/direita, trajetoria da jogada e bola com
+  gomo escuro e brilho. Grade 108: campo x=10..98, y=30..78; traco
+  principal 6, areas 4. Cores Dark Volt: pitch #172920/#1E3629,
+  pitchLine #FFFFFF a 92%, accent #E8FF2A (unico ponto de cor viva).
+  Fonte editavel: identidade/ic_launcher.svg.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group>
+        <clip-path android:pathData="M18,30h72a8,8 0 0,1 8,8v32a8,8 0 0,1 -8,8h-72a8,8 0 0,1 -8,-8v-32a8,8 0 0,1 8,-8z" />
+        <path
+            android:fillColor="#172920"
+            android:pathData="M10,30h88v48h-88z" />
+        <path
+            android:fillColor="#1E3629"
+            android:pathData="M24.7,30h14.6v48h-14.6zM54,30h14.7v48h-14.7zM83.3,30h14.7v48h-14.7z" />
+        <path
+            android:fillColor="#14FFFFFF"
+            android:pathData="M10,30h88v14h-88z" />
+    </group>
+    <path
+        android:strokeColor="#EBFFFFFF"
+        android:strokeWidth="6"
+        android:pathData="M18,30h72a8,8 0 0,1 8,8v32a8,8 0 0,1 -8,8h-72a8,8 0 0,1 -8,-8v-32a8,8 0 0,1 8,-8z" />
+    <path
+        android:strokeColor="#CCFFFFFF"
+        android:strokeWidth="4"
+        android:pathData="M10,42h15v24h-15M98,42h-15v24h15" />
+    <path
+        android:strokeColor="#EBFFFFFF"
+        android:strokeWidth="6"
+        android:pathData="M54,30v48" />
+    <path
+        android:strokeColor="#EBFFFFFF"
+        android:strokeWidth="6"
+        android:pathData="M54,41 m-13,13 a13,13 0 1,0 26,0 a13,13 0 1,0 -26,0" />
+    <path
+        android:strokeColor="#99E8FF2A"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:pathData="M40,66 Q56,58 66,50" />
+    <path
+        android:fillColor="#E8FF2A"
+        android:pathData="M71,44 m-7.5,0 a7.5,7.5 0 1,0 15,0 a7.5,7.5 0 1,0 -15,0" />
+    <path
+        android:fillColor="#172920"
+        android:pathData="M71,41.6 l2.3,1.7 -0.9,2.7h-2.8l-0.9,-2.7z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M67.8,40.6 m-1.4,0 a1.4,1.4 0 1,0 2.8,0 a1.4,1.4 0 1,0 -2.8,0" />
+</vector>

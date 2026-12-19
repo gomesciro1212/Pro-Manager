@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Tema de janela mínimo: só a cor de fundo antes do primeiro frame Compose
+  (background do tema Dark Volt, #090909, de VisualThemes.kt) para a
+  abertura não piscar branco. Todo o resto é token do núcleo via Compose.
+-->
+<resources>
+    <style name="Theme.ProManager" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#090909</item>
+        <item name="android:statusBarColor">#090909</item>
+        <item name="android:navigationBarColor">#090909</item>
+        <!-- Abertura do sistema (API 31+): mesmo fundo e mesmo sinal do
+             icone, sem piscar branco nem arte emprestada. -->
+        <item name="android:windowSplashScreenBackground">#090909</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="android:windowSplashScreenAnimationDuration">900</item>
+    </style>
+</resources>
