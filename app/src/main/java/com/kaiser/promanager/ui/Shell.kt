@@ -31,7 +31,6 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
@@ -94,10 +93,25 @@ private fun destinationIcon(destination: ScreenDestination): ImageVector =
         ScreenDestination.FINANCES -> Icons.Filled.Payments
         ScreenDestination.BOARD -> Icons.Filled.AccountBalance
         ScreenDestination.STAFF -> Icons.Filled.Badge
-        ScreenDestination.MANAGER_HISTORY -> Icons.Filled.History
+        // Item 25: o destino Carreira virou Treinador.
+        ScreenDestination.MANAGER_HISTORY -> Icons.Filled.Person
         ScreenDestination.SETTINGS -> Icons.Filled.Settings
         ScreenDestination.EDITOR -> Icons.Filled.Edit
     }
+
+/**
+ * Rótulo exibido do destino (item 25): o núcleo ainda chama o destino
+ * de Carreira; na UI ele é Treinador, com ícone de pessoa. Os demais
+ * destinos usam o rótulo do modelo de navegação.
+ */
+private fun destinationLabelPm(
+    destination: ScreenDestination,
+    fallback: String,
+): String = if (destination == ScreenDestination.MANAGER_HISTORY) {
+    "Treinador"
+} else {
+    fallback
+}
 
 /**
  * Cor primária real do clube no pacote de dados; `null` sem clube, sem
@@ -244,7 +258,10 @@ fun CareerShell(holder: AppHolder) {
                     }
                     Column(Modifier.weight(1f)) {
                         Text(
-                            holder.destination.labelPt,
+                            destinationLabelPm(
+                                holder.destination,
+                                holder.destination.labelPt,
+                            ),
                             style = PmType.screenTitle,
                             color = tokens.textPrimary.toComposeColor(),
                             maxLines = 1,
@@ -509,7 +526,10 @@ private fun CareerDrawerPm(
                             )
                             Spacer(Modifier.width(10.dp))
                             Text(
-                                entry.labelPt,
+                                destinationLabelPm(
+                                    entry.destination,
+                                    entry.labelPt,
+                                ),
                                 style = if (selected) {
                                     PmType.bodyStrong
                                 } else {
@@ -540,7 +560,10 @@ private fun CareerDrawerPm(
                                 )
                                 .clickable { onSelect(entry.destination) }
                                 .semantics {
-                                    contentDescription = entry.labelPt +
+                                    contentDescription = destinationLabelPm(
+                                        entry.destination,
+                                        entry.labelPt,
+                                    ) +
                                         if (entry.totalBadgeCount > 0) {
                                             ", ${entry.totalBadgeCount} " +
                                                 "pendência(s)"
