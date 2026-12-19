@@ -50,13 +50,15 @@ import com.kaiser.promanager.core.presentation.theme.VisualThemes
 import com.kaiser.promanager.core.model.TacticalPresets
 import com.kaiser.promanager.core.rng.RngStream
 import com.kaiser.promanager.core.season.AdvanceOptions
+import com.kaiser.promanager.core.season.AdvanceStop
+import com.kaiser.promanager.core.season.EventAdvancePlanner
 import com.kaiser.promanager.core.season.MatchEngineResultProvider
 import com.kaiser.promanager.core.season.MatchResultProvider
 import com.kaiser.promanager.core.season.ProvidedMatchResult
 import com.kaiser.promanager.core.season.ScheduledMatch
-import com.kaiser.promanager.core.season.SeasonProgression
 import com.kaiser.promanager.core.season.SeasonWorldState
 import com.kaiser.promanager.core.season.WorldMatchEngineResultProvider
+import com.kaiser.promanager.core.text.PtBrFormat
 import com.kaiser.promanager.core.tactics.MatchLineupResult
 import com.kaiser.promanager.core.tactics.TacticsCommand
 import com.kaiser.promanager.core.tactics.TacticsEngine
@@ -378,35 +380,30 @@ class AppHolder(private val appContext: Context) {
     // ----------------------------------------------------------- comandos
 
     /**
-     * Avança até o próximo jogo do clube (ou um dia, sem jogo agendado /
-     * sem clube). O destino é declarado no rótulo do botão na tela.
+     * Avanço por eventos (item 26 do playtest): para no próximo evento
+     * relevante — jogo do usuário, abertura/fechamento de janela,
+     * segunda de treino/relatório, prazo de decisão/proposta/
+     * negociação/objetivo, retorno de lesão relevante — e interrompe
+     * no dia em que nascer evento que exige decisão, sem passar dele.
+     * A regra mora no núcleo ([EventAdvancePlanner]); aqui só se
+     * declara o destino no rótulo do botão e se executa o comando.
      *
-     * Jogo do usuário no caminho abre a partida assistida 2D: o provedor
+     * Jogo do usuário na parada abre a partida assistida 2D: o provedor
      * intercepta exatamente aquele jogo dentro da progressão (mesma
      * entrada, mesmo stream de RNG, consequências do mesmo detalhe),
      * segura o avanço enquanto o usuário assiste/ajusta e só então entrega
      * o resultado final. Fechar o app no meio não grava nada: o autosave
      * continua sendo o de antes do avanço.
      */
-    fun advanceTarget(): GameDate? {
-        val currentWorld = world ?: return null
-        val next = dashboard()?.nextMatch
-        val matchDate = (next as?
-            com.kaiser.promanager.core.presentation.career
-                .DashboardNextMatchSection.Scheduled)?.match?.date
-        return if (matchDate != null && matchDate > currentWorld.currentDate) {
-            matchDate
-        } else {
-            currentWorld.currentDate.plusDays(1)
-        }
-    }
+    fun advanceStop(): AdvanceStop? =
+        world?.let { EventAdvancePlanner.plannedStop(it) }
 
-    /** Há jogo do usuário no destino do próximo avanço? */
-    fun advanceOpensUserMatch(): Boolean {
-        val next = dashboard()?.nextMatch
-        return next is com.kaiser.promanager.core.presentation.career
-            .DashboardNextMatchSection.Scheduled
-    }
+    /** Data da próxima parada planejada (evento emergente pode parar antes). */
+    fun advanceTarget(): GameDate? = advanceStop()?.date
+
+    /** A parada planejada é dia de jogo do usuário? */
+    fun advanceOpensUserMatch(): Boolean =
+        advanceStop()?.opensUserMatch == true
 
     fun advance() {
         val currentWorld = world ?: return
@@ -414,13 +411,14 @@ class AppHolder(private val appContext: Context) {
         val target = advanceTarget() ?: return
         runAsync("Avançando para $target…") {
             try {
-                val result = SeasonProgression.advanceTo(
+                val result = EventAdvancePlanner.advanceToNextEvent(
                     world = currentWorld,
-                    targetDate = target,
                     provider = AssistedAwareProvider(pkg),
                     options = advanceOptions(),
                 )
                 world = result.world
+                noticeMessage = result.stop.summaryPtBr() +
+                    " · " + PtBrFormat.date(result.stop.date)
                 autosave()
             } finally {
                 liveMatch = null
