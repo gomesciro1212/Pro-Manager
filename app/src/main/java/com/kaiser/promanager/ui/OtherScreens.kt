@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,8 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -128,6 +127,205 @@ private fun SimpleRow(
                 trailing,
                 style = PmType.tableNumber,
                 color = tokens.textPrimary.toComposeColor(),
+            )
+        }
+    }
+}
+
+/**
+ * Célula de opção em grade (instruções táticas, foco de treino):
+ * 44dp de altura, rótulo em até 2 linhas — substitui fileiras de
+ * chips que estouravam a altura do Redmi deitado.
+ */
+@Composable
+private fun OptionCellPm(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val tokens = LocalTokens.current
+    Box(
+        modifier = modifier
+            .height(44.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(
+                if (selected) {
+                    tokens.accent.toComposeColor()
+                } else {
+                    tokens.surface.toComposeColor()
+                },
+            )
+            .border(
+                1.dp,
+                if (selected) {
+                    tokens.accent.toComposeColor()
+                } else {
+                    tokens.border.toComposeColor()
+                },
+                RoundedCornerShape(10.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            style = PmType.bodyStrong,
+            color = if (selected) {
+                tokens.textOnAccent.toComposeColor()
+            } else {
+                tokens.textPrimary.toComposeColor()
+            },
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+    }
+}
+
+/** Métrica compacta de uma linha (parâmetros de preset, médias). */
+@Composable
+private fun MiniMetricPm(label: String, value: Int) {
+    val tokens = LocalTokens.current
+    Row(
+        Modifier.fillMaxWidth().height(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            label,
+            style = PmType.meta,
+            color = tokens.textSecondary.toComposeColor(),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.width(104.dp),
+        )
+        ConditionBar(value, Modifier.weight(1f))
+        Text(
+            value.toString(),
+            style = PmType.tableNumber,
+            color = tokens.textPrimary.toComposeColor(),
+            maxLines = 1,
+            modifier = Modifier.width(30.dp),
+            textAlign = androidx.compose.ui.text.style.TextAlign.End,
+        )
+    }
+}
+
+/**
+ * Linha compacta de jogador (48dp) com miniface gerada opcional:
+ * listas de funções, treino individual, relatório e departamento
+ * médico sem a altura dupla da SimpleRow.
+ */
+@Composable
+private fun CompactPlayerRowPm(
+    title: String,
+    meta: String,
+    trailing: String? = null,
+    highlighted: Boolean = false,
+    faceName: String? = null,
+    onClick: (() -> Unit)? = null,
+) {
+    val tokens = LocalTokens.current
+    var modifier = Modifier
+        .fillMaxWidth()
+        .height(48.dp)
+        .clip(RoundedCornerShape(10.dp))
+        .background(
+            if (highlighted) {
+                tokens.surfaceElevated.toComposeColor()
+            } else {
+                tokens.surface.toComposeColor()
+            },
+        )
+        .border(
+            1.dp,
+            if (highlighted) {
+                tokens.accent.toComposeColor()
+            } else {
+                tokens.border.toComposeColor()
+            },
+            RoundedCornerShape(10.dp),
+        )
+    if (onClick != null) modifier = modifier.clickable(onClick = onClick)
+    Row(
+        modifier = modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (faceName != null) {
+            GeneratedMiniface(faceName, 36.dp)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                style = PmType.bodyStrong,
+                color = tokens.textPrimary.toComposeColor(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                meta,
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (trailing != null) {
+            Text(
+                trailing,
+                style = PmType.tableNumber,
+                color = tokens.textPrimary.toComposeColor(),
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/** Tile de resumo (treino/base): rótulo, valor e nota/barra opcionais. */
+@Composable
+private fun SummaryTilePm(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    note: String? = null,
+    barValue: Int? = null,
+) {
+    val tokens = LocalTokens.current
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(tokens.surface.toComposeColor())
+            .border(1.dp, tokens.border.toComposeColor(), RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            label,
+            style = PmType.meta,
+            color = tokens.textSecondary.toComposeColor(),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            value,
+            style = PmType.blockTitle,
+            color = tokens.textPrimary.toComposeColor(),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (barValue != null) {
+            ConditionBar(barValue, Modifier.fillMaxWidth())
+        }
+        if (note != null) {
+            Text(
+                note,
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -413,7 +611,7 @@ fun TacticsScreen(holder: AppHolder) {
                 labels = TacticsTabPm.entries.map { it.label },
                 selectedIndex = tab.ordinal,
                 onSelect = { tab = TacticsTabPm.entries[it] },
-                modifier = Modifier.width(360.dp),
+                modifier = Modifier.width(330.dp),
             )
         }
 
@@ -474,16 +672,59 @@ private fun TacticsFormationsTabPm(
     starterRow: com.kaiser.promanager.core.tactics.TacticsPlayerRow?,
 ) {
     val tokens = LocalTokens.current
-    Column(
+    // Campo à esquerda com TODA a altura da aba; formação, edição,
+    // reservas e fora da lista na coluna da direita. Antes, chips e
+    // modo edição roubavam altura do campo e os cards se sobrepunham.
+    Row(
         Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        PerspectivePitch(Modifier.weight(1.65f).fillMaxHeight()) { width, height ->
+            val fractions = pitchSlotFractions(formation.slots)
+            val usedSlots = mutableSetOf<Int>()
+            starterCards.forEach { card ->
+                val slotIndex = formation.slots.indices.firstOrNull {
+                    it !in usedSlots && formation.slots[it] == card.position
+                } ?: formation.slots.indices.firstOrNull {
+                    it !in usedSlots
+                } ?: return@forEach
+                usedSlots += slotIndex
+                val (fx, fy) = fractions[slotIndex]
+                PitchPlayerCard(
+                    name = card.name,
+                    position = card.position,
+                    overall = card.overall,
+                    condition = card.condition,
+                    selected = card.playerId == selectedId,
+                    badge = card.badge,
+                    unavailable = card.unavailable,
+                    compact = true,
+                    onClick = { onCardTap(card) },
+                    modifier = Modifier.offset(
+                        x = (fx * width - 38f)
+                            .coerceAtLeast(2f)
+                            .coerceAtMost((width - 78f).coerceAtLeast(2f)).dp,
+                        y = (fy * height - 31f)
+                            .coerceAtLeast(2f)
+                            .coerceAtMost((height - 64f).coerceAtLeast(2f)).dp,
+                    ),
+                )
+            }
+            if (starterCards.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        "XI vazio: use Auto escalar ou monte pelo elenco.",
+                        style = PmType.bodyStrong,
+                        color = tokens.textPrimary.toComposeColor(),
+                    )
+                }
+            }
+        }
+        Column(
+            Modifier.weight(1f).fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             LazyRow(
-                Modifier.weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 items(Formation.entries, key = { it.name }) { option ->
@@ -500,22 +741,25 @@ private fun TacticsFormationsTabPm(
                     )
                 }
             }
-            PmChip(
-                label = if (editMode) "Sair da edição" else "Editar formação",
-                selected = editMode,
-                onClick = onToggleEdit,
-            )
-            SecondaryButton("Auto escalar", enabled = !holder.isBusy) {
-                holder.applyTactics(
-                    TacticsCommand.DelegateToAssistant(clubId),
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                PmChip(
+                    label = if (editMode) "Sair da edição" else "Editar",
+                    selected = editMode,
+                    onClick = onToggleEdit,
+                )
+                PmChip(
+                    label = "Auto escalar",
+                    selected = false,
+                    onClick = {
+                        if (!holder.isBusy) {
+                            holder.applyTactics(
+                                TacticsCommand.DelegateToAssistant(clubId),
+                            )
+                        }
+                    },
                 )
             }
-        }
-        if (editMode) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+            if (editMode) {
                 Text(
                     "Modo edição: troque jogadores entre vagas, mude a " +
                         "formação acima e ajuste a instrução do titular " +
@@ -523,129 +767,119 @@ private fun TacticsFormationsTabPm(
                         "pelo núcleo atual.",
                     style = PmType.meta,
                     color = tokens.textSecondary.toComposeColor(),
-                    modifier = Modifier.weight(1f),
-                    maxLines = 2,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
-                PmChip(
-                    label = "Reconhecer improviso",
-                    selected = acknowledge,
-                    onClick = onToggleAcknowledge,
-                )
-                if (selected != null) {
-                    SecondaryButton("Perfil") {
-                        holder.fullProfilePlayerId = selected.playerId
-                    }
-                }
-            }
-            if (starterRow != null) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(RoleInstruction.entries, key = { it.name }) { option ->
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PmChip(
+                        label = "Reconhecer improviso",
+                        selected = acknowledge,
+                        onClick = onToggleAcknowledge,
+                    )
+                    if (selected != null) {
                         PmChip(
-                            label = instructionPt(option),
-                            selected = option == starterRow.instruction,
+                            label = "Perfil",
+                            selected = false,
                             onClick = {
-                                if (option != starterRow.instruction) {
-                                    holder.applyTactics(
-                                        TacticsCommand.SetInstruction(
-                                            clubId,
-                                            starterRow.playerId,
-                                            option,
-                                        ),
-                                    )
-                                }
+                                holder.fullProfilePlayerId =
+                                    selected.playerId
                             },
                         )
                     }
                 }
-            }
-        }
-        Row(
-            Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            PerspectivePitch(Modifier.weight(1.55f).fillMaxHeight()) { width, height ->
-                val fractions = pitchSlotFractions(formation.slots)
-                val usedSlots = mutableSetOf<Int>()
-                starterCards.forEach { card ->
-                    val slotIndex = formation.slots.indices.firstOrNull {
-                        it !in usedSlots && formation.slots[it] == card.position
-                    } ?: formation.slots.indices.firstOrNull {
-                        it !in usedSlots
-                    } ?: return@forEach
-                    usedSlots += slotIndex
-                    val (fx, fy) = fractions[slotIndex]
-                    PitchPlayerCard(
-                        name = card.name,
-                        position = card.position,
-                        overall = card.overall,
-                        condition = card.condition,
-                        selected = card.playerId == selectedId,
-                        badge = card.badge,
-                        unavailable = card.unavailable,
-                        compact = true,
-                        onClick = { onCardTap(card) },
-                        modifier = Modifier.offset(
-                            x = (fx * width - 42f).coerceAtLeast(2f).dp,
-                            y = (fy * height - 44f).coerceAtLeast(2f).dp,
-                        ),
-                    )
-                }
-                if (starterCards.isEmpty()) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(
-                            "XI vazio: use Auto escalar ou monte pelo elenco.",
-                            style = PmType.bodyStrong,
-                            color = tokens.textPrimary.toComposeColor(),
-                        )
+                if (starterRow != null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        RoleInstruction.entries.chunked(3).forEach { options ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                options.forEach { option ->
+                                    OptionCellPm(
+                                        label = instructionPt(option),
+                                        selected =
+                                            option == starterRow.instruction,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = {
+                                            if (option != starterRow.instruction) {
+                                                holder.applyTactics(
+                                                    TacticsCommand.SetInstruction(
+                                                        clubId,
+                                                        starterRow.playerId,
+                                                        option,
+                                                    ),
+                                                )
+                                            }
+                                        },
+                                    )
+                                }
+                                repeat(3 - options.size) {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
                     }
                 }
             }
-            Column(
-                Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+            LazyColumn(
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                SectionHeader("Reservas (${benchCards.size})")
-                if (benchCards.isEmpty()) {
-                    EmptyState("Banco vazio.")
-                } else {
-                    CardGridPm(benchCards, selectedId, onCardTap)
+                item(key = "bench-header") {
+                    SectionHeader("Reservas (${benchCards.size})")
                 }
-                SectionHeader("Fora da lista (${outCards.size})")
-                if (outCards.isEmpty()) {
-                    EmptyState("Todo o elenco está relacionado.")
-                } else {
-                    CardGridPm(outCards, selectedId, onCardTap)
+                item(key = "bench-grid") {
+                    if (benchCards.isEmpty()) {
+                        EmptyState("Banco vazio.")
+                    } else {
+                        CardGridPm(benchCards, selectedId, onCardTap)
+                    }
+                }
+                item(key = "out-header") {
+                    SectionHeader("Fora da lista (${outCards.size})")
+                }
+                item(key = "out-grid") {
+                    if (outCards.isEmpty()) {
+                        EmptyState("Todo o elenco está relacionado.")
+                    } else {
+                        CardGridPm(outCards, selectedId, onCardTap)
+                    }
                 }
             }
         }
     }
 }
 
+/**
+ * Grade de cards com colunas pela largura real (drawer aberto ou
+ * fechado): nunca corta card na horizontal nem fixa 3 colunas.
+ */
 @Composable
 private fun CardGridPm(
     cards: List<TacticsCardPm>,
     selectedId: PlayerId?,
     onCardTap: (TacticsCardPm) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        cards.chunked(3).forEach { rowCards ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                rowCards.forEach { card ->
-                    PitchPlayerCard(
-                        name = card.name,
-                        position = card.position,
-                        overall = card.overall,
-                        condition = card.condition,
-                        selected = card.playerId == selectedId,
-                        badge = card.badge,
-                        unavailable = card.unavailable,
-                        compact = true,
-                        onClick = { onCardTap(card) },
-                    )
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = ((maxWidth.value + 8f) / 84f).toInt().coerceIn(2, 4)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            cards.chunked(columns).forEach { rowCards ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    rowCards.forEach { card ->
+                        PitchPlayerCard(
+                            name = card.name,
+                            position = card.position,
+                            overall = card.overall,
+                            condition = card.condition,
+                            selected = card.playerId == selectedId,
+                            badge = card.badge,
+                            unavailable = card.unavailable,
+                            compact = true,
+                            fillWidth = true,
+                            onClick = { onCardTap(card) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    repeat(columns - rowCards.size) {
+                        Spacer(Modifier.weight(1f))
+                    }
                 }
             }
         }
@@ -667,82 +901,140 @@ private fun TacticsInstructionsTabPm(
     val inspected = TacticalPresets.byId(inspectedId) ?: TacticalPresets.BALANCED
     val starter = model.starters.firstOrNull { it.playerId == selectedId }
         ?: model.starters.firstOrNull()
+    // Três colunas que cabem na altura: presets | parâmetros do
+    // preset inspecionado (com custo) | instrução individual em
+    // grade. Sem rolagem vertical desnecessária.
     Row(
         Modifier.fillMaxSize(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(
-            Modifier.weight(1f).fillMaxHeight(),
+            Modifier.weight(0.95f).fillMaxHeight(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             SectionHeader("Estilo / mentalidade")
             LazyColumn(
                 Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 items(TacticalPresets.ALL, key = { it.id }) { preset ->
-                    PmCard(
-                        title = preset.name +
-                            if (preset.id == model.presetId) {
-                                " · atual"
-                            } else {
-                                ""
-                            },
-                        highlight = preset.id == inspected.id,
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = { inspectedId = preset.id },
+                    val isInspected = preset.id == inspected.id
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                if (isInspected) {
+                                    tokens.surfaceElevated.toComposeColor()
+                                } else {
+                                    tokens.surface.toComposeColor()
+                                },
+                            )
+                            .border(
+                                1.dp,
+                                if (isInspected) {
+                                    tokens.accent.toComposeColor()
+                                } else {
+                                    tokens.border.toComposeColor()
+                                },
+                                RoundedCornerShape(10.dp),
+                            )
+                            .clickable { inspectedId = preset.id }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
+                        Text(
+                            preset.name +
+                                if (preset.id == model.presetId) {
+                                    " · atual"
+                                } else {
+                                    ""
+                                },
+                            style = PmType.bodyStrong,
+                            color = tokens.textPrimary.toComposeColor(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                         Text(
                             presetCostPt(preset),
                             style = PmType.meta,
                             color = tokens.textSecondary.toComposeColor(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
             }
         }
         Column(
-            Modifier
-                .weight(1.2f)
+            modifier = Modifier
+                .weight(1.05f)
                 .fillMaxHeight()
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            PmCard(
-                title = "${inspected.name} · formação ${inspected.formation}",
-                highlight = true,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                val p = inspected.parameters
-                MetricBarRow("Ritmo", p.tempo)
-                MetricBarRow("Pressão", p.pressingIntensity)
-                MetricBarRow("Linha defensiva", p.defensiveLineHeight)
-                MetricBarRow("Largura", p.width)
-                MetricBarRow("Risco", p.riskTaking)
-                MetricBarRow("Passe direto", p.passingDirectness)
-                MetricBarRow("Contra-pressão", p.counterPressing)
-                Text(
-                    presetCostPt(inspected) +
-                        if (inspected.id == model.presetId) {
-                            " Familiaridade ${model.presetFamiliarity}/100."
-                        } else {
-                            " Trocar cobra familiaridade até o elenco " +
-                                "aprender o estilo."
-                        },
-                    style = PmType.meta,
-                    color = tokens.textSecondary.toComposeColor(),
+                .clip(RoundedCornerShape(12.dp))
+                .background(tokens.surfaceElevated.toComposeColor())
+                .border(
+                    1.dp,
+                    tokens.accent.toComposeColor().copy(alpha = 0.45f),
+                    RoundedCornerShape(12.dp),
                 )
-                if (inspected.id != model.presetId) {
-                    PrimaryButton(
-                        "Aplicar ${inspected.name}",
-                        enabled = !holder.isBusy,
-                    ) {
-                        holder.applyTactics(
-                            TacticsCommand.SetPreset(clubId, inspected.id),
-                        )
-                    }
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Text(
+                "${inspected.name} · formação ${inspected.formation}",
+                style = PmType.blockTitle,
+                color = tokens.textPrimary.toComposeColor(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val p = inspected.parameters
+            MiniMetricPm("Ritmo", p.tempo)
+            MiniMetricPm("Pressão", p.pressingIntensity)
+            MiniMetricPm("Linha defensiva", p.defensiveLineHeight)
+            MiniMetricPm("Largura", p.width)
+            MiniMetricPm("Risco", p.riskTaking)
+            MiniMetricPm("Passe direto", p.passingDirectness)
+            MiniMetricPm("Contra-pressão", p.counterPressing)
+            Text(
+                presetCostPt(inspected) +
+                    if (inspected.id == model.presetId) {
+                        " Familiaridade ${model.presetFamiliarity}/100."
+                    } else {
+                        " Trocar cobra familiaridade até o elenco " +
+                            "aprender o estilo."
+                    },
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.weight(1f))
+            if (inspected.id != model.presetId) {
+                PrimaryButton(
+                    "Aplicar ${inspected.name}",
+                    enabled = !holder.isBusy,
+                ) {
+                    holder.applyTactics(
+                        TacticsCommand.SetPreset(clubId, inspected.id),
+                    )
                 }
+            } else {
+                Text(
+                    "Estilo atual · familiaridade " +
+                        "${model.presetFamiliarity}/100 · coesão " +
+                        "${model.cohesion}/100",
+                    style = PmType.bodyStrong,
+                    color = tokens.accent.toComposeColor(),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
+        }
+        Column(
+            Modifier.weight(1.15f).fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             SectionHeader("Instrução individual")
             if (model.starters.isEmpty()) {
                 EmptyState("Sem titulares para instruir: monte o XI primeiro.")
@@ -762,16 +1054,20 @@ private fun TacticsInstructionsTabPm(
                             "${fitPt(starter.fit)} · forma ${starter.form} · " +
                             "condição ${starter.fitness}" +
                             (starter.unavailableReason?.let { " · $it" } ?: ""),
-                        style = PmType.body,
-                        color = tokens.textPrimary.toComposeColor(),
+                        style = PmType.meta,
+                        color = tokens.textSecondary.toComposeColor(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         RoleInstruction.entries.chunked(3).forEach { options ->
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 options.forEach { option ->
-                                    PmChip(
+                                    OptionCellPm(
                                         label = instructionPt(option),
-                                        selected = option == starter.instruction,
+                                        selected =
+                                            option == starter.instruction,
+                                        modifier = Modifier.weight(1f),
                                         onClick = {
                                             if (option != starter.instruction) {
                                                 holder.applyTactics(
@@ -784,6 +1080,9 @@ private fun TacticsInstructionsTabPm(
                                             }
                                         },
                                     )
+                                }
+                                repeat(3 - options.size) {
+                                    Spacer(Modifier.weight(1f))
                                 }
                             }
                         }
@@ -804,15 +1103,16 @@ private fun TacticsRolesTabPm(
     val tokens = LocalTokens.current
     var target by remember { mutableStateOf<String?>(null) }
     val captain = model.starters.firstOrNull { it.playerId == model.captainId }
+    // Funções à esquerda em linhas de 52dp (4 cabem com a nota);
+    // titulares à direita em linhas compactas de 48dp com miniface.
     Row(
         Modifier.fillMaxSize(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(
             Modifier.weight(1f).fillMaxHeight(),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            SectionHeader("Capitania e bolas paradas")
             RoleRowPm(
                 title = "Capitão",
                 holderName = captain?.name,
@@ -858,36 +1158,48 @@ private fun TacticsRolesTabPm(
                     "os cobradores são persistidos.",
                 style = PmType.meta,
                 color = tokens.textSecondary.toComposeColor(),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
-            SecondaryButton(
-                "Auxiliar define escalação e funções",
-                enabled = !holder.isBusy,
-            ) {
-                holder.applyTactics(
-                    TacticsCommand.DelegateToAssistant(clubId),
-                )
-            }
         }
         Column(
             Modifier.weight(1.2f).fillMaxHeight(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            SectionHeader(
-                when (target) {
-                    "captain" -> "Escolher capitão (titulares)"
-                    null -> "Toque numa função para escolher o titular"
-                    else -> "Escolher cobrador (titulares)"
-                },
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(Modifier.weight(1f)) {
+                    SectionHeader(
+                        when (target) {
+                            "captain" -> "Escolher capitão (titulares)"
+                            null -> "Toque numa função para escolher"
+                            else -> "Escolher cobrador (titulares)"
+                        },
+                    )
+                }
+                PmChip(
+                    label = "Auxiliar define tudo",
+                    selected = false,
+                    onClick = {
+                        if (!holder.isBusy) {
+                            holder.applyTactics(
+                                TacticsCommand.DelegateToAssistant(clubId),
+                            )
+                        }
+                    },
+                )
+            }
             if (starterCards.isEmpty()) {
                 EmptyState("Sem titulares: monte o XI na aba Formações.")
             } else {
                 LazyColumn(
                     Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     items(starterCards, key = { it.playerId.value }) { card ->
-                        SimpleRow(
+                        CompactPlayerRowPm(
                             title = card.name,
                             meta = "${card.position.labelPt} · forma " +
                                 "${card.form} · condição ${card.condition}" +
@@ -896,6 +1208,7 @@ private fun TacticsRolesTabPm(
                             highlighted = card.playerId == model.captainId ||
                                 model.setPieceTakers.values
                                     .contains(card.playerId),
+                            faceName = card.name,
                             onClick = {
                                 when (target) {
                                     "captain" -> holder.applyTactics(
@@ -935,6 +1248,7 @@ private fun RoleRowPm(
     Row(
         Modifier
             .fillMaxWidth()
+            .height(52.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(
                 if (selected) {
@@ -953,7 +1267,7 @@ private fun RoleRowPm(
                 RoundedCornerShape(10.dp),
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -962,6 +1276,7 @@ private fun RoleRowPm(
                 title,
                 style = PmType.bodyStrong,
                 color = tokens.textPrimary.toComposeColor(),
+                maxLines = 1,
             )
             Text(
                 holderName ?: "não definido — toque para escolher",
@@ -972,7 +1287,7 @@ private fun RoleRowPm(
             )
         }
         if (onClear != null) {
-            SecondaryButton("Limpar", onClick = onClear)
+            PmChip(label = "Limpar", selected = false, onClick = onClear)
         }
     }
 }
@@ -1191,7 +1506,7 @@ fun TrainingScreen(holder: AppHolder) {
                 labels = TrainingTabPm.entries.map { it.label },
                 selectedIndex = tab.ordinal,
                 onSelect = { tab = TrainingTabPm.entries[it] },
-                modifier = Modifier.width(440.dp),
+                modifier = Modifier.width(400.dp),
             )
         }
 
@@ -1218,18 +1533,32 @@ fun TrainingScreen(holder: AppHolder) {
                 } else {
                     squad.sumOf { it.form } / squad.size
                 }
+                // Três colunas na altura útil: plano | estrutura e
+                // último relatório | departamento médico (lista).
                 Row(
                     Modifier.weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Column(
                         Modifier.weight(1f).fillMaxHeight(),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        PmCard(
-                            title = "Plano da semana",
-                            highlight = true,
-                            modifier = Modifier.fillMaxWidth(),
+                        SectionHeader("Plano da semana")
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    tokens.surfaceElevated.toComposeColor(),
+                                )
+                                .border(
+                                    1.dp,
+                                    tokens.accent.toComposeColor()
+                                        .copy(alpha = 0.45f),
+                                    RoundedCornerShape(12.dp),
+                                )
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             if (plan == null) {
                                 Text(
@@ -1265,33 +1594,16 @@ fun TrainingScreen(holder: AppHolder) {
                                     plan.individualFocuses.size.toString(),
                                 )
                             }
-                            Row(
-                                horizontalArrangement =
-                                    Arrangement.spacedBy(10.dp),
-                            ) {
-                                PrimaryButton("Ajustar semana") {
-                                    tab = TrainingTabPm.WEEK
-                                }
-                                SecondaryButton(
-                                    "Plano do auxiliar",
-                                    enabled = !holder.isBusy,
-                                    onClick = ::useAssistant,
-                                )
-                            }
                         }
-                        PmCard(
-                            title = "Estrutura e elenco",
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            DetailLine(
-                                "Nível das instalações",
-                                screen.facilitiesLevel?.toString(),
-                            )
-                            MetricBarRow("Condição média", avgCondition)
-                            MetricBarRow("Forma média", avgForm)
-                            DetailLine(
-                                "Indisponíveis",
-                                unavailable.size.toString(),
+                        Spacer(Modifier.weight(1f))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PrimaryButton("Ajustar") {
+                                tab = TrainingTabPm.WEEK
+                            }
+                            SecondaryButton(
+                                "Auxiliar",
+                                enabled = !holder.isBusy,
+                                onClick = ::useAssistant,
                             )
                         }
                     }
@@ -1299,38 +1611,36 @@ fun TrainingScreen(holder: AppHolder) {
                         Modifier.weight(1f).fillMaxHeight(),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        SectionHeader("Departamento médico / risco")
-                        if (unavailable.isEmpty()) {
-                            EmptyState(
-                                "Ninguém indisponível: elenco inteiro " +
-                                    "treinando.",
+                        SectionHeader("Estrutura e elenco")
+                        SummaryTilePm(
+                            label = "Nível das instalações",
+                            value = screen.facilitiesLevel?.toString()
+                                ?: "—",
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(tokens.surface.toComposeColor())
+                                .border(
+                                    1.dp,
+                                    tokens.border.toComposeColor(),
+                                    RoundedCornerShape(12.dp),
+                                )
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            MiniMetricPm("Condição média", avgCondition)
+                            MiniMetricPm("Forma média", avgForm)
+                            DetailLine(
+                                "Indisponíveis",
+                                unavailable.size.toString(),
                             )
-                        } else {
-                            LazyColumn(
-                                Modifier.weight(1f),
-                                verticalArrangement =
-                                    Arrangement.spacedBy(4.dp),
-                            ) {
-                                items(
-                                    unavailable,
-                                    key = { it.playerId.value },
-                                ) { row ->
-                                    SimpleRow(
-                                        title = row.name,
-                                        meta = "${row.position.labelPt} · " +
-                                            (row.unavailableReason ?: ""),
-                                        trailing = row.overall.toString(),
-                                        onClick = {
-                                            holder.fullProfilePlayerId =
-                                                row.playerId
-                                        },
-                                    )
-                                }
-                            }
                         }
                         if (report != null) {
                             PmCard(
-                                title = "Último relatório · semana de " +
+                                title = "Último relatório · " +
                                     PtBrFormat.date(report.weekStartDate),
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = { tab = TrainingTabPm.REPORTS },
@@ -1346,6 +1656,41 @@ fun TrainingScreen(holder: AppHolder) {
                             }
                         }
                     }
+                    Column(
+                        Modifier.weight(1.1f).fillMaxHeight(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SectionHeader("Departamento médico / risco")
+                        if (unavailable.isEmpty()) {
+                            EmptyState(
+                                "Ninguém indisponível: elenco inteiro " +
+                                    "treinando.",
+                            )
+                        } else {
+                            LazyColumn(
+                                Modifier.weight(1f),
+                                verticalArrangement =
+                                    Arrangement.spacedBy(5.dp),
+                            ) {
+                                items(
+                                    unavailable,
+                                    key = { it.playerId.value },
+                                ) { row ->
+                                    CompactPlayerRowPm(
+                                        title = row.name,
+                                        meta = "${row.position.labelPt} · " +
+                                            (row.unavailableReason ?: ""),
+                                        trailing = row.overall.toString(),
+                                        faceName = row.name,
+                                        onClick = {
+                                            holder.fullProfilePlayerId =
+                                                row.playerId
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
             TrainingTabPm.WEEK -> Row(
@@ -1353,44 +1698,77 @@ fun TrainingScreen(holder: AppHolder) {
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Column(
-                    Modifier.weight(1.2f).fillMaxHeight(),
+                    Modifier.weight(1.1f).fillMaxHeight(),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     SectionHeader("Foco coletivo")
                     LazyColumn(
                         Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         items(TrainingFocus.entries, key = { it.name }) { option ->
-                            PmCard(
-                                title = trainingFocusPt(option),
-                                highlight = option == focus,
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = { focus = option },
+                            val isSelected = option == focus
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        if (isSelected) {
+                                            tokens.surfaceElevated
+                                                .toComposeColor()
+                                        } else {
+                                            tokens.surface.toComposeColor()
+                                        },
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (isSelected) {
+                                            tokens.accent.toComposeColor()
+                                        } else {
+                                            tokens.border.toComposeColor()
+                                        },
+                                        RoundedCornerShape(10.dp),
+                                    )
+                                    .clickable { focus = option }
+                                    .padding(
+                                        horizontal = 10.dp,
+                                        vertical = 5.dp,
+                                    ),
+                                verticalArrangement =
+                                    Arrangement.spacedBy(1.dp),
                             ) {
+                                Text(
+                                    trainingFocusPt(option),
+                                    style = PmType.bodyStrong,
+                                    color = tokens.textPrimary
+                                        .toComposeColor(),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                                 Text(
                                     trainingFocusDescriptionPt(option),
                                     style = PmType.meta,
                                     color = tokens.textSecondary
                                         .toComposeColor(),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
                     }
                 }
                 Column(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    Modifier.weight(0.9f).fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     SectionHeader("Intensidade")
                     TrainingIntensity.entries.forEach { option ->
-                        PmChip(
+                        OptionCellPm(
                             label = "${trainingIntensityPt(option)} · " +
                                 "carga ${option.loadPoints}",
                             selected = option == intensity,
+                            modifier = Modifier.fillMaxWidth(),
                             onClick = { intensity = option },
                         )
                     }
@@ -1408,6 +1786,8 @@ fun TrainingScreen(holder: AppHolder) {
                                 "com jogo congestionado.",
                             style = PmType.meta,
                             color = tokens.warning.toComposeColor(),
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     if (focus == TrainingFocus.RECOVERY) {
@@ -1416,14 +1796,29 @@ fun TrainingScreen(holder: AppHolder) {
                                 "mas evolui pouco.",
                             style = PmType.meta,
                             color = tokens.textSecondary.toComposeColor(),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Text(
-                        "${individual.size} foco(s) individual(is) serão " +
-                            "mantidos ao salvar (aba Individual).",
-                        style = PmType.meta,
-                        color = tokens.textSecondary.toComposeColor(),
+                }
+                Column(
+                    Modifier.weight(1f).fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SectionHeader("Resumo e salvar")
+                    SummaryTilePm(
+                        label = "Foco coletivo escolhido",
+                        value = trainingFocusPt(focus),
+                        modifier = Modifier.fillMaxWidth(),
+                        note = trainingFocusDescriptionPt(focus),
                     )
+                    SummaryTilePm(
+                        label = "Focos individuais mantidos",
+                        value = individual.size.toString(),
+                        modifier = Modifier.fillMaxWidth(),
+                        note = "editáveis na aba Individual",
+                    )
+                    Spacer(Modifier.weight(1f))
                     PrimaryButton(
                         "Salvar plano manual",
                         enabled = !holder.isBusy,
@@ -1443,24 +1838,27 @@ fun TrainingScreen(holder: AppHolder) {
                 val selected = squad.firstOrNull {
                     it.playerId == selectedId
                 }
+                // Elenco | foco em grade 3x3 | ajuste de carga e
+                // salvar: as três colunas cabem na altura, sem a
+                // rolagem da coluna única anterior.
                 Row(
                     Modifier.weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Column(
-                        Modifier.weight(1.2f).fillMaxHeight(),
+                        Modifier.weight(1.15f).fillMaxHeight(),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         SectionHeader(
-                            "Elenco · ${individual.size} com foco individual",
+                            "Elenco · ${individual.size} com foco",
                         )
                         LazyColumn(
                             Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             items(squad, key = { it.playerId.value }) { row ->
                                 val own = individual[row.playerId]
-                                SimpleRow(
+                                CompactPlayerRowPm(
                                     title = row.name,
                                     meta = "${row.position.labelPt} · " +
                                         if (own == null) {
@@ -1476,74 +1874,73 @@ fun TrainingScreen(holder: AppHolder) {
                                     trailing = row.overall.toString(),
                                     highlighted =
                                         row.playerId == selectedId,
+                                    faceName = row.name,
                                     onClick = { selectedId = row.playerId },
                                 )
                             }
                         }
                     }
                     Column(
-                        Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        Modifier.weight(1.1f).fillMaxHeight(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         if (selected == null) {
+                            SectionHeader("Foco individual")
                             EmptyState(
                                 "Selecione um jogador para dar foco " +
                                     "individual a ele.",
                             )
                         } else {
                             val own = individual[selected.playerId]
-                            PmCard(
-                                title = selected.name,
-                                highlight = true,
-                                modifier = Modifier.fillMaxWidth(),
+                            Row(
+                                verticalAlignment =
+                                    Alignment.CenterVertically,
+                                horizontalArrangement =
+                                    Arrangement.spacedBy(10.dp),
                             ) {
-                                Row(
-                                    verticalAlignment =
-                                        Alignment.CenterVertically,
-                                    horizontalArrangement =
-                                        Arrangement.spacedBy(10.dp),
-                                ) {
-                                    GeneratedMiniface(selected.name, 52.dp)
-                                    Column {
-                                        Text(
-                                            "${selected.position.labelPt} · " +
-                                                "${selected.age} anos · " +
-                                                "OVR ${selected.overall}",
-                                            style = PmType.body,
-                                            color = tokens.textPrimary
-                                                .toComposeColor(),
-                                        )
-                                        Text(
+                                GeneratedMiniface(selected.name, 48.dp)
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        selected.name,
+                                        style = PmType.blockTitle,
+                                        color = tokens.textPrimary
+                                            .toComposeColor(),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        "${selected.position.labelPt} · " +
+                                            "${selected.age} anos · " +
+                                            "OVR ${selected.overall} · " +
                                             "condição ${selected.fitness} · " +
-                                                "forma ${selected.form}",
-                                            style = PmType.meta,
-                                            color = tokens.textSecondary
-                                                .toComposeColor(),
-                                        )
-                                    }
+                                            "forma ${selected.form}",
+                                        style = PmType.meta,
+                                        color = tokens.textSecondary
+                                            .toComposeColor(),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                             }
-                            SectionHeader("Foco individual")
                             Column(
                                 verticalArrangement =
                                     Arrangement.spacedBy(6.dp),
                             ) {
-                                TrainingFocus.entries.chunked(2)
+                                TrainingFocus.entries.chunked(3)
                                     .forEach { options ->
                                         Row(
                                             horizontalArrangement =
                                                 Arrangement.spacedBy(6.dp),
                                         ) {
                                             options.forEach { option ->
-                                                PmChip(
+                                                OptionCellPm(
                                                     label = trainingFocusPt(
                                                         option,
                                                     ),
                                                     selected =
                                                         own?.first == option,
+                                                    modifier =
+                                                        Modifier.weight(1f),
                                                     onClick = {
                                                         individual = individual +
                                                             (selected.playerId to
@@ -1553,38 +1950,70 @@ fun TrainingScreen(holder: AppHolder) {
                                                     },
                                                 )
                                             }
+                                            repeat(3 - options.size) {
+                                                Spacer(Modifier.weight(1f))
+                                            }
                                         }
                                     }
                             }
-                            if (own != null) {
-                                SectionHeader("Ajuste de carga")
-                                Row(
-                                    horizontalArrangement =
-                                        Arrangement.spacedBy(6.dp),
-                                ) {
-                                    (-2..2).forEach { offset ->
-                                        PmChip(
-                                            label = signedOffset(offset),
-                                            selected = own.second == offset,
-                                            onClick = {
-                                                individual = individual +
-                                                    (selected.playerId to
-                                                        (own.first to offset))
-                                            },
-                                        )
-                                    }
-                                }
-                                SecondaryButton("Remover foco individual") {
-                                    individual =
-                                        individual - selected.playerId
+                        }
+                    }
+                    Column(
+                        Modifier.weight(0.9f).fillMaxHeight(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SectionHeader("Ajuste de carga")
+                        val ownSelected = selected?.let {
+                            individual[it.playerId]
+                        }
+                        if (selected == null) {
+                            Text(
+                                "O ajuste (-2 a +2 sobre o coletivo) " +
+                                    "aparece aqui depois de escolher o " +
+                                    "jogador e o foco.",
+                                style = PmType.meta,
+                                color = tokens.textSecondary
+                                    .toComposeColor(),
+                            )
+                        } else if (ownSelected == null) {
+                            Text(
+                                "${selected.name} segue o foco coletivo " +
+                                    "(${trainingFocusPt(focus)}). Toque " +
+                                    "num foco ao lado para individualizar.",
+                                style = PmType.meta,
+                                color = tokens.textSecondary
+                                    .toComposeColor(),
+                            )
+                        } else {
+                            Row(
+                                horizontalArrangement =
+                                    Arrangement.spacedBy(6.dp),
+                            ) {
+                                (-2..2).forEach { offset ->
+                                    OptionCellPm(
+                                        label = signedOffset(offset),
+                                        selected = ownSelected.second == offset,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = {
+                                            individual = individual +
+                                                (selected.playerId to
+                                                    (ownSelected.first to
+                                                        offset))
+                                        },
+                                    )
                                 }
                             }
-                            PrimaryButton(
-                                "Salvar plano com individuais",
-                                enabled = !holder.isBusy,
-                                onClick = ::saveManual,
-                            )
+                            SecondaryButton("Remover foco") {
+                                individual =
+                                    individual - selected.playerId
+                            }
                         }
+                        Spacer(Modifier.weight(1f))
+                        PrimaryButton(
+                            "Salvar plano",
+                            enabled = !holder.isBusy,
+                            onClick = ::saveManual,
+                        )
                     }
                 }
             }
@@ -1606,10 +2035,12 @@ fun TrainingScreen(holder: AppHolder) {
                                 " · ${report.summary}",
                             style = PmType.body,
                             color = tokens.textPrimary.toComposeColor(),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         LazyColumn(
                             Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             items(
                                 report.entries.sortedByDescending {
@@ -1624,7 +2055,7 @@ fun TrainingScreen(holder: AppHolder) {
                                     delta < 0 -> "↓ $delta"
                                     else -> "→ 0"
                                 }
-                                SimpleRow(
+                                CompactPlayerRowPm(
                                     title = row.playerName ?: "Jogador",
                                     meta = listOfNotNull(
                                         row.reason.takeIf {
@@ -1639,6 +2070,7 @@ fun TrainingScreen(holder: AppHolder) {
                                     ).joinToString(" · "),
                                     trailing = "${row.overallBefore} → " +
                                         "${row.overallAfter}  $arrow",
+                                    faceName = row.playerName,
                                     onClick = {
                                         holder.fullProfilePlayerId =
                                             row.playerId
@@ -1688,8 +2120,10 @@ private fun trainingErrorPt(
 /**
  * Sub-20 (item 20): só o elenco que está na base (status ACADEMY) —
  * promovido/emprestado/dispensado e sub-20 do profissional não entram.
- * Sem painel de perfil: a lista ocupa a tela e as ações (promover/
- * dispensar) moram na própria linha.
+ * Sem painel de perfil: KPIs da academia no cabeçalho, lista em
+ * largura cheia agrupada por setor, linha compacta com faixa de
+ * potencial desenhada (estimativa, nunca verdade), tocar no jovem
+ * abre o perfil em tela cheia e promover/dispensar moram na linha.
  */
 @Composable
 fun AcademyScreen(holder: AppHolder) {
@@ -1708,40 +2142,39 @@ fun AcademyScreen(holder: AppHolder) {
     )
     Column(
         Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    "Sub-20 · ${rows.size} jovem(ns) na base",
-                    style = PmType.blockTitle,
+                    "${rows.size} jovem(ns) na base",
+                    style = PmType.bodyStrong,
                     color = tokens.textPrimary.toComposeColor(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     listOfNotNull(
-                        screen.academyLevel?.let {
-                            "academia nível $it"
-                        },
-                        screen.weeklyInvestmentEur?.let {
-                            "investimento ${eur(it)}/semana"
-                        },
                         screen.lastIntakeSeasonYear?.let { year ->
-                            "última fornada $year · " +
+                            "fornada $year · " +
                                 "${screen.lastIntakeGeneratedCount ?: 0} jovens"
                         },
-                    ).joinToString(" · ").ifBlank {
-                        "Estrutura da base ainda sem dados."
-                    },
+                        "potencial é faixa estimada, não valor exato",
+                    ).joinToString(" · "),
                     style = PmType.meta,
                     color = tokens.textSecondary.toComposeColor(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+            screen.academyLevel?.let {
+                PmChip(label = "Academia nível $it")
+            }
+            screen.weeklyInvestmentEur?.let {
+                PmChip(label = "Investimento ${eur(it)}/semana")
             }
             if (rows.isNotEmpty()) {
                 val avgOverall = rows.mapNotNull { it.overall }
@@ -1760,9 +2193,33 @@ fun AcademyScreen(holder: AppHolder) {
                 },
             )
         } else {
+            // Cabeçalho de colunas alinhado com a linha.
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(Modifier.width(40.dp))
+                Box(Modifier.width(44.dp))
+                Text(
+                    "JOVEM",
+                    style = PmType.meta,
+                    color = tokens.textSecondary.toComposeColor(),
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    "POTENCIAL ESTIMADO",
+                    style = PmType.meta,
+                    color = tokens.textSecondary.toComposeColor(),
+                    modifier = Modifier.width(130.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+                Box(Modifier.width(52.dp))
+                Box(Modifier.width(194.dp))
+            }
             LazyColumn(
                 Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 val sectors = sorted.groupBy { it.position?.line }
                 sectors.forEach { (line, players) ->
@@ -1859,17 +2316,21 @@ private fun YouthRowPm(
     Row(
         Modifier
             .fillMaxWidth()
+            .height(52.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(tokens.surface.toComposeColor())
             .border(1.dp, tokens.border.toComposeColor(), RoundedCornerShape(10.dp))
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .clickable(onClick = onProfile)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        GeneratedMiniface(row.name ?: "Jovem", 48.dp)
-        val youthPosition = row.position
-        if (youthPosition != null) {
-            PositionChipPm(youthPosition)
+        GeneratedMiniface(row.name ?: "Jovem", 40.dp)
+        Box(Modifier.width(44.dp), contentAlignment = Alignment.Center) {
+            val youthPosition = row.position
+            if (youthPosition != null) {
+                PositionChipPm(youthPosition)
+            }
         }
         Column(Modifier.weight(1f)) {
             Text(
@@ -1882,10 +2343,8 @@ private fun YouthRowPm(
             Text(
                 listOfNotNull(
                     row.age?.let { "$it anos" },
-                    "potencial ${row.estimatedPotential.low}–" +
-                        "${row.estimatedPotential.high}",
-                    "${row.professionalMinutes} min de profissional",
                     "fornada ${row.intakeSeasonYear}",
+                    "${row.professionalMinutes} min de profissional",
                 ).joinToString(" · "),
                 style = PmType.meta,
                 color = tokens.textSecondary.toComposeColor(),
@@ -1893,21 +2352,71 @@ private fun YouthRowPm(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        // Faixa de potencial desenhada sobre 0–100 (estimativa).
+        Column(
+            Modifier.width(130.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Text(
+                "${row.estimatedPotential.low}–" +
+                    "${row.estimatedPotential.high}",
+                style = PmType.tableNumber,
+                color = tokens.textPrimary.toComposeColor(),
+                maxLines = 1,
+            )
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(tokens.surfaceElevated.toComposeColor()),
+            ) {
+                val start = row.estimatedPotential.low
+                    .coerceIn(0, 100) / 100f
+                val end = row.estimatedPotential.high
+                    .coerceIn(0, 100) / 100f
+                Box(
+                    Modifier
+                        .fillMaxWidth(end)
+                        .fillMaxHeight(),
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(
+                                if (end > 0f) {
+                                    ((end - start) / end)
+                                        .coerceIn(0f, 1f)
+                                } else {
+                                    0f
+                                },
+                            )
+                            .align(Alignment.CenterEnd)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(tokens.accent.toComposeColor()),
+                    )
+                }
+            }
+        }
         val youthOverall = row.overall
         if (youthOverall != null) {
             OvrSealPm(youthOverall)
+        } else {
+            Box(Modifier.width(52.dp))
         }
-        SecondaryButton("Perfil", onClick = onProfile)
-        PrimaryButton(
-            "Promover",
-            enabled = !busy,
-            onClick = onPromote,
-        )
-        SecondaryButton(
-            "Dispensar",
-            enabled = !busy,
-            onClick = onRelease,
-        )
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            PmChip(
+                label = "Promover",
+                selected = true,
+                onClick = { if (!busy) onPromote() },
+            )
+            PmChip(
+                label = "Dispensar",
+                selected = false,
+                onClick = { if (!busy) onRelease() },
+            )
+        }
     }
 }
 
@@ -2034,76 +2543,134 @@ fun SettingsScreen(holder: AppHolder) {
         ScreenReadModelBuilder.settings(context, holder.slots)
     }
     val tokens = LocalTokens.current
-    Column(
+    // Duas colunas p/ caber nos 348dp uteis sem rolagem: temas em
+    // grade a esquerda, treinador/dados/acoes a direita. O tema
+    // continua morando aqui e vale na hora.
+    Row(
         Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(
-            "Tema (vale na hora)",
-            style = PmType.blockTitle,
-            color = tokens.textPrimary.toComposeColor(),
-        )
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(screen.availableThemes, key = { it.id }) { theme ->
-                val selected = theme.id == holder.theme.id
-                Box(
-                    modifier = Modifier
-                        .width(120.dp)
-                        .clip(RoundedCornerShape(PmLayout.cardRadius))
-                        .background(theme.tokens.surface.toComposeColor())
-                        .border(
-                            if (selected) 2.dp else 1.dp,
-                            if (selected) {
-                                theme.tokens.accent.toComposeColor()
-                            } else {
-                                theme.tokens.border.toComposeColor()
-                            },
-                            RoundedCornerShape(PmLayout.cardRadius),
-                        )
-                        .clickable { holder.selectTheme(theme) }
-                        .padding(12.dp),
+        Column(
+            Modifier.weight(1.15f).fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SectionHeader(title = "Tema (vale na hora)")
+            screen.availableThemes.chunked(3).forEach { rowThemes ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            theme.displayName,
-                            style = PmType.bodyStrong,
-                            color = theme.tokens.textPrimary.toComposeColor(),
-                        )
+                    rowThemes.forEach { theme ->
+                        val selected = theme.id == holder.theme.id
                         Box(
-                            Modifier
-                                .width(28.dp)
-                                .height(10.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(theme.tokens.accent.toComposeColor()),
-                        )
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(68.dp)
+                                .clip(
+                                    RoundedCornerShape(
+                                        PmLayout.cardRadius,
+                                    ),
+                                )
+                                .background(
+                                    theme.tokens.surface.toComposeColor(),
+                                )
+                                .border(
+                                    if (selected) 2.dp else 1.dp,
+                                    if (selected) {
+                                        theme.tokens.accent
+                                            .toComposeColor()
+                                    } else {
+                                        theme.tokens.border
+                                            .toComposeColor()
+                                    },
+                                    RoundedCornerShape(
+                                        PmLayout.cardRadius,
+                                    ),
+                                )
+                                .clickable { holder.selectTheme(theme) }
+                                .padding(10.dp),
+                        ) {
+                            Column(
+                                verticalArrangement =
+                                    Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    theme.displayName,
+                                    style = PmType.bodyStrong,
+                                    color = theme.tokens.textPrimary
+                                        .toComposeColor(),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Row(
+                                    horizontalArrangement =
+                                        Arrangement.spacedBy(6.dp),
+                                    verticalAlignment =
+                                        Alignment.CenterVertically,
+                                ) {
+                                    listOf(
+                                        theme.tokens.accent,
+                                        theme.tokens.success,
+                                        theme.tokens.warning,
+                                    ).forEach { swatch ->
+                                        Box(
+                                            Modifier
+                                                .width(22.dp)
+                                                .height(10.dp)
+                                                .clip(
+                                                    RoundedCornerShape(
+                                                        999.dp,
+                                                    ),
+                                                )
+                                                .background(
+                                                    swatch.toComposeColor(),
+                                                ),
+                                        )
+                                    }
+                                    if (selected) {
+                                        Text(
+                                            "atual",
+                                            style = PmType.meta,
+                                            color = theme.tokens.accent
+                                                .toComposeColor(),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    repeat(3 - rowThemes.size) {
+                        Spacer(Modifier.weight(1f))
                     }
                 }
             }
         }
-        PmCard(title = "Treinador") {
-            DetailLine("Nome", screen.managerName)
-            DetailLine(
-                "Avatar",
-                if (screen.selectedAvatar == null) {
-                    "padrão (carreira sem avatar gravado)"
-                } else {
-                    "personalizado"
-                },
-            )
-        }
-        PmCard(title = "Pacote de dados") {
-            DetailLine(
-                "Versão de conteúdo",
-                holder.dataPackage?.contentVersion?.toString(),
-            )
-            DetailLine(
-                "Clubes / jogadores",
-                holder.dataPackage?.let {
-                    "${it.clubs.size} / ${it.players.size}"
-                },
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(
+            Modifier.weight(0.85f).fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            PmCard(title = "Treinador") {
+                DetailLine("Nome", screen.managerName)
+                DetailLine(
+                    "Avatar",
+                    if (screen.selectedAvatar == null) {
+                        "padrão (carreira sem avatar gravado)"
+                    } else {
+                        "personalizado"
+                    },
+                )
+            }
+            PmCard(title = "Pacote de dados") {
+                DetailLine(
+                    "Versão de conteúdo",
+                    holder.dataPackage?.contentVersion?.toString(),
+                )
+                DetailLine(
+                    "Clubes / jogadores",
+                    holder.dataPackage?.let {
+                        "${it.clubs.size} / ${it.players.size}"
+                    },
+                )
+            }
             SecondaryButton(
                 "Carreiras: exportar / importar",
                 onClick = holder::openSlotsFromCareer,
@@ -2111,6 +2678,12 @@ fun SettingsScreen(holder: AppHolder) {
             SecondaryButton(
                 "Salvar e voltar ao menu",
                 onClick = holder::exitToMenu,
+            )
+            Text(
+                "Tema atual: ${holder.theme.displayName}. A troca " +
+                    "vale na hora em todas as telas.",
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
             )
         }
     }

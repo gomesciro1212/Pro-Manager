@@ -317,7 +317,9 @@ private fun clubManagementOutcome(
         CareerCommandOutcome.Failure(result.error.message)
 }
 
-/** Diálogo largo horizontal sobre vidro; conteúdo rola, ações fixas. */
+/** Diálogo largo horizontal sobre vidro; conteúdo rola, ações fixas.
+ * Tetos dimensionados p/ a tela de 432dp de altura: 400dp de diálogo
+ * (margem da janela inclusa) e 316dp de rolagem sob o título. */
 @Composable
 private fun WideDialog(
     title: String,
@@ -328,7 +330,7 @@ private fun WideDialog(
         GlassSurface(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 560.dp),
+                .heightIn(max = 400.dp),
             contentPadding = 16.dp,
         ) {
             Text(
@@ -340,7 +342,7 @@ private fun WideDialog(
             )
             Column(
                 modifier = Modifier
-                    .heightIn(max = 470.dp)
+                    .heightIn(max = 316.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -355,15 +357,15 @@ private fun WideDialog(
 private enum class MarketTabPm(val label: String) {
     SEARCH("Busca"),
     PROPOSALS("Propostas"),
-    FREE_AGENTS("Agentes livres"),
+    FREE_AGENTS("Livres"),
     SHORTLIST("Shortlist"),
 }
 
 private enum class MarketSortPm(val label: String) {
     OVERALL("Overall"),
     AGE("Mais jovens"),
-    POTENTIAL("Potencial estimado"),
-    VALUE("Valor de referência"),
+    POTENTIAL("Potencial"),
+    VALUE("Valor"),
 }
 
 /**
@@ -441,115 +443,135 @@ fun MarketBoardScreen(holder: AppHolder) {
 
     Column(
         Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // Janela + orçamento: o contexto da decisão, como no antigo.
-        GlassSurface(modifier = Modifier.fillMaxWidth(), contentPadding = 12.dp) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+        // Janela + orçamento numa linha só: o contexto da decisão sem
+        // roubar altura da lista (Redmi horizontal: 348dp úteis).
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            PmPill(
+                if (window == null) {
+                    "Janela fechada"
+                } else if (window == "JANUARY") {
+                    "Janela aberta · janeiro"
+                } else {
+                    "Janela aberta · verão"
+                },
+                if (window == null) PillTone.WARNING else PillTone.SUCCESS,
+            )
+            Text(
+                if (window == null) {
+                    "Transferências e empréstimos abrem em janeiro e " +
+                        "de julho a 1º de setembro; agente livre " +
+                        "continua negociável."
+                } else {
+                    "Propostas de transferência e empréstimo " +
+                        "aceitas agora."
+                },
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (tab == MarketTabPm.SEARCH ||
+                tab == MarketTabPm.FREE_AGENTS
             ) {
-                PmPill(
-                    if (window == null) {
-                        "Janela fechada"
-                    } else if (window == "JANUARY") {
-                        "Janela aberta · janeiro"
-                    } else {
-                        "Janela aberta · verão"
-                    },
-                    if (window == null) PillTone.WARNING else PillTone.SUCCESS,
-                )
-                Text(
-                    if (window == null) {
-                        "Transferências e empréstimos abrem em janeiro e " +
-                            "de julho a 1º de setembro; agente livre " +
-                            "continua negociável."
-                    } else {
-                        "Propostas de transferência e empréstimo " +
-                            "aceitas agora."
-                    },
-                    style = PmType.meta,
-                    color = tokens.textSecondary.toComposeColor(),
-                    modifier = Modifier.weight(1f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (finances != null) {
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            eur(finances.transferBudgetEur),
-                            style = PmType.tableNumber,
-                            color = tokens.textPrimary.toComposeColor(),
-                        )
-                        Text(
-                            "orçamento de transferência",
-                            style = PmType.meta,
-                            color = tokens.textSecondary.toComposeColor(),
-                        )
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            signedEur(finances.wageMarginWeeklyEur),
-                            style = PmType.tableNumber,
-                            color = tokens.textPrimary.toComposeColor(),
-                        )
-                        Text(
-                            "margem salarial/semana",
-                            style = PmType.meta,
-                            color = tokens.textSecondary.toComposeColor(),
-                        )
+                Box(Modifier.width(230.dp)) {
+                    PmTextField("Buscar por nome", query) {
+                        query = it
                     }
                 }
             }
-        }
-        PmTabs(
-            labels = MarketTabPm.entries.map { entry ->
-                when (entry) {
-                    MarketTabPm.PROPOSALS ->
-                        "${entry.label} (${negotiations.size})"
-                    MarketTabPm.SHORTLIST ->
-                        "${entry.label} (${shortlistRows.size})"
-                    else -> entry.label
-                }
-            },
-            selectedIndex = tab.ordinal,
-            onSelect = { tab = MarketTabPm.entries[it] },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        when (tab) {
-            MarketTabPm.SEARCH, MarketTabPm.FREE_AGENTS -> {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Box(Modifier.weight(1f)) {
-                        PmTextField("Buscar por nome", query) { query = it }
-                    }
-                    ChipRow(
-                        options = MarketSortPm.entries,
-                        selected = sort,
-                        label = { it.label },
-                        onSelect = { sort = it },
-                    )
-                }
-                ChipRow(
-                    options = listOf<Position?>(null) + Position.entries,
-                    selected = position,
-                    label = { it?.labelPt ?: "Todas as posições" },
-                    onSelect = { position = it },
+            if (finances != null) {
+                Text(
+                    "Verba " + eur(finances.transferBudgetEur),
+                    style = PmType.bodyStrong,
+                    color = tokens.textPrimary.toComposeColor(),
+                    maxLines = 1,
                 )
-                Row(
-                    Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Column(Modifier.weight(1.35f)) {
+                Text(
+                    "Margem " +
+                        signedEur(finances.wageMarginWeeklyEur) +
+                        "/sem",
+                    style = PmType.bodyStrong,
+                    color = tokens.textPrimary.toComposeColor(),
+                    maxLines = 1,
+                )
+            }
+        }
+        // Lista a esquerda, detalhe do alvo a direita ocupando a
+        // altura toda sob o cabecalho (antes o detalhe dividia a
+        // altura com abas/busca/chips e ficava achatado).
+        Row(
+            Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(
+                Modifier.weight(1.35f).fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                PmTabs(
+                    labels = MarketTabPm.entries.map { entry ->
+                        when (entry) {
+                            MarketTabPm.PROPOSALS ->
+                                "${entry.label} (${negotiations.size})"
+                            MarketTabPm.SHORTLIST ->
+                                "${entry.label} (${shortlistRows.size})"
+                            else -> entry.label
+                        }
+                    },
+                    selectedIndex = tab.ordinal,
+                    onSelect = { tab = MarketTabPm.entries[it] },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                when (tab) {
+                    MarketTabPm.SEARCH, MarketTabPm.FREE_AGENTS -> {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement =
+                                Arrangement.spacedBy(10.dp),
+                        ) {
+                            Box(Modifier.weight(0.85f)) {
+                                ChipRow(
+                                    options = MarketSortPm.entries,
+                                    selected = sort,
+                                    label = { it.label },
+                                    onSelect = { sort = it },
+                                )
+                            }
+                            Box(
+                                Modifier
+                                    .width(1.dp)
+                                    .height(28.dp)
+                                    .background(
+                                        tokens.border.toComposeColor(),
+                                    ),
+                            )
+                            Box(Modifier.weight(1.15f)) {
+                                ChipRow(
+                                    options = listOf<Position?>(null) +
+                                        Position.entries,
+                                    selected = position,
+                                    label = {
+                                        it?.labelPt
+                                            ?: "Todas as posições"
+                                    },
+                                    onSelect = { position = it },
+                                )
+                            }
+                        }
                         Text(
                             "${visibleRows.size} jogador(es) · overall " +
                                 "exato; potencial só estimado pelo olheiro",
                             style = PmType.meta,
                             color = tokens.textSecondary.toComposeColor(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        Spacer(Modifier.height(6.dp))
                         if (visibleRows.isEmpty()) {
                             EmptyState(
                                 if (tab == MarketTabPm.FREE_AGENTS) {
@@ -563,6 +585,7 @@ fun MarketBoardScreen(holder: AppHolder) {
                             )
                         } else {
                             LazyColumn(
+                                Modifier.weight(1f),
                                 verticalArrangement =
                                     Arrangement.spacedBy(4.dp),
                             ) {
@@ -587,105 +610,117 @@ fun MarketBoardScreen(holder: AppHolder) {
                             }
                         }
                     }
-                    Box(Modifier.weight(1f).fillMaxHeight()) {
-                        if (selected == null) {
+                    MarketTabPm.PROPOSALS -> {
+                        // Resumo que vivia no painel lateral, agora
+                        // dentro da propria aba (sem duplicar a lista):
+                        // ativas e prazo mais curto; aceitar/
+                        // contrapropor/recusar/retirar continuam em
+                        // cada card abaixo.
+                        if (negotiations.isNotEmpty()) {
+                            val nearest = negotiations.minByOrNull {
+                                it.daysToExpiry
+                            }
+                            Text(
+                                "${negotiations.size} negociação(ões) " +
+                                    "ativa(s)" +
+                                    (nearest?.let {
+                                        " · prazo mais curto: " +
+                                            "${it.playerName ?: "Jogador"}" +
+                                            " · ${it.daysToExpiry} dia(s)"
+                                    } ?: ""),
+                                style = PmType.meta,
+                                color = tokens.textSecondary
+                                    .toComposeColor(),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (negotiations.isEmpty()) {
                             EmptyState(
-                                "Selecione um jogador para ver a " +
-                                    "estimativa do olheiro e propor.",
+                                "Nenhuma negociação ativa do seu clube. " +
+                                    "Faça uma proposta na aba Busca.",
                             )
                         } else {
-                            MarketTargetDetailPm(
-                                holder = holder,
-                                row = selected,
-                                referenceValueEur = referenceValue(
-                                    selected.public.playerId,
-                                ),
-                                canAct = clubId != null,
-                                onPropose = {
-                                    proposalTarget =
-                                        selected.public.playerId
-                                },
+                            LazyColumn(
+                                Modifier.weight(1f),
+                                verticalArrangement =
+                                    Arrangement.spacedBy(6.dp),
+                            ) {
+                                items(
+                                    negotiations,
+                                    key = { it.negotiationId },
+                                ) { row ->
+                                    NegotiationCardPm(
+                                        holder = holder,
+                                        row = row,
+                                        onCounter = {
+                                            counterTarget =
+                                                row.negotiationId
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    MarketTabPm.SHORTLIST -> {
+                        if (shortlistRows.isEmpty()) {
+                            EmptyState(
+                                "Shortlist vazia: marque alvos na Busca " +
+                                    "ou nos relatórios dos olheiros.",
                             )
+                        } else {
+                            LazyColumn(
+                                Modifier.weight(1f),
+                                verticalArrangement =
+                                    Arrangement.spacedBy(4.dp),
+                            ) {
+                                items(
+                                    shortlistRows.sortedWith(
+                                        compareBy<ComparisonRow> {
+                                            it.shortlistPriority ?: 99
+                                        }.thenByDescending { it.score },
+                                    ),
+                                    key = { it.playerId.value },
+                                ) { row ->
+                                    ComparisonRowPm(
+                                        holder = holder,
+                                        row = row,
+                                        clubName = searchRows.firstOrNull {
+                                            it.public.playerId == row.playerId
+                                        }?.public?.clubName,
+                                        canAct = clubId != null,
+                                        onPropose = {
+                                            proposalTarget = row.playerId
+                                        },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
-            MarketTabPm.PROPOSALS -> {
-                // Resumo que vivia no painel lateral, agora dentro da
-                // própria aba (sem duplicar a lista): ativas e prazo
-                // mais curto; aceitar/contrapropor/recusar/retirar
-                // continuam em cada card abaixo.
-                if (negotiations.isNotEmpty()) {
-                    val nearest = negotiations.minByOrNull {
-                        it.daysToExpiry
-                    }
-                    Text(
-                        "${negotiations.size} negociação(ões) ativa(s)" +
-                            (nearest?.let {
-                                " · prazo mais curto: " +
-                                    "${it.playerName ?: "Jogador"} · " +
-                                    "${it.daysToExpiry} dia(s)"
-                            } ?: ""),
-                        style = PmType.meta,
-                        color = tokens.textSecondary.toComposeColor(),
-                    )
-                }
-                if (negotiations.isEmpty()) {
-                    EmptyState(
-                        "Nenhuma negociação ativa do seu clube. Faça " +
-                            "uma proposta na aba Busca.",
-                    )
-                } else {
-                    LazyColumn(
-                        Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        items(
-                            negotiations,
-                            key = { it.negotiationId },
-                        ) { row ->
-                            NegotiationCardPm(
-                                holder = holder,
-                                row = row,
-                                onCounter = {
-                                    counterTarget = row.negotiationId
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-            MarketTabPm.SHORTLIST -> {
-                if (shortlistRows.isEmpty()) {
-                    EmptyState(
-                        "Shortlist vazia: marque alvos na Busca ou nos " +
-                            "relatórios dos olheiros.",
-                    )
-                } else {
-                    LazyColumn(
-                        Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        items(
-                            shortlistRows.sortedWith(
-                                compareBy<ComparisonRow> {
-                                    it.shortlistPriority ?: 99
-                                }.thenByDescending { it.score },
+            if (tab == MarketTabPm.SEARCH ||
+                tab == MarketTabPm.FREE_AGENTS
+            ) {
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    if (selected == null) {
+                        EmptyState(
+                            "Selecione um jogador para ver a " +
+                                "estimativa do olheiro e propor.",
+                        )
+                    } else {
+                        MarketTargetDetailPm(
+                            holder = holder,
+                            row = selected,
+                            referenceValueEur = referenceValue(
+                                selected.public.playerId,
                             ),
-                            key = { it.playerId.value },
-                        ) { row ->
-                            ComparisonRowPm(
-                                holder = holder,
-                                row = row,
-                                clubName = searchRows.firstOrNull {
-                                    it.public.playerId == row.playerId
-                                }?.public?.clubName,
-                                canAct = clubId != null,
-                                onPropose = {
-                                    proposalTarget = row.playerId
-                                },
-                            )
-                        }
+                            canAct = clubId != null,
+                            onPropose = {
+                                proposalTarget =
+                                    selected.public.playerId
+                            },
+                        )
                     }
                 }
             }
@@ -787,7 +822,7 @@ private fun MarketPlayerRowPm(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 60.dp)
+            .heightIn(min = 52.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(
                 if (selected) {
@@ -806,7 +841,7 @@ private fun MarketPlayerRowPm(
                 RoundedCornerShape(10.dp),
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
             .semantics {
                 contentDescription = "${public.name}, " +
                     "${public.position.labelPt}, overall ${public.overall}"
@@ -814,7 +849,11 @@ private fun MarketPlayerRowPm(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        InitialsAvatar(public.name, 44.dp)
+        GeneratedMiniface(
+            public.name,
+            40.dp,
+            clubColor = clubPrimaryColor(holder, public.clubId),
+        )
         Column(Modifier.weight(1f)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -828,7 +867,7 @@ private fun MarketPlayerRowPm(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                PmPill(public.position.labelPt, positionTone(public.position))
+                PositionChipPm(public.position)
                 if (row.onShortlist) PmPill("Shortlist", PillTone.ACCENT)
             }
             Row(
@@ -864,24 +903,13 @@ private fun MarketPlayerRowPm(
                     color = tokens.textPrimary.toComposeColor(),
                 )
                 Text(
-                    "valor de referência",
+                    "valor ref.",
                     style = PmType.meta,
                     color = tokens.textSecondary.toComposeColor(),
                 )
             }
         }
-        Column(horizontalAlignment = Alignment.End) {
-            Text(
-                public.overall.toString(),
-                style = PmType.bigNumber,
-                color = tokens.textPrimary.toComposeColor(),
-            )
-            Text(
-                "OVR exato",
-                style = PmType.meta,
-                color = tokens.textSecondary.toComposeColor(),
-            )
-        }
+        OvrSealPm(public.overall)
     }
 }
 
@@ -897,22 +925,26 @@ private fun MarketTargetDetailPm(
     val tokens = LocalTokens.current
     val public = row.public
     val clubId = holder.userClubId
-    GlassSurface(modifier = Modifier.fillMaxSize(), contentPadding = 14.dp) {
+    GlassSurface(modifier = Modifier.fillMaxSize(), contentPadding = 12.dp) {
         Column(
             modifier = Modifier.verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                InitialsAvatar(public.name, 64.dp)
+                GeneratedMiniface(
+                    public.name,
+                    52.dp,
+                    clubColor = clubPrimaryColor(holder, public.clubId),
+                )
                 Column(Modifier.weight(1f)) {
                     Text(
                         public.name,
                         style = PmType.blockTitle,
                         color = tokens.textPrimary.toComposeColor(),
-                        maxLines = 2,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
@@ -927,6 +959,8 @@ private fun MarketTargetDetailPm(
                             public.nationalityCode,
                         style = PmType.meta,
                         color = tokens.textSecondary.toComposeColor(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -937,28 +971,19 @@ private fun MarketTargetDetailPm(
                             primaryColor = clubPrimaryColor(
                                 holder, public.clubId,
                             ),
-                            size = 22.dp,
+                            size = 20.dp,
                             modifier = Modifier,
                         )
                         Text(
                             public.clubName ?: "Agente livre",
                             style = PmType.body,
                             color = tokens.textPrimary.toComposeColor(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        public.overall.toString(),
-                        style = PmType.display,
-                        color = tokens.textPrimary.toComposeColor(),
-                    )
-                    Text(
-                        "OVR exato",
-                        style = PmType.meta,
-                        color = tokens.textSecondary.toComposeColor(),
-                    )
-                }
+                OvrSealPm(public.overall)
             }
             if (referenceValueEur != null) {
                 DetailLine(
@@ -980,35 +1005,19 @@ private fun MarketTargetDetailPm(
                     range = estimate.estimatedPotential,
                     overallMarker = public.overall,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    GaugeBar(
-                        label = "Confiança do olheiro",
-                        fraction = estimate.confidence / 100f,
-                        valueLabel = estimate.confidence.toString(),
-                        modifier = Modifier.weight(1f),
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PmPill(
+                        "confiança ${estimate.confidence}",
+                        PillTone.ACCENT,
                     )
-                    GaugeBar(
-                        label = "Encaixe no preset",
-                        fraction = estimate.presetFit / 100f,
-                        valueLabel = estimate.presetFit.toString(),
-                        modifier = Modifier.weight(1f),
+                    PmPill("encaixe ${estimate.presetFit}")
+                    PmPill(
+                        "${estimate.observations} observação(ões)",
                     )
                 }
-                Text(
-                    "${estimate.observations} observação(ões) · " +
-                        "conhecimento ${estimate.knowledgeMilli}/1000. " +
-                        "Atributos abaixo são faixas estimadas, não a " +
-                        "verdade do jogador.",
-                    style = PmType.meta,
-                    color = tokens.textSecondary.toComposeColor(),
-                )
-                estimate.estimatedAttributes.entries
-                    .sortedByDescending { it.value.midpoint }
-                    .take(8)
-                    .forEach { (key, range) ->
-                        EstimateRangeBar(attributePt(key), range)
-                    }
             }
+            // Acoes antes dos atributos: a decisao fica visivel sem
+            // rolagem; as faixas estimadas rolam abaixo.
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PrimaryButton(
                     "Fazer proposta",
@@ -1044,7 +1053,7 @@ private fun MarketTargetDetailPm(
                         )
                     }
                 }
-                SecondaryButton("Perfil completo") {
+                SecondaryButton("Perfil") {
                     holder.fullProfilePlayerId = public.playerId
                 }
             }
@@ -1055,6 +1064,36 @@ private fun MarketTargetDetailPm(
                     style = PmType.meta,
                     color = tokens.warning.toComposeColor(),
                 )
+            }
+            if (estimate != null) {
+                Text(
+                    "Atributos em faixas estimadas (conhecimento " +
+                        "${estimate.knowledgeMilli}/1000), não a " +
+                        "verdade do jogador.",
+                    style = PmType.meta,
+                    color = tokens.textSecondary.toComposeColor(),
+                )
+                estimate.estimatedAttributes.entries
+                    .sortedByDescending { it.value.midpoint }
+                    .take(8)
+                    .chunked(2)
+                    .forEach { pair ->
+                        Row(
+                            horizontalArrangement =
+                                Arrangement.spacedBy(12.dp),
+                        ) {
+                            pair.forEach { (key, range) ->
+                                EstimateRangeBar(
+                                    attributePt(key),
+                                    range,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            if (pair.size == 1) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
             }
         }
     }
@@ -1074,7 +1113,7 @@ private fun NegotiationCardPm(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            InitialsAvatar(row.playerName, 44.dp)
+            GeneratedMiniface(row.playerName ?: "Jogador", 40.dp)
             Column(Modifier.weight(1f)) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1118,21 +1157,13 @@ private fun NegotiationCardPm(
                         },
                     style = PmType.meta,
                     color = tokens.textSecondary.toComposeColor(),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (row.playerOverall != null) {
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        row.playerOverall.toString(),
-                        style = PmType.bigNumber,
-                        color = tokens.textPrimary.toComposeColor(),
-                    )
-                    Text(
-                        "OVR exato",
-                        style = PmType.meta,
-                        color = tokens.textSecondary.toComposeColor(),
-                    )
-                }
+            val playerOverall = row.playerOverall
+            if (playerOverall != null) {
+                OvrSealPm(playerOverall)
             }
         }
         val open = row.status == NegotiationStatus.OPEN ||
@@ -1224,7 +1255,11 @@ private fun ComparisonRowPm(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            InitialsAvatar(row.name, 44.dp)
+            GeneratedMiniface(
+                row.name,
+                40.dp,
+                clubColor = clubPrimaryColor(holder, row.clubId),
+            )
             Column(Modifier.weight(1f)) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1237,7 +1272,7 @@ private fun ComparisonRowPm(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    PmPill(row.position.labelPt, positionTone(row.position))
+                    PositionChipPm(row.position)
                     PmPill(
                         "prioridade ${row.shortlistPriority ?: "—"}",
                         PillTone.ACCENT,
@@ -1256,6 +1291,8 @@ private fun ComparisonRowPm(
                         "${row.observations} observação(ões)",
                     style = PmType.meta,
                     color = tokens.textSecondary.toComposeColor(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 EstimateRangeBar(
                     label = "Potencial estimado",
@@ -1263,18 +1300,7 @@ private fun ComparisonRowPm(
                     overallMarker = row.overall,
                 )
             }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    row.overall.toString(),
-                    style = PmType.bigNumber,
-                    color = tokens.textPrimary.toComposeColor(),
-                )
-                Text(
-                    "OVR exato",
-                    style = PmType.meta,
-                    color = tokens.textSecondary.toComposeColor(),
-                )
-            }
+            OvrSealPm(row.overall)
         }
         if (canAct && clubId != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1435,155 +1461,205 @@ private fun ProposalStagedDialog(
             onSelect = { step = it },
             modifier = Modifier.fillMaxWidth(),
         )
+        // Etapas em duas colunas (horizontal): cada etapa cabe no
+        // dialogo de 400dp sem rolagem, botoes sempre visiveis.
         when (step) {
             0 -> {
-                if (fixedKind == null) {
-                    ChipRow(
-                        options = if (freeAgent) {
-                            listOf(NegotiationKind.FREE_AGENT)
-                        } else {
-                            listOf(
-                                NegotiationKind.TRANSFER,
-                                NegotiationKind.LOAN,
-                            )
-                        },
-                        selected = kind,
-                        label = { negotiationKindPt(it) },
-                        onSelect = { kind = it },
-                    )
-                } else {
-                    PmPill(negotiationKindPt(kind), PillTone.ACCENT)
-                }
-                if (kind == NegotiationKind.FREE_AGENT) {
-                    Text(
-                        "Agente livre: sem taxa ao clube anterior. " +
-                            "Luvas, salário e anos ficam na etapa do " +
-                            "contrato.",
-                        style = PmType.body,
-                        color = tokens.textSecondary.toComposeColor(),
-                    )
-                } else {
-                    if (referenceValueEur != null &&
-                        referenceValueEur > 0L
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Column(
+                        Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text(
-                            "Valor de referência (base): " +
-                                eur(referenceValueEur),
-                            style = PmType.meta,
-                            color = tokens.textSecondary.toComposeColor(),
-                        )
-                        ChipRow(
-                            options = listOf(80, 100, 120, 150),
-                            selected = null,
-                            label = { "$it% do valor" },
-                            onSelect = { percent ->
-                                feeText = (referenceValueEur * percent /
-                                    100L).toString()
-                            },
-                        )
-                    }
-                    PmTextField(
-                        if (kind == NegotiationKind.LOAN) {
-                            "Taxa de empréstimo (€)"
-                        } else {
-                            "Taxa de transferência (€)"
-                        },
-                        feeText,
-                        numeric = true,
-                    ) { feeText = it.filter { ch -> ch.isDigit() } }
-                    StepperField(
-                        label = "Parcelas anuais depois da entrada",
-                        valueText = installments.toString(),
-                        onMinus = {
-                            installments =
-                                (installments - 1).coerceAtLeast(0)
-                        },
-                        onPlus = {
-                            installments =
-                                (installments + 1).coerceAtMost(4)
-                        },
-                    )
-                    if (installments > 0) {
-                        ChipRow(
-                            options = listOf(25, 50, 75),
-                            selected = upfrontPercent,
-                            label = { "Entrada de $it%" },
-                            onSelect = { upfrontPercent = it },
-                        )
-                        Text(
-                            "Entrada ${eur(upfrontEur)} agora + " +
-                                "$installments parcela(s) anual(is) de " +
-                                "${eur(installmentEur)}.",
-                            style = PmType.meta,
-                            color = tokens.textSecondary.toComposeColor(),
-                        )
-                    }
-                    if (kind == NegotiationKind.TRANSFER) {
-                        StepperField(
-                            label = "Venda futura ao clube vendedor (%)",
-                            valueText = "$sellOn%",
-                            onMinus = {
-                                sellOn = (sellOn - 5).coerceAtLeast(0)
-                            },
-                            onPlus = {
-                                sellOn = (sellOn + 5).coerceAtMost(50)
-                            },
-                        )
-                    }
-                    if (kind == NegotiationKind.LOAN) {
-                        StepperField(
-                            label = "Salário pago por você (%)",
-                            valueText = "$loanShare%",
-                            onMinus = {
-                                loanShare =
-                                    (loanShare - 10).coerceAtLeast(0)
-                            },
-                            onPlus = {
-                                loanShare =
-                                    (loanShare + 10).coerceAtMost(100)
-                            },
-                        )
-                        PmTextField(
-                            "Opção de compra (€, vazio = sem opção)",
-                            buyOptionText,
-                            numeric = true,
-                        ) {
-                            buyOptionText =
-                                it.filter { ch -> ch.isDigit() }
-                        }
-                        ChipRow(
-                            options = listOf(false, true),
-                            selected = recall,
-                            label = {
-                                if (it) {
-                                    "Clube pode pedir retorno"
+                        if (fixedKind == null) {
+                            ChipRow(
+                                options = if (freeAgent) {
+                                    listOf(NegotiationKind.FREE_AGENT)
                                 } else {
-                                    "Sem retorno antecipado"
+                                    listOf(
+                                        NegotiationKind.TRANSFER,
+                                        NegotiationKind.LOAN,
+                                    )
+                                },
+                                selected = kind,
+                                label = { negotiationKindPt(it) },
+                                onSelect = { kind = it },
+                            )
+                        } else {
+                            PmPill(negotiationKindPt(kind), PillTone.ACCENT)
+                        }
+                        if (kind == NegotiationKind.FREE_AGENT) {
+                            Text(
+                                "Agente livre: sem taxa ao clube " +
+                                    "anterior. Luvas, salário e anos " +
+                                    "ficam na etapa do contrato.",
+                                style = PmType.body,
+                                color = tokens.textSecondary
+                                    .toComposeColor(),
+                            )
+                        } else {
+                            if (referenceValueEur != null &&
+                                referenceValueEur > 0L
+                            ) {
+                                Text(
+                                    "Valor de referência (base): " +
+                                        eur(referenceValueEur),
+                                    style = PmType.meta,
+                                    color = tokens.textSecondary
+                                        .toComposeColor(),
+                                )
+                                ChipRow(
+                                    options = listOf(80, 100, 120, 150),
+                                    selected = null,
+                                    label = { "$it% do valor" },
+                                    onSelect = { percent ->
+                                        feeText = (referenceValueEur *
+                                            percent / 100L).toString()
+                                    },
+                                )
+                            }
+                            PmTextField(
+                                if (kind == NegotiationKind.LOAN) {
+                                    "Taxa de empréstimo (€)"
+                                } else {
+                                    "Taxa de transferência (€)"
+                                },
+                                feeText,
+                                numeric = true,
+                            ) {
+                                feeText = it.filter { ch -> ch.isDigit() }
+                            }
+                        }
+                    }
+                    if (kind != NegotiationKind.FREE_AGENT) {
+                        Column(
+                            Modifier.weight(1f),
+                            verticalArrangement =
+                                Arrangement.spacedBy(10.dp),
+                        ) {
+                            StepperField(
+                                label = "Parcelas anuais depois da entrada",
+                                valueText = installments.toString(),
+                                onMinus = {
+                                    installments =
+                                        (installments - 1).coerceAtLeast(0)
+                                },
+                                onPlus = {
+                                    installments =
+                                        (installments + 1).coerceAtMost(4)
+                                },
+                            )
+                            if (installments > 0) {
+                                ChipRow(
+                                    options = listOf(25, 50, 75),
+                                    selected = upfrontPercent,
+                                    label = { "Entrada de $it%" },
+                                    onSelect = { upfrontPercent = it },
+                                )
+                                Text(
+                                    "Entrada ${eur(upfrontEur)} agora + " +
+                                        "$installments parcela(s) " +
+                                        "anual(is) de " +
+                                        "${eur(installmentEur)}.",
+                                    style = PmType.meta,
+                                    color = tokens.textSecondary
+                                        .toComposeColor(),
+                                )
+                            }
+                            if (kind == NegotiationKind.TRANSFER) {
+                                StepperField(
+                                    label = "Venda futura ao clube " +
+                                        "vendedor (%)",
+                                    valueText = "$sellOn%",
+                                    onMinus = {
+                                        sellOn =
+                                            (sellOn - 5).coerceAtLeast(0)
+                                    },
+                                    onPlus = {
+                                        sellOn =
+                                            (sellOn + 5).coerceAtMost(50)
+                                    },
+                                )
+                            }
+                            if (kind == NegotiationKind.LOAN) {
+                                StepperField(
+                                    label = "Salário pago por você (%)",
+                                    valueText = "$loanShare%",
+                                    onMinus = {
+                                        loanShare = (loanShare - 10)
+                                            .coerceAtLeast(0)
+                                    },
+                                    onPlus = {
+                                        loanShare = (loanShare + 10)
+                                            .coerceAtMost(100)
+                                    },
+                                )
+                                PmTextField(
+                                    "Opção de compra (€, vazio = " +
+                                        "sem opção)",
+                                    buyOptionText,
+                                    numeric = true,
+                                ) {
+                                    buyOptionText =
+                                        it.filter { ch -> ch.isDigit() }
                                 }
-                            },
-                            onSelect = { recall = it },
-                        )
+                                ChipRow(
+                                    options = listOf(false, true),
+                                    selected = recall,
+                                    label = {
+                                        if (it) {
+                                            "Clube pode pedir retorno"
+                                        } else {
+                                            "Sem retorno antecipado"
+                                        }
+                                    },
+                                    onSelect = { recall = it },
+                                )
+                            }
+                        }
                     }
                 }
             }
             1 -> {
-                PmTextField("Salário semanal (€)", wageText, numeric = true) {
-                    wageText = it.filter { ch -> ch.isDigit() }
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Column(
+                        Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        PmTextField(
+                            "Salário semanal (€)",
+                            wageText,
+                            numeric = true,
+                        ) {
+                            wageText = it.filter { ch -> ch.isDigit() }
+                        }
+                        StepperField(
+                            label = "Anos de contrato",
+                            valueText = years.toString(),
+                            onMinus = {
+                                years = (years - 1).coerceAtLeast(1)
+                            },
+                            onPlus = {
+                                years = (years + 1).coerceAtMost(5)
+                            },
+                        )
+                    }
+                    Column(
+                        Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        PmTextField("Luvas (€)", bonusText, numeric = true) {
+                            bonusText = it.filter { ch -> ch.isDigit() }
+                        }
+                        PmTextField(
+                            "Cláusula de rescisão (€, vazio = " +
+                                "sem cláusula)",
+                            clauseText,
+                            numeric = true,
+                        ) {
+                            clauseText = it.filter { ch -> ch.isDigit() }
+                        }
+                    }
                 }
-                StepperField(
-                    label = "Anos de contrato",
-                    valueText = years.toString(),
-                    onMinus = { years = (years - 1).coerceAtLeast(1) },
-                    onPlus = { years = (years + 1).coerceAtMost(5) },
-                )
-                PmTextField("Luvas (€)", bonusText, numeric = true) {
-                    bonusText = it.filter { ch -> ch.isDigit() }
-                }
-                PmTextField(
-                    "Cláusula de rescisão (€, vazio = sem cláusula)",
-                    clauseText,
-                    numeric = true,
-                ) { clauseText = it.filter { ch -> ch.isDigit() } }
                 Text(
                     "Salário do contrato inteiro: " +
                         eur(wage * 52L * years) +
@@ -1780,13 +1856,6 @@ fun ScoutingBoardScreen(holder: AppHolder) {
                 enabled = !holder.isBusy && clubId != null,
             ) { hireOpen = true }
         }
-        Text(
-            "Overall é exato e sempre visível. Potencial e atributos " +
-                "são faixas estimadas: quanto melhor o olheiro e mais " +
-                "observações, mais estreita a faixa e maior a confiança.",
-            style = PmType.meta,
-            color = tokens.textSecondary.toComposeColor(),
-        )
         PmTabs(
             labels = ScoutTabPm.entries.map { it.label },
             selectedIndex = tab.ordinal,
@@ -1919,6 +1988,9 @@ fun ScoutingBoardScreen(holder: AppHolder) {
                                             style = PmType.meta,
                                             color = tokens.textSecondary
                                                 .toComposeColor(),
+                                            maxLines = 1,
+                                            overflow =
+                                                TextOverflow.Ellipsis,
                                         )
                                     }
                                     if (!mission.completed &&
@@ -1971,27 +2043,6 @@ fun ScoutingBoardScreen(holder: AppHolder) {
                 }
             }
             ScoutTabPm.REPORTS -> {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    ChipRow(
-                        options = listOf<ScoutRecommendation?>(null) +
-                            ScoutRecommendation.entries,
-                        selected = reportFilter,
-                        label = {
-                            it?.let { rec -> recommendationPt(rec) }
-                                ?: "Todas"
-                        },
-                        onSelect = { reportFilter = it },
-                    )
-                    ChipRow(
-                        options = ReportSortPm.entries,
-                        selected = reportSort,
-                        label = { it.label },
-                        onSelect = { reportSort = it },
-                    )
-                }
                 val visibleReports = reports
                     .filter {
                         reportFilter == null ||
@@ -2011,7 +2062,46 @@ fun ScoutingBoardScreen(holder: AppHolder) {
                     Modifier.weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Column(Modifier.weight(1.2f)) {
+                    Column(
+                        Modifier.weight(1.2f).fillMaxHeight(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement =
+                                Arrangement.spacedBy(10.dp),
+                        ) {
+                            Box(Modifier.weight(1.2f)) {
+                                ChipRow(
+                                    options =
+                                        listOf<ScoutRecommendation?>(null) +
+                                            ScoutRecommendation.entries,
+                                    selected = reportFilter,
+                                    label = {
+                                        it?.let { rec ->
+                                            recommendationPt(rec)
+                                        } ?: "Todas"
+                                    },
+                                    onSelect = { reportFilter = it },
+                                )
+                            }
+                            Box(
+                                Modifier
+                                    .width(1.dp)
+                                    .height(28.dp)
+                                    .background(
+                                        tokens.border.toComposeColor(),
+                                    ),
+                            )
+                            Box(Modifier.weight(1f)) {
+                                ChipRow(
+                                    options = ReportSortPm.entries,
+                                    selected = reportSort,
+                                    label = { it.label },
+                                    onSelect = { reportSort = it },
+                                )
+                            }
+                        }
                         if (visibleReports.isEmpty()) {
                             EmptyState(
                                 "Nenhum relatório com esse filtro. " +
@@ -2020,6 +2110,7 @@ fun ScoutingBoardScreen(holder: AppHolder) {
                             )
                         } else {
                             LazyColumn(
+                                Modifier.weight(1f),
                                 verticalArrangement =
                                     Arrangement.spacedBy(4.dp),
                             ) {
@@ -2197,7 +2288,7 @@ private fun ScoutCardPm(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            InitialsAvatar(scout.name, 52.dp)
+            InitialsAvatar(scout.name, 44.dp)
             Column(Modifier.weight(1f)) {
                 Text(
                     scout.name,
@@ -2236,11 +2327,6 @@ private fun ScoutCardPm(
                 )
             }
         }
-        GaugeBar(
-            label = "Qualidade de observação",
-            fraction = scout.level / 5f,
-            valueLabel = "${scout.level}/5",
-        )
         Text(
             "Contrato até ${scout.contractUntilSeasonYear} · " +
                 "${eur(scout.weeklyWageEur)}/semana" +
@@ -2252,6 +2338,8 @@ private fun ScoutCardPm(
                 } ?: " · sem missão ativa"),
             style = PmType.meta,
             color = tokens.textSecondary.toComposeColor(),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
         )
         if (canAct) {
             Row(
@@ -2288,7 +2376,7 @@ private fun ReportRowPm(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 60.dp)
+            .heightIn(min = 52.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(
                 if (selected) {
@@ -2307,11 +2395,11 @@ private fun ReportRowPm(
                 RoundedCornerShape(10.dp),
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        InitialsAvatar(report.playerName, 44.dp)
+        GeneratedMiniface(report.playerName ?: "Jogador", 40.dp)
         Column(Modifier.weight(1f)) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -2324,9 +2412,7 @@ private fun ReportRowPm(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                report.position?.let {
-                    PmPill(it.labelPt, positionTone(it))
-                }
+                report.position?.let { PositionChipPm(it) }
                 PmPill(
                     recommendationPt(report.recommendation),
                     recommendationTone(report.recommendation),
@@ -2343,18 +2429,7 @@ private fun ReportRowPm(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Column(horizontalAlignment = Alignment.End) {
-            Text(
-                report.overall.toString(),
-                style = PmType.bigNumber,
-                color = tokens.textPrimary.toComposeColor(),
-            )
-            Text(
-                "OVR exato",
-                style = PmType.meta,
-                color = tokens.textSecondary.toComposeColor(),
-            )
-        }
+        OvrSealPm(report.overall)
     }
 }
 
@@ -2367,28 +2442,29 @@ private fun ReportDetailPm(
 ) {
     val tokens = LocalTokens.current
     val clubId = holder.userClubId
-    GlassSurface(modifier = Modifier.fillMaxSize(), contentPadding = 14.dp) {
+    GlassSurface(modifier = Modifier.fillMaxSize(), contentPadding = 12.dp) {
         Column(
             modifier = Modifier.verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                InitialsAvatar(report.playerName, 64.dp)
+                GeneratedMiniface(
+                    report.playerName ?: "Jogador",
+                    52.dp,
+                )
                 Column(Modifier.weight(1f)) {
                     Text(
                         report.playerName ?: "Jogador",
                         style = PmType.blockTitle,
                         color = tokens.textPrimary.toComposeColor(),
-                        maxLines = 2,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        report.position?.let {
-                            PmPill(it.labelPt, positionTone(it))
-                        }
+                        report.position?.let { PositionChipPm(it) }
                         PmPill(
                             recommendationPt(report.recommendation),
                             recommendationTone(report.recommendation),
@@ -2401,24 +2477,15 @@ private fun ReportDetailPm(
                         color = tokens.textSecondary.toComposeColor(),
                     )
                 }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        report.overall.toString(),
-                        style = PmType.display,
-                        color = tokens.textPrimary.toComposeColor(),
-                    )
-                    Text(
-                        "OVR exato",
-                        style = PmType.meta,
-                        color = tokens.textSecondary.toComposeColor(),
-                    )
-                }
+                OvrSealPm(report.overall)
             }
             if (report.summary.isNotBlank()) {
                 Text(
                     report.summary,
                     style = PmType.body,
                     color = tokens.textPrimary.toComposeColor(),
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             EstimateRangeBar(
@@ -2426,38 +2493,16 @@ private fun ReportDetailPm(
                 range = report.estimatedPotential,
                 overallMarker = report.overall,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                GaugeBar(
-                    label = "Confiança",
-                    fraction = report.confidence / 100f,
-                    valueLabel = report.confidence.toString(),
-                    modifier = Modifier.weight(1f),
-                )
-                GaugeBar(
-                    label = "Encaixe no preset",
-                    fraction = report.presetFit / 100f,
-                    valueLabel = report.presetFit.toString(),
-                    modifier = Modifier.weight(1f),
-                )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                PmPill("confiança ${report.confidence}", PillTone.ACCENT)
+                PmPill("encaixe ${report.presetFit}")
             }
-            Text(
-                "Atributos são faixas estimadas pelo olheiro — a " +
-                    "largura da faixa é a incerteza. Mais observações " +
-                    "estreitam a faixa.",
-                style = PmType.meta,
-                color = tokens.textSecondary.toComposeColor(),
-            )
-            report.estimatedAttributes.entries
-                .sortedByDescending { it.value.midpoint }
-                .forEach { (key, range) ->
-                    EstimateRangeBar(attributePt(key), range)
-                }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PrimaryButton(
                     if (onShortlist) {
                         "Tirar da shortlist"
                     } else {
-                        "Adicionar à shortlist"
+                        "Shortlist"
                     },
                     enabled = !holder.isBusy && canAct && clubId != null,
                 ) {
@@ -2483,10 +2528,38 @@ private fun ReportDetailPm(
                         )
                     }
                 }
-                SecondaryButton("Perfil completo") {
+                SecondaryButton("Perfil") {
                     holder.fullProfilePlayerId = report.playerId
                 }
             }
+            Text(
+                "Atributos são faixas estimadas pelo olheiro — a " +
+                    "largura da faixa é a incerteza. Mais observações " +
+                    "estreitam a faixa.",
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+            )
+            report.estimatedAttributes.entries
+                .sortedByDescending { it.value.midpoint }
+                .take(8)
+                .chunked(2)
+                .forEach { pair ->
+                    Row(
+                        horizontalArrangement =
+                            Arrangement.spacedBy(12.dp),
+                    ) {
+                        pair.forEach { (key, range) ->
+                            EstimateRangeBar(
+                                attributePt(key),
+                                range,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (pair.size == 1) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
         }
     }
 }
@@ -2503,50 +2576,63 @@ private fun HireScoutDialogPm(
     var region by remember { mutableStateOf("WORLD") }
     var years by remember { mutableStateOf(2) }
     WideDialog(title = "Contratar olheiro", onDismiss = onDismiss) {
-        PmTextField("Nome do olheiro", name) { name = it }
-        StepperField(
-            "Nível (1–5)", level.toString(),
-            onMinus = { level = (level - 1).coerceAtLeast(1) },
-            onPlus = { level = (level + 1).coerceAtMost(5) },
-        )
-        GaugeBar(
-            label = "Qualidade de observação",
-            fraction = level / 5f,
-            valueLabel = "$level/5",
-        )
-        Text(
-            "Nível maior observa com faixas mais estreitas e " +
-                "confiança mais alta — e custa mais por semana.",
-            style = PmType.meta,
-            color = tokens.textSecondary.toComposeColor(),
-        )
-        Text(
-            "Especialidade",
-            style = PmType.meta,
-            color = tokens.textSecondary.toComposeColor(),
-        )
-        ChipRow(
-            options = ScoutSpecialty.entries,
-            selected = specialty,
-            label = { scoutSpecialtyPt(it) },
-            onSelect = { specialty = it },
-        )
-        Text(
-            "Região de atuação",
-            style = PmType.meta,
-            color = tokens.textSecondary.toComposeColor(),
-        )
-        ChipRow(
-            options = scoutRegionsPm,
-            selected = region,
-            label = { regionPt(it) },
-            onSelect = { region = it },
-        )
-        StepperField(
-            "Anos de contrato", years.toString(),
-            onMinus = { years = (years - 1).coerceAtLeast(1) },
-            onPlus = { years = (years + 1).coerceAtMost(5) },
-        )
+        // Duas colunas: cabe no dialogo horizontal sem rolagem.
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                PmTextField("Nome do olheiro", name) { name = it }
+                StepperField(
+                    "Nível (1–5)", level.toString(),
+                    onMinus = { level = (level - 1).coerceAtLeast(1) },
+                    onPlus = { level = (level + 1).coerceAtMost(5) },
+                )
+                GaugeBar(
+                    label = "Qualidade de observação",
+                    fraction = level / 5f,
+                    valueLabel = "$level/5",
+                )
+                Text(
+                    "Nível maior observa com faixas mais estreitas e " +
+                        "confiança mais alta — e custa mais por semana.",
+                    style = PmType.meta,
+                    color = tokens.textSecondary.toComposeColor(),
+                )
+            }
+            Column(
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    "Especialidade",
+                    style = PmType.meta,
+                    color = tokens.textSecondary.toComposeColor(),
+                )
+                ChipRow(
+                    options = ScoutSpecialty.entries,
+                    selected = specialty,
+                    label = { scoutSpecialtyPt(it) },
+                    onSelect = { specialty = it },
+                )
+                Text(
+                    "Região de atuação",
+                    style = PmType.meta,
+                    color = tokens.textSecondary.toComposeColor(),
+                )
+                ChipRow(
+                    options = scoutRegionsPm,
+                    selected = region,
+                    label = { regionPt(it) },
+                    onSelect = { region = it },
+                )
+                StepperField(
+                    "Anos de contrato", years.toString(),
+                    onMinus = { years = (years - 1).coerceAtLeast(1) },
+                    onPlus = { years = (years + 1).coerceAtMost(5) },
+                )
+            }
+        }
         Text(
             "Salário estimado: " +
                 eur(
@@ -2587,52 +2673,69 @@ private fun MissionDialogPm(
         title = "Nova missão · $scoutName",
         onDismiss = onDismiss,
     ) {
-        Text(
-            "Região observada",
-            style = PmType.meta,
-            color = tokens.textSecondary.toComposeColor(),
-        )
-        ChipRow(
-            options = scoutRegionsPm,
-            selected = region,
-            label = { regionPt(it) },
-            onSelect = { region = it },
-        )
-        Text(
-            "Posição procurada (opcional)",
-            style = PmType.meta,
-            color = tokens.textSecondary.toComposeColor(),
-        )
-        ChipRow(
-            options = listOf<Position?>(null) + Position.entries,
-            selected = position,
-            label = { it?.labelPt ?: "Qualquer" },
-            onSelect = { position = it },
-        )
-        Text(
-            "Especialidade aplicada",
-            style = PmType.meta,
-            color = tokens.textSecondary.toComposeColor(),
-        )
-        ChipRow(
-            options = ScoutSpecialty.entries,
-            selected = specialty,
-            label = { scoutSpecialtyPt(it) },
-            onSelect = { specialty = it },
-        )
-        ChipRow(
-            options = listOf(7, 14, 28, 42),
-            selected = days,
-            label = { "$it dias" },
-            onSelect = { days = it },
-        )
-        Text(
-            "Missão mais longa observa mais alvos e estreita as " +
-                "faixas; o relatório chega ao fim da missão e o " +
-                "conhecimento fica guardado no clube.",
-            style = PmType.meta,
-            color = tokens.textSecondary.toComposeColor(),
-        )
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    "Região observada",
+                    style = PmType.meta,
+                    color = tokens.textSecondary.toComposeColor(),
+                )
+                ChipRow(
+                    options = scoutRegionsPm,
+                    selected = region,
+                    label = { regionPt(it) },
+                    onSelect = { region = it },
+                )
+                Text(
+                    "Posição procurada (opcional)",
+                    style = PmType.meta,
+                    color = tokens.textSecondary.toComposeColor(),
+                )
+                ChipRow(
+                    options = listOf<Position?>(null) + Position.entries,
+                    selected = position,
+                    label = { it?.labelPt ?: "Qualquer" },
+                    onSelect = { position = it },
+                )
+            }
+            Column(
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    "Especialidade aplicada",
+                    style = PmType.meta,
+                    color = tokens.textSecondary.toComposeColor(),
+                )
+                ChipRow(
+                    options = ScoutSpecialty.entries,
+                    selected = specialty,
+                    label = { scoutSpecialtyPt(it) },
+                    onSelect = { specialty = it },
+                )
+                Text(
+                    "Duração",
+                    style = PmType.meta,
+                    color = tokens.textSecondary.toComposeColor(),
+                )
+                ChipRow(
+                    options = listOf(7, 14, 28, 42),
+                    selected = days,
+                    label = { "$it dias" },
+                    onSelect = { days = it },
+                )
+                Text(
+                    "Missão mais longa observa mais alvos e estreita " +
+                        "as faixas; o relatório chega ao fim da missão " +
+                        "e o conhecimento fica guardado no clube.",
+                    style = PmType.meta,
+                    color = tokens.textSecondary.toComposeColor(),
+                )
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PrimaryButton("Iniciar missão") {
                 onSubmit(region, position, specialty, days)
@@ -3460,88 +3563,143 @@ fun CoachScreen(holder: AppHolder) {
             Modifier.fillMaxSize(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // Painel de identidade dimensionado p/ os 348dp uteis:
+            // avatar+nome+clube+reputacao em linha, aparencia em
+            // grade de 2 colunas, demissao visivel sem rolagem.
             GlassSurface(
-                modifier = Modifier.width(320.dp).fillMaxHeight(),
-                contentPadding = 16.dp,
+                modifier = Modifier.width(308.dp).fillMaxHeight(),
+                contentPadding = 12.dp,
             ) {
                 Column(
                     modifier = Modifier
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     val avatar = settings.selectedAvatar
-                    if (avatar != null) {
-                        CoachAvatarCanvas(avatar, 168.dp)
-                    } else {
-                        InitialsAvatar(history.managerName, 120.dp)
-                        Text(
-                            "Carreira sem avatar gravado: iniciais do " +
-                                "treinador, sem aparência inventada.",
-                            style = PmType.meta,
-                            color = tokens.textSecondary.toComposeColor(),
-                        )
-                    }
-                    Text(
-                        history.managerName,
-                        style = PmType.screenTitle,
-                        color = tokens.textPrimary.toComposeColor(),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    // Cópia local: currentClub é val pública do :core,
-                    // smart cast sobre ela não vale neste módulo.
+                    // Copia local: currentClub e val publica do :core,
+                    // smart cast sobre ela nao vale neste modulo.
                     val currentClub = history.currentClub
                     Row(
+                        horizontalArrangement =
+                            Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (currentClub != null) {
-                            CrestSlot(
-                                name = currentClub.name
-                                    ?: currentClub.shortName,
-                                primaryColor = clubPrimaryColor(
-                                    holder, currentClub.clubId,
-                                ),
-                                size = 30.dp,
-                                modifier = Modifier,
-                            )
-                            Text(
-                                currentClub.name ?: "Clube atual",
-                                style = PmType.bodyStrong,
-                                color = tokens.textPrimary.toComposeColor(),
-                            )
+                        if (avatar != null) {
+                            CoachAvatarCanvas(avatar, 116.dp)
                         } else {
-                            PmPill("sem clube no momento", PillTone.WARNING)
+                            InitialsAvatar(history.managerName, 116.dp)
+                        }
+                        Column(
+                            Modifier.weight(1f),
+                            verticalArrangement =
+                                Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                history.managerName,
+                                style = PmType.blockTitle,
+                                color = tokens.textPrimary
+                                    .toComposeColor(),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Row(
+                                verticalAlignment =
+                                    Alignment.CenterVertically,
+                                horizontalArrangement =
+                                    Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (currentClub != null) {
+                                    CrestSlot(
+                                        name = currentClub.name
+                                            ?: currentClub.shortName,
+                                        primaryColor = clubPrimaryColor(
+                                            holder, currentClub.clubId,
+                                        ),
+                                        size = 24.dp,
+                                        modifier = Modifier,
+                                    )
+                                    Text(
+                                        currentClub.name
+                                            ?: "Clube atual",
+                                        style = PmType.bodyStrong,
+                                        color = tokens.textPrimary
+                                            .toComposeColor(),
+                                        maxLines = 2,
+                                        overflow =
+                                            TextOverflow.Ellipsis,
+                                    )
+                                } else {
+                                    PmPill(
+                                        "sem clube no momento",
+                                        PillTone.WARNING,
+                                    )
+                                }
+                            }
+                            Row(
+                                verticalAlignment =
+                                    Alignment.CenterVertically,
+                                horizontalArrangement =
+                                    Arrangement.spacedBy(8.dp),
+                            ) {
+                                RingGauge(
+                                    fraction = history.reputation / 100f,
+                                    centerLabel =
+                                        history.reputation.toString(),
+                                    size = 56.dp,
+                                )
+                                Text(
+                                    "Reputação",
+                                    style = PmType.bodyStrong,
+                                    color = tokens.textPrimary
+                                        .toComposeColor(),
+                                )
+                            }
                         }
                     }
-                    RingGauge(
-                        fraction = history.reputation / 100f,
-                        centerLabel = history.reputation.toString(),
-                        size = 92.dp,
-                    )
-                    Text(
-                        "Reputação",
-                        style = PmType.bodyStrong,
-                        color = tokens.textPrimary.toComposeColor(),
-                    )
                     if (avatar != null) {
                         Text(
                             "Aparência escolhida",
                             style = PmType.meta,
                             color = tokens.textSecondary.toComposeColor(),
                         )
-                        AvatarAxis.entries.forEach { axis ->
-                            val option = ManagerAvatarCatalog.find(
-                                axis, avatar.idFor(axis),
-                            )
-                            if (option != null) {
-                                DetailLine(
-                                    axis.displayName,
-                                    option.displayName,
-                                )
+                        val appearance = AvatarAxis.entries
+                            .mapNotNull { axis ->
+                                ManagerAvatarCatalog.find(
+                                    axis, avatar.idFor(axis),
+                                )?.let { option ->
+                                    axis.displayName to
+                                        option.displayName
+                                }
+                            }
+                        appearance.chunked(2).forEach { pair ->
+                            Row(
+                                horizontalArrangement =
+                                    Arrangement.spacedBy(12.dp),
+                            ) {
+                                pair.forEach { (axisName, optionName) ->
+                                    Text(
+                                        "$axisName: $optionName",
+                                        style = PmType.meta,
+                                        color = tokens.textPrimary
+                                            .toComposeColor(),
+                                        maxLines = 1,
+                                        overflow =
+                                            TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                if (pair.size == 1) {
+                                    Spacer(Modifier.weight(1f))
+                                }
                             }
                         }
+                    } else {
+                        Text(
+                            "Carreira sem avatar gravado: iniciais do " +
+                                "treinador, sem aparência inventada.",
+                            style = PmType.meta,
+                            color = tokens.textSecondary.toComposeColor(),
+                        )
                     }
                     if (currentClub != null) {
                         SecondaryButton(
@@ -3555,7 +3713,14 @@ fun CoachScreen(holder: AppHolder) {
                 Modifier.weight(1f).fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassSurface(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = 10.dp,
+                ) {
+                    Row(
+                        horizontalArrangement =
+                            Arrangement.spacedBy(8.dp),
+                    ) {
                     CoachStatCardPm(
                         label = "Jogos",
                         value = history.totalMatches.toString(),
@@ -3595,6 +3760,7 @@ fun CoachScreen(holder: AppHolder) {
                         value = history.titles.toString(),
                         modifier = Modifier.weight(1f),
                     )
+                    }
                 }
                 PmTabs(
                     labels = listOf(
@@ -3640,7 +3806,7 @@ fun CoachScreen(holder: AppHolder) {
                                         primaryColor = clubPrimaryColor(
                                             holder, tenure.club.clubId,
                                         ),
-                                        size = 40.dp,
+                                        size = 32.dp,
                                         modifier = Modifier,
                                     )
                                     Column(Modifier.weight(1f)) {
@@ -3758,7 +3924,7 @@ fun CoachScreen(holder: AppHolder) {
                                                         holder,
                                                         offer.club.clubId,
                                                     ),
-                                                size = 48.dp,
+                                                size = 40.dp,
                                                 modifier = Modifier,
                                             )
                                             Column(Modifier.weight(1f)) {
@@ -3955,7 +4121,11 @@ private fun CoachStatCardPm(
     modifier: Modifier = Modifier,
 ) {
     val tokens = LocalTokens.current
-    PmCard(modifier = modifier) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
         Text(
             value,
             style = PmType.bigNumber,

@@ -896,25 +896,29 @@ fun PositionChipPm(position: Position, modifier: Modifier = Modifier) {
     }
 }
 
-/** Selo de overall do Pro Soccer: número grande sobre cor da faixa. */
+/** Selo de overall do Pro Soccer: número grande sobre cor da faixa.
+ * Horizontal e baixo (~30dp) para a linha caber na altura do Redmi
+ * deitado sem empurrar a lista. */
 @Composable
 fun OvrSealPm(overall: Int, modifier: Modifier = Modifier) {
     val tokens = LocalTokens.current
     val bg = valueColor((overall - 40).coerceIn(0, 100))
-    Column(
+    Row(
         modifier = modifier
             .width(52.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(bg)
-            .padding(horizontal = 4.dp, vertical = 3.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
     ) {
         Text(
             text = overall.toString(),
-            style = PmType.blockTitle,
+            style = PmType.bodyStrong,
             color = tokens.background.toComposeColor(),
             maxLines = 1,
         )
+        Spacer(Modifier.width(2.dp))
         Text(
             text = "OVR",
             style = PmType.meta,
@@ -975,7 +979,11 @@ fun OvrDiamond(overall: Int, size: Dp = 34.dp, modifier: Modifier = Modifier) {
  * Card de jogador da referência EA FC 27: miniface gerada, posição,
  * overall em losango, barra de condição e nome. Mesmo componente no
  * campo (titulares), na grade de reservas e na de fora da lista.
- * [badge] é o marcador opcional (C de capitão, cobrança, indisponível).
+ * [badge] é o marcador opcional (capitão, cobrança, indisponível) e
+ * vai em overlay no canto: nunca aumenta a altura do card, senão as
+ * linhas do campo se sobrepõem na altura curta do Redmi deitado.
+ * Compacto: 76x~62dp. [fillWidth] deixa a grade mandar na largura
+ * (reservas), em vez de largura fixa que corta com o drawer aberto.
  */
 @Composable
 fun PitchPlayerCard(
@@ -987,6 +995,7 @@ fun PitchPlayerCard(
     badge: String? = null,
     unavailable: Boolean = false,
     compact: Boolean = false,
+    fillWidth: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -996,65 +1005,93 @@ fun PitchPlayerCard(
         unavailable -> tokens.error.toComposeColor()
         else -> tokens.border.toComposeColor()
     }
-    Column(
-        modifier = modifier
-            .width(if (compact) 84.dp else 92.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(
-                if (selected) {
-                    tokens.surfaceElevated.toComposeColor()
-                } else {
-                    tokens.surface.toComposeColor()
-                },
-            )
-            .border(if (selected) 2.dp else 1.dp, borderColor, RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 5.dp)
-            .semantics {
-                contentDescription = "$name, ${position.labelPt}, " +
-                    "overall $overall, condição $condition" +
-                    (badge?.let { ", $it" } ?: "")
-            },
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            GeneratedMiniface(name, if (compact) 34.dp else 40.dp)
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                OvrDiamond(overall, size = if (compact) 30.dp else 34.dp)
-                Text(
-                    text = position.labelPt,
-                    style = PmType.meta,
-                    color = sectorColor(position),
-                    maxLines = 1,
+    val cardWidth = if (compact) 76.dp else 88.dp
+    Box(modifier = modifier.then(if (fillWidth) Modifier.fillMaxWidth() else Modifier.width(cardWidth))) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(
+                    if (selected) {
+                        tokens.surfaceElevated.toComposeColor()
+                    } else {
+                        tokens.surface.toComposeColor()
+                    },
                 )
-            }
-        }
-        ConditionBar(condition, Modifier.fillMaxWidth())
-        Text(
-            text = name,
-            style = PmType.meta,
-            color = tokens.textPrimary.toComposeColor(),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        if (badge != null) {
-            Text(
-                text = badge,
-                style = PmType.meta,
-                color = if (unavailable) {
-                    tokens.error.toComposeColor()
-                } else {
-                    tokens.accent.toComposeColor()
+                .border(
+                    if (selected) 2.dp else 1.dp,
+                    borderColor,
+                    RoundedCornerShape(10.dp),
+                )
+                .clickable(onClick = onClick)
+                .padding(horizontal = 4.dp, vertical = 4.dp)
+                .semantics {
+                    contentDescription = "$name, ${position.labelPt}, " +
+                        "overall $overall, condição $condition" +
+                        (badge?.let { ", $it" } ?: "")
                 },
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                GeneratedMiniface(name, if (compact) 30.dp else 38.dp)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    OvrDiamond(overall, size = if (compact) 28.dp else 32.dp)
+                    Text(
+                        text = position.labelPt,
+                        style = PmType.meta,
+                        color = sectorColor(position),
+                        maxLines = 1,
+                    )
+                }
+            }
+            ConditionBar(condition, Modifier.fillMaxWidth())
+            Text(
+                text = name,
+                style = PmType.meta,
+                color = tokens.textPrimary.toComposeColor(),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
             )
+        }
+        if (badge != null) {
+            // Overlay curto: C capitão, ! indisponível, iniciais das
+            // cobranças (P/F/E). O texto inteiro fica na descrição
+            // acessível e na aba Funções.
+            val badgeText = when {
+                unavailable -> "!"
+                badge == "capitão" -> "C"
+                badge.length <= 2 -> badge
+                else -> badge.split(" · ")
+                    .joinToString("") { it.take(1) }
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = (-2).dp, y = 2.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(
+                        if (unavailable) {
+                            tokens.error.toComposeColor()
+                        } else {
+                            tokens.accent.toComposeColor()
+                        },
+                    )
+                    .padding(horizontal = 5.dp, vertical = 1.dp),
+            ) {
+                Text(
+                    text = badgeText,
+                    style = PmType.meta,
+                    color = tokens.textOnAccent.toComposeColor(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -1151,19 +1188,21 @@ fun pitchSlotFractions(slots: List<Position>): List<Pair<Float, Float>> {
     val byLine = slots.withIndex().groupBy { it.value.line }
     val result = MutableList(slots.size) { 0.5f to 0.5f }
     for ((line, entries) in byLine) {
+        // Linhas bem espalhadas: com ~250dp de campo e card de ~62dp,
+        // cada linha precisa de ~63dp só para si (sem sobreposição).
         val y = when (line) {
-            PositionLine.GOALKEEPER -> 0.86f
-            PositionLine.DEFENCE -> 0.66f
-            PositionLine.MIDFIELD -> 0.42f
-            PositionLine.ATTACK -> 0.16f
+            PositionLine.GOALKEEPER -> 0.87f
+            PositionLine.DEFENCE -> 0.64f
+            PositionLine.MIDFIELD -> 0.39f
+            PositionLine.ATTACK -> 0.13f
         }
         // Ordena esquerda->direita pela lateralidade da posição.
         val ordered = entries.sortedBy { lateralRank(it.value) }
         val spread = when (line) {
             PositionLine.GOALKEEPER -> 0.0f
-            PositionLine.DEFENCE -> 0.72f
-            PositionLine.MIDFIELD -> 0.66f
-            PositionLine.ATTACK -> 0.52f
+            PositionLine.DEFENCE -> 0.78f
+            PositionLine.MIDFIELD -> 0.74f
+            PositionLine.ATTACK -> 0.60f
         }
         ordered.forEachIndexed { index, entry ->
             val x = if (ordered.size == 1) {
@@ -1173,10 +1212,10 @@ fun pitchSlotFractions(slots: List<Position>): List<Pair<Float, Float>> {
             }
             // Laterais/meias de lado sobem um pouco; volantes descem.
             val yOffset = when (entry.value) {
-                Position.RWB, Position.LWB -> -0.07f
-                Position.RM, Position.LM -> -0.05f
-                Position.DM -> 0.07f
-                Position.AM, Position.CF -> 0.06f
+                Position.RWB, Position.LWB -> -0.04f
+                Position.RM, Position.LM -> -0.03f
+                Position.DM -> 0.04f
+                Position.AM, Position.CF -> 0.035f
                 else -> 0f
             }
             result[entry.index] = x to (y + yOffset).coerceIn(0.06f, 0.92f)
@@ -1199,6 +1238,7 @@ fun MetricBarRow(
     value: Int,
     maxValue: Int = 100,
     modifier: Modifier = Modifier,
+    labelWidth: Dp = 150.dp,
 ) {
     val tokens = LocalTokens.current
     Row(
@@ -1212,12 +1252,12 @@ fun MetricBarRow(
             color = tokens.textSecondary.toComposeColor(),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.width(150.dp),
+            modifier = Modifier.width(labelWidth),
         )
         Box(
             Modifier
                 .weight(1f)
-                .height(8.dp)
+                .height(7.dp)
                 .clip(RoundedCornerShape(999.dp))
                 .background(tokens.surfaceElevated.toComposeColor()),
         ) {
@@ -1227,7 +1267,7 @@ fun MetricBarRow(
                         (value.toFloat() / maxValue.coerceAtLeast(1))
                             .coerceIn(0f, 1f),
                     )
-                    .height(8.dp)
+                    .height(7.dp)
                     .clip(RoundedCornerShape(999.dp))
                     .background(valueColor(value * 100 / maxValue.coerceAtLeast(1))),
             )

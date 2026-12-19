@@ -649,18 +649,21 @@ fun SquadScreen(holder: AppHolder) {
         until != null && until <= seasonYear + 1
     }
 
+    // Altura útil no Redmi deitado ≈309dp (topbar do shell já mostra
+    // "Elenco"): cabeçalho em UMA linha de 44dp, sem título duplicado,
+    // para a lista ficar com ~210dp (4 linhas + setor visíveis).
     Column(
         Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Column {
+            Column(Modifier.weight(1f)) {
                 Text(
-                    "Elenco · ${lines.size} jogadores · OVR médio $avgOverall",
-                    style = PmType.blockTitle,
+                    "${lines.size} jogadores · OVR médio $avgOverall",
+                    style = PmType.bodyStrong,
                     color = tokens.textPrimary.toComposeColor(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -730,7 +733,7 @@ fun SquadScreen(holder: AppHolder) {
                         }
                     }
                 },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.width(300.dp),
             )
             SquadSearchField(query) { query = it }
         }
@@ -784,8 +787,8 @@ private fun SquadSearchField(query: String, onQuery: (String) -> Unit) {
     val tokens = LocalTokens.current
     Box(
         modifier = Modifier
-            .width(170.dp)
-            .height(48.dp)
+            .width(132.dp)
+            .height(44.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(tokens.surface.toComposeColor())
             .border(1.dp, tokens.border.toComposeColor(), RoundedCornerShape(12.dp))
@@ -833,7 +836,7 @@ private fun SectorHeaderPm(
         players.sumOf { it.row.overall } / players.size
     }
     Row(
-        Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp),
+        Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 0.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -862,6 +865,8 @@ private fun SquadColumnHeaderPm(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         HeaderCellPm("POS", SquadSortPm.POSITION, sort, Modifier.width(52.dp), onSort)
+        // Espaço da miniface da linha (36dp) para alinhar as colunas.
+        Box(Modifier.width(36.dp))
         Text(
             "JOGADOR",
             style = PmType.meta,
@@ -901,7 +906,7 @@ private fun HeaderCellPm(
 ) {
     val tokens = LocalTokens.current
     val active = sortKey != null && sortKey == sort
-    var cell = modifier.height(44.dp)
+    var cell = modifier.height(36.dp)
     if (sortKey != null) {
         cell = cell.clickable { onSort(sortKey) }
     }
@@ -939,14 +944,14 @@ private fun SquadLineRowPm(
                 RoundedCornerShape(10.dp),
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .padding(horizontal = 8.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(Modifier.width(52.dp), contentAlignment = Alignment.Center) {
             PositionChipPm(row.position)
         }
-        GeneratedMiniface(row.name, 44.dp)
+        GeneratedMiniface(row.name, 36.dp)
         Column(Modifier.weight(1f)) {
             Text(
                 row.name,
@@ -977,12 +982,12 @@ private fun SquadLineRowPm(
         when (view) {
             SquadViewPm.GENERAL -> {
                 NumberCellPm(row.age.toString(), 52.dp)
-                NumberCellPm(row.fitness.toString(), 52.dp, valueColor(row.fitness))
-                NumberCellPm(row.morale.toString(), 56.dp, valueColor(row.morale))
+                BarCellPm(row.fitness, 52.dp)
+                BarCellPm(row.morale, 56.dp)
                 NumberCellPm(line.potential?.toString() ?: "—", 44.dp)
             }
             SquadViewPm.FORM -> {
-                NumberCellPm(row.form.toString(), 60.dp, valueColor(row.form))
+                BarCellPm(row.form, 60.dp)
                 NumberCellPm(line.minutes.toString(), 56.dp)
                 NumberCellPm("${line.goals}/${line.assists}", 56.dp)
                 NumberCellPm(line.ratingText, 56.dp)
@@ -1018,4 +1023,24 @@ private fun NumberCellPm(
         textAlign = TextAlign.Center,
         modifier = Modifier.width(width),
     )
+}
+
+/** Número 0–100 com barrinha semântica embaixo (condição/moral/forma
+ * do antigo, sem aumentar a altura da linha). */
+@Composable
+private fun BarCellPm(value: Int, width: androidx.compose.ui.unit.Dp) {
+    Column(
+        modifier = Modifier.width(width),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = value.toString(),
+            style = PmType.tableNumber,
+            color = valueColor(value),
+            maxLines = 1,
+            textAlign = TextAlign.Center,
+        )
+        ConditionBar(value, Modifier.width(width - 8.dp))
+    }
 }

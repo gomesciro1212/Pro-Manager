@@ -1355,9 +1355,10 @@ fun TableBoardScreen(holder: AppHolder) {
                 selectedId =
                     competitions[competitionIndex - 1].competitionId
             }
-            Column(Modifier.width(230.dp)) {
+            Column(Modifier.width(210.dp)) {
                 Text(
-                    definition?.name ?: competitionNamePm(competition.competitionId),
+                    definition?.name
+                        ?: competitionNamePm(competition.competitionId),
                     style = PmType.blockTitle,
                     color = tokens.textPrimary.toComposeColor(),
                     maxLines = 1,
@@ -1384,26 +1385,25 @@ fun TableBoardScreen(holder: AppHolder) {
                 selectedId =
                     competitions[competitionIndex + 1].competitionId
             }
-            LazyRow(
+            PmTabs(
+                labels = TableTabPm.entries.map { it.label },
+                selectedIndex = tab.ordinal,
+                onSelect = { tab = TableTabPm.entries[it] },
                 modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                items(competitions, key = { it.competitionId.value }) { option ->
-                    PmChip(
-                        label = competitionNamePm(option.competitionId),
-                        selected = option.competitionId ==
-                            competition.competitionId,
-                        onClick = { selectedId = option.competitionId },
-                    )
-                }
+            )
+        }
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            items(competitions, key = { it.competitionId.value }) { option ->
+                PmChip(
+                    label = competitionNamePm(option.competitionId),
+                    selected = option.competitionId ==
+                        competition.competitionId,
+                    onClick = { selectedId = option.competitionId },
+                )
             }
         }
-        PmTabs(
-            labels = TableTabPm.entries.map { it.label },
-            selectedIndex = tab.ordinal,
-            onSelect = { tab = TableTabPm.entries[it] },
-            modifier = Modifier.fillMaxWidth(),
-        )
         Box(Modifier.weight(1f)) {
             when (tab) {
                 TableTabPm.TABLE -> StandingsTabPm(
@@ -1468,7 +1468,7 @@ private fun StandingsTabPm(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 46.dp)
+                            .heightIn(min = 38.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(
                                 if (row.club.isUserClub) {
@@ -1487,14 +1487,14 @@ private fun StandingsTabPm(
                                 },
                                 RoundedCornerShape(10.dp),
                             )
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Box(
                             Modifier
                                 .width(4.dp)
-                                .height(30.dp)
+                                .height(24.dp)
                                 .clip(RoundedCornerShape(2.dp))
                                 .background(zoneColor),
                         )
@@ -1512,7 +1512,7 @@ private fun StandingsTabPm(
                                 holder,
                                 row.club.clubId,
                             ),
-                            size = 28.dp,
+                            size = 26.dp,
                             modifier = Modifier,
                         )
                         Text(
@@ -1542,10 +1542,10 @@ private fun StandingsTabPm(
                             row.points.toString(),
                             style = PmType.bodyStrong,
                             color = tokens.textPrimary.toComposeColor(),
-                            modifier = Modifier.width(42.dp),
+                            modifier = Modifier.width(40.dp),
                             textAlign = TextAlign.Center,
                         )
-                        Box(Modifier.width(122.dp)) {
+                        Box(Modifier.width(130.dp)) {
                             val form = clubFormPm(
                                 competitionMatches,
                                 row.club.clubId,
@@ -1621,7 +1621,7 @@ private fun StandingsHeaderPm() {
     ) {
         Spacer(Modifier.width(4.dp))
         HeaderCellTablePm("#", 30.dp)
-        Spacer(Modifier.width(28.dp))
+        Spacer(Modifier.width(26.dp))
         Text(
             "CLUBE",
             style = PmType.meta,
@@ -1629,14 +1629,14 @@ private fun StandingsHeaderPm() {
             modifier = Modifier.weight(1f),
         )
         listOf("J", "V", "E", "D", "GP", "GC", "SG").forEach { label ->
-            HeaderCellTablePm(label, 36.dp)
+            HeaderCellTablePm(label, 34.dp)
         }
-        HeaderCellTablePm("PTS", 42.dp)
+        HeaderCellTablePm("PTS", 40.dp)
         Text(
             "FORMA",
             style = PmType.meta,
             color = tokens.textSecondary.toComposeColor(),
-            modifier = Modifier.width(122.dp),
+            modifier = Modifier.width(130.dp),
         )
     }
 }
@@ -1658,7 +1658,7 @@ private fun StandingNumberPm(value: Int, signed: Boolean = false) {
         if (signed && value > 0) "+$value" else value.toString(),
         style = PmType.tableNumber,
         color = LocalTokens.current.textSecondary.toComposeColor(),
-        modifier = Modifier.width(36.dp),
+        modifier = Modifier.width(34.dp),
         textAlign = TextAlign.Center,
     )
 }
@@ -1703,31 +1703,44 @@ private fun LeagueCalendarTabPm(
         Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(rounds, key = { it.first.name + "-" + it.second }) { option ->
-                PmChip(
-                    label = if (option.first == MatchStage.PLAYOFF) {
-                        "Playoff ${option.second}"
-                    } else {
-                        "Rodada ${option.second}"
-                    },
-                    selected = option == round,
-                    onClick = { selectedRound = option },
-                )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            LazyRow(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                items(
+                    rounds,
+                    key = { it.first.name + "-" + it.second },
+                ) { option ->
+                    PmChip(
+                        label = if (option.first == MatchStage.PLAYOFF) {
+                            "Playoff ${option.second}"
+                        } else {
+                            "Rodada ${option.second}"
+                        },
+                        selected = option == round,
+                        onClick = { selectedRound = option },
+                    )
+                }
             }
+            Text(
+                (if (round.first == MatchStage.PLAYOFF) {
+                    "Playoffs · rodada ${round.second}"
+                } else {
+                    "Rodada ${round.second}"
+                }) + " · " + roundMatches.size + " jogo(s)" +
+                    roundMatches.minOfOrNull { it.date }?.let {
+                        " · a partir de " + PtBrFormat.date(it)
+                    }.orEmpty(),
+                style = PmType.bodyStrong,
+                color = tokens.textPrimary.toComposeColor(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
-        Text(
-            (if (round.first == MatchStage.PLAYOFF) {
-                "Playoffs · rodada ${round.second}"
-            } else {
-                "Rodada ${round.second}"
-            }) + " · " + roundMatches.size + " jogo(s)" +
-                roundMatches.minOfOrNull { it.date }?.let {
-                    " · a partir de " + PtBrFormat.date(it)
-                }.orEmpty(),
-            style = PmType.bodyStrong,
-            color = tokens.textPrimary.toComposeColor(),
-        )
         LazyColumn(
             Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -1807,6 +1820,8 @@ private fun LeadersTabPm(
             },
             style = PmType.meta,
             color = tokens.textSecondary.toComposeColor(),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
         if (leaders.isEmpty()) {
             EmptyState(
@@ -1832,7 +1847,7 @@ private fun LeadersTabPm(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 52.dp)
+                        .heightIn(min = 46.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(
                             if (isUserPlayer) {
@@ -1864,7 +1879,7 @@ private fun LeadersTabPm(
                         modifier = Modifier.width(36.dp),
                         textAlign = TextAlign.Center,
                     )
-                    GeneratedMiniface(leader.name, 38.dp)
+                    GeneratedMiniface(leader.name, 36.dp)
                     Column(Modifier.weight(1f)) {
                         Text(
                             leader.name,
@@ -1913,7 +1928,7 @@ private fun LeaderStatPm(
 ) {
     val tokens = LocalTokens.current
     Column(
-        Modifier.width(64.dp),
+        Modifier.width(58.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(

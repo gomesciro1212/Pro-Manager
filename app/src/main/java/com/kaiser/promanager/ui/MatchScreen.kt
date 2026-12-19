@@ -15,18 +15,24 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SportsSoccer
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Icon
@@ -40,13 +46,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,6 +72,7 @@ import com.kaiser.promanager.core.presentation.commentary.CommentaryLine
 import com.kaiser.promanager.core.presentation.commentary.CommentaryMatchInfo
 import com.kaiser.promanager.core.presentation.match.AgentStatus
 import com.kaiser.promanager.core.presentation.match.EventMarkerKind
+import com.kaiser.promanager.core.presentation.match.FormationLayout
 import com.kaiser.promanager.core.presentation.match.MatchPeriod
 import com.kaiser.promanager.core.presentation.match.MatchPresentationInput
 import com.kaiser.promanager.core.presentation.match.MatchSceneDirector
@@ -94,6 +104,11 @@ import kotlin.math.floor
  * Táticas (ajustes ativos, substituição e mentalidade/preset). A aba
  * "Outros Jogos" do antigo não veio: a sessão assistida não expõe os
  * outros resultados da rodada, e aba sem dado seria placeholder.
+ *
+ * Redimensionamento Redmi horizontal: chrome em duas faixas (placar 52dp
+ * + abas/controles 44dp na mesma linha) e cada aba desenhada para caber
+ * nos ~279dp de conteúdo sem rolagem de chrome — só listas inerentemente
+ * longas (eventos, sai/entra, faixa do banco) rolam.
  *
  * Pausar/acelerar/saltar é apresentação e nunca chama o motor; placar,
  * relógio e estatísticas vêm sempre do prefixo de eventos já culminado no
@@ -195,12 +210,17 @@ fun MatchScreen(holder: AppHolder, live: LiveMatch) {
         playing = clock.playing
     }
 
+    // Orçamento de altura do Redmi horizontal (~393dp úteis, barras do
+    // sistema ocultas): placar 52 + abas/controles 44 + respiros 18 = 114dp
+    // de chrome; o conteúdo fica com ~279dp. Antes eram três faixas
+    // empilhadas (placar + abas + reprodução) comendo ~188dp e achatando
+    // o campo. Reprodução mora na mesma linha das abas; o pause, no placar.
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(tokens.background.toComposeColor())
-            .padding(horizontal = PmLayout.edgeInset, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         ScoreBar(
             live = live,
@@ -211,14 +231,59 @@ fun MatchScreen(holder: AppHolder, live: LiveMatch) {
             finished = finished,
             onTogglePlay = { togglePlay() },
         )
-        PmTabs(
-            labels = listOf(
-                "Campo", "Resumo", "Estatísticas", "Escalações", "Táticas",
-            ),
-            selectedIndex = tab.ordinal,
-            onSelect = { tab = MatchTab.entries[it] },
-            modifier = Modifier.fillMaxWidth(),
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth().height(44.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            MatchTabs(
+                labels = listOf(
+                    "Campo", "Resumo", "Estatísticas", "Escalações", "Táticas",
+                ),
+                selectedIndex = tab.ordinal,
+                onSelect = { tab = MatchTab.entries[it] },
+                modifier = Modifier.weight(1f),
+            )
+            if (finished) {
+                PrimaryButton(
+                    label = if (live.applyingResult) {
+                        "Aplicando resultado…"
+                    } else {
+                        "Voltar ao Painel"
+                    },
+                    enabled = !live.applyingResult,
+                    onClick = { live.finish() },
+                )
+            } else {
+                SpeedSelector(speed = speed, onSpeed = {
+                    speed = it
+                    clock.speed = it
+                })
+                CompactActionButton(
+                    label = "Lance",
+                    icon = Icons.Filled.SkipNext,
+                    description = "Próximo lance",
+                ) {
+                    val next = director.markers.firstOrNull {
+                        it.culminationMinute > clock.timeMinute + 0.001
+                    }
+                    if (next != null) {
+                        clock.seekToEvent(next.eventIndex)
+                        timeMinute = clock.timeMinute
+                    }
+                }
+                CompactActionButton(
+                    label = "Fim",
+                    icon = Icons.Filled.FastForward,
+                    description = "Saltar para o fim do jogo",
+                ) {
+                    clock.pause()
+                    playing = false
+                    clock.seekTo(clock.durationMinute)
+                    timeMinute = clock.timeMinute
+                }
+            }
+        }
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (tab) {
@@ -278,33 +343,6 @@ fun MatchScreen(holder: AppHolder, live: LiveMatch) {
                 )
             }
         }
-
-        PlaybackControls(
-            live = live,
-            finished = finished,
-            playing = playing,
-            speed = speed,
-            onTogglePlay = { togglePlay() },
-            onSpeed = {
-                speed = it
-                clock.speed = it
-            },
-            onNextEvent = {
-                val next = director.markers.firstOrNull {
-                    it.culminationMinute > clock.timeMinute + 0.001
-                }
-                if (next != null) {
-                    clock.seekToEvent(next.eventIndex)
-                    timeMinute = clock.timeMinute
-                }
-            },
-            onSkipToEnd = {
-                clock.pause()
-                playing = false
-                clock.seekTo(clock.durationMinute)
-                timeMinute = clock.timeMinute
-            },
-        )
     }
 }
 
@@ -324,18 +362,6 @@ private fun clubColor(argb: Int, holder: AppHolder): Color {
     if (argb == 0) return holder.theme.tokens.accent.toComposeColor()
     return ClubAccentRule.detailFor(ArgbColor(argb), holder.theme)
         .detail.toComposeColor()
-}
-
-private fun penaltySuffix(live: LiveMatch): String {
-    val detail = live.session.detail
-    if (detail.penaltyWinnerSide == null) return ""
-    val winner = if (detail.penaltyWinnerSide == MatchSide.HOME) {
-        live.homeShortName
-    } else {
-        live.awayShortName
-    }
-    return " · pênaltis ${detail.homePenaltyGoals}×" +
-        "${detail.awayPenaltyGoals} ($winner)"
 }
 
 private fun clockLabel(scene: SceneSnapshot): String = when (scene.period) {
@@ -411,8 +437,10 @@ private fun currentPreset(live: LiveMatch, scene: SceneSnapshot): TacticalPreset
 }
 
 /**
- * Placar no topo, padrão FM Mobile: escudos e siglas dos dois lados,
- * placar grande no centro, relógio em pílula e pause ao lado.
+ * Placar no topo, padrão FM Mobile, em 52dp: competição e nomes completos
+ * à esquerda, escudos/siglas/placar no centro, relógio em pílula e pause
+ * à direita. Pênaltis entram ao lado do relógio, nunca numa segunda linha
+ * que empurre o campo para baixo.
  */
 @Composable
 private fun ScoreBar(
@@ -425,15 +453,18 @@ private fun ScoreBar(
     onTogglePlay: () -> Unit,
 ) {
     val tokens = LocalTokens.current
+    val shootoutHome = scene.homeShootoutGoals
+    val shootoutAway = scene.awayShootoutGoals
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .height(52.dp)
             .clip(RoundedCornerShape(PmLayout.cardRadius))
             .background(tokens.surface.toComposeColor())
             .border(1.dp, tokens.border.toComposeColor(), RoundedCornerShape(PmLayout.cardRadius))
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Column(Modifier.weight(1f)) {
             Text(
@@ -458,7 +489,7 @@ private fun ScoreBar(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        CrestSlot(name = live.homeName, primaryColor = homeColor, size = 40.dp)
+        CrestSlot(name = live.homeName, primaryColor = homeColor, size = 34.dp)
         Text(
             live.homeShortName,
             style = PmType.bodyStrong,
@@ -477,113 +508,219 @@ private fun ScoreBar(
             color = tokens.textPrimary.toComposeColor(),
             maxLines = 1,
         )
-        CrestSlot(name = live.awayName, primaryColor = awayColor, size = 40.dp)
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(tokens.accent.toComposeColor())
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
+        CrestSlot(name = live.awayName, primaryColor = awayColor, size = 34.dp)
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    clockLabel(scene),
-                    style = PmType.bodyStrong,
-                    color = tokens.textOnAccent.toComposeColor(),
-                    maxLines = 1,
-                )
-            }
-            if (scene.homeShootoutGoals != null && scene.awayShootoutGoals != null) {
-                Text(
-                    "pênaltis ${scene.homeShootoutGoals}×${scene.awayShootoutGoals}",
-                    style = PmType.meta,
-                    color = tokens.warning.toComposeColor(),
-                    maxLines = 1,
-                )
+                if (shootoutHome != null && shootoutAway != null) {
+                    Text(
+                        "pênaltis $shootoutHome×$shootoutAway",
+                        style = PmType.meta,
+                        color = tokens.warning.toComposeColor(),
+                        maxLines = 1,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(tokens.accent.toComposeColor())
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        clockLabel(scene),
+                        style = PmType.bodyStrong,
+                        color = tokens.textOnAccent.toComposeColor(),
+                        maxLines = 1,
+                    )
+                }
+                if (!finished) {
+                    Box(
+                        modifier = Modifier
+                            .size(PmLayout.minTouchTarget)
+                            .clip(CircleShape)
+                            .background(tokens.surfaceElevated.toComposeColor())
+                            .border(1.dp, tokens.border.toComposeColor(), CircleShape)
+                            .clickable(onClick = onTogglePlay)
+                            .semantics {
+                                contentDescription =
+                                    if (playing) "Pausar" else "Reproduzir"
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (playing) {
+                                Icons.Filled.Pause
+                            } else {
+                                Icons.Filled.PlayArrow
+                            },
+                            contentDescription = null,
+                            tint = tokens.textPrimary.toComposeColor(),
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
             }
         }
-        if (!finished) {
+    }
+}
+
+/**
+ * Abas da partida na linha dos controles: 44dp de altura e rótulo em 12sp
+ * semibold para "Estatísticas"/"Escalações" caberem inteiras ao lado das
+ * velocidades, sem reticências nem segunda faixa.
+ */
+@Composable
+private fun MatchTabs(
+    labels: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalTokens.current
+    val railShape = RoundedCornerShape(999.dp)
+    Row(
+        modifier = modifier
+            .height(44.dp)
+            .clip(railShape)
+            .background(tokens.surface.toComposeColor())
+            .border(1.dp, tokens.border.toComposeColor(), railShape)
+            .padding(horizontal = 3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        labels.forEachIndexed { index, label ->
+            val isSelected = index == selectedIndex
             Box(
                 modifier = Modifier
-                    .size(PmLayout.minTouchTarget)
-                    .clip(CircleShape)
-                    .background(tokens.surfaceElevated.toComposeColor())
-                    .border(1.dp, tokens.border.toComposeColor(), CircleShape)
-                    .clickable(onClick = onTogglePlay)
-                    .semantics {
-                        contentDescription = if (playing) "Pausar" else "Reproduzir"
-                    },
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(railShape)
+                    .background(
+                        if (isSelected) {
+                            tokens.accent.toComposeColor()
+                        } else {
+                            Color.Transparent
+                        },
+                    )
+                    .clickable { onSelect(index) }
+                    .semantics { selected = isSelected }
+                    .padding(horizontal = 4.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    contentDescription = null,
-                    tint = tokens.textPrimary.toComposeColor(),
-                    modifier = Modifier.size(22.dp),
+                Text(
+                    text = label,
+                    style = PmType.meta.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (isSelected) {
+                        tokens.textOnAccent.toComposeColor()
+                    } else {
+                        tokens.textSecondary.toComposeColor()
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
     }
 }
 
-/** Controles de reprodução (velocidades e auto-pause mantidos) + fim. */
+/** Velocidades 0,5x–8x segmentadas: cinco alvos de 44×44dp, sempre visíveis. */
 @Composable
-private fun PlaybackControls(
-    live: LiveMatch,
-    finished: Boolean,
-    playing: Boolean,
+private fun SpeedSelector(
     speed: PlaybackSpeed,
-    onTogglePlay: () -> Unit,
     onSpeed: (PlaybackSpeed) -> Unit,
-    onNextEvent: () -> Unit,
-    onSkipToEnd: () -> Unit,
 ) {
     val tokens = LocalTokens.current
+    val shape = RoundedCornerShape(999.dp)
     Row(
+        modifier = Modifier
+            .height(44.dp)
+            .clip(shape)
+            .background(tokens.surface.toComposeColor())
+            .border(1.dp, tokens.border.toComposeColor(), shape),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (finished) {
-            Text(
-                "Fim de jogo: ${live.homeName} " +
-                    "${live.session.detail.homeGoals} × " +
-                    "${live.session.detail.awayGoals} ${live.awayName}" +
-                    penaltySuffix(live),
-                style = PmType.bodyStrong,
-                color = tokens.textPrimary.toComposeColor(),
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            PrimaryButton(
-                label = if (live.applyingResult) {
-                    "Aplicando resultado…"
-                } else {
-                    "Voltar ao Painel"
-                },
-                enabled = !live.applyingResult,
-                onClick = { live.finish() },
-            )
-        } else {
-            SecondaryButton(if (playing) "Pausar" else "Reproduzir") {
-                onTogglePlay()
+        PlaybackSpeed.entries.forEach { option ->
+            val isSelected = option == speed
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(shape)
+                    .background(
+                        if (isSelected) {
+                            tokens.accent.toComposeColor()
+                        } else {
+                            Color.Transparent
+                        },
+                    )
+                    .clickable { onSpeed(option) }
+                    .semantics {
+                        contentDescription = "Velocidade ${option.label}"
+                        selected = isSelected
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = option.label,
+                    style = PmType.meta.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (isSelected) {
+                        tokens.textOnAccent.toComposeColor()
+                    } else {
+                        tokens.textSecondary.toComposeColor()
+                    },
+                    maxLines = 1,
+                )
             }
-            ChipRow(
-                options = PlaybackSpeed.entries,
-                selected = speed,
-                label = { it.label },
-                onSelect = onSpeed,
-            )
-            Spacer(Modifier.weight(1f))
-            SecondaryButton("Próximo lance") { onNextEvent() }
-            SecondaryButton("Fim do jogo") { onSkipToEnd() }
         }
+    }
+}
+
+/** Ação compacta da linha de controles (ícone + rótulo curto, 44dp). */
+@Composable
+private fun CompactActionButton(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    onClick: () -> Unit,
+) {
+    val tokens = LocalTokens.current
+    val shape = RoundedCornerShape(999.dp)
+    Row(
+        modifier = Modifier
+            .height(44.dp)
+            .clip(shape)
+            .background(tokens.surface.toComposeColor())
+            .border(1.dp, tokens.border.toComposeColor(), shape)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = description }
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tokens.textPrimary.toComposeColor(),
+            modifier = Modifier.size(18.dp),
+        )
+        Text(
+            text = label,
+            style = PmType.bodyStrong,
+            color = tokens.textPrimary.toComposeColor(),
+            maxLines = 1,
+        )
     }
 }
 
 /**
  * Aba Campo no padrão FM Mobile: gramado em faixas ocupando a tela,
  * jogadores numerados nas cores dos times sobre a cena determinística,
- * comentários em faixa inferior e substituição/mentalidade no canto.
+ * comentários em faixa inferior de 60dp e substituição/mentalidade no
+ * canto logo acima dela. O retângulo do campo e os jogadores são mapeados
+ * só na área acima da faixa — ninguém joga escondido atrás do comentário —
+ * e o diâmetro do marcador escala com a altura real (24–32dp), para o
+ * campo não achatar no Redmi horizontal.
  */
 @Composable
 private fun PitchView(
@@ -600,6 +737,7 @@ private fun PitchView(
         allInputs(live).associate { it.playerId to it.base.name }
     }
     val preset = currentPreset(live, scene)
+    val commentaryHeight = 60.dp
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -611,6 +749,8 @@ private fun PitchView(
                         "minuto ${scene.clockMinute}"
             },
     ) {
+        val playHeight = (maxHeight - commentaryHeight).coerceAtLeast(80.dp)
+        val diameter = (playHeight.value * 0.135f).coerceIn(24f, 32f).dp
         Canvas(Modifier.fillMaxSize()) {
             val pitch = tokens.pitch.toComposeColor()
             val line = tokens.pitchLine.toComposeColor()
@@ -627,10 +767,12 @@ private fun PitchView(
                     )
                 }
             }
+            // Linhas só na área jogável, acima da faixa de comentários.
+            val playH = size.height - commentaryHeight.toPx()
             val marginX = (size.width * PITCH_MARGIN_X).toFloat()
-            val marginY = (size.height * PITCH_MARGIN_Y).toFloat()
+            val marginY = (playH * PITCH_MARGIN_Y).toFloat()
             val fieldW = size.width - marginX * 2
-            val fieldH = size.height - marginY * 2
+            val fieldH = playH - marginY * 2
             fun px(x: Double) = (marginX + x * fieldW).toFloat()
             fun py(y: Double) = (marginY + y * fieldH).toFloat()
             val stroke = 2f
@@ -679,21 +821,25 @@ private fun PitchView(
         }
 
         // Jogadores numerados nas cores dos times (número = vaga 1–11).
+        // Só quem está com a bola ganha nome embaixo, como no FM Mobile:
+        // 22 nomes permanentes virariam densidade, não informação.
         scene.agents.forEach { agent ->
-            val diameter = if (agent.hasBall) 34.dp else 30.dp
+            val marker = if (agent.hasBall) diameter + 4.dp else diameter
             val baseColor = if (agent.side == MatchSide.HOME) homeColor else awayColor
             val fx = (PITCH_MARGIN_X + agent.position.x * (1.0 - 2 * PITCH_MARGIN_X)).toFloat()
             val fy = (PITCH_MARGIN_Y + agent.position.y * (1.0 - 2 * PITCH_MARGIN_Y)).toFloat()
             Column(
                 modifier = Modifier.offset(
-                    x = maxWidth * fx - diameter / 2,
-                    y = maxHeight * fy - diameter / 2,
+                    x = (maxWidth * fx - marker / 2)
+                        .coerceIn(0.dp, (maxWidth - marker).coerceAtLeast(0.dp)),
+                    y = (playHeight * fy - marker / 2)
+                        .coerceIn(0.dp, (playHeight - marker).coerceAtLeast(0.dp)),
                 ),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(
                     modifier = Modifier
-                        .size(diameter)
+                        .size(marker)
                         .clip(CircleShape)
                         .background(
                             if (agent.isOnPitch) baseColor else baseColor.copy(alpha = 0.35f),
@@ -711,7 +857,7 @@ private fun PitchView(
                 ) {
                     Text(
                         text = ((agent.slotIndex % 11) + 1).toString(),
-                        style = PmType.meta,
+                        style = PmType.meta.copy(fontWeight = FontWeight.SemiBold),
                         color = Color.White,
                         maxLines = 1,
                     )
@@ -719,7 +865,7 @@ private fun PitchView(
                 if (agent.isDown || !agent.isOnPitch) {
                     Box(
                         Modifier
-                            .width(diameter)
+                            .width(marker)
                             .height(3.dp)
                             .clip(RoundedCornerShape(2.dp))
                             .background(
@@ -730,6 +876,29 @@ private fun PitchView(
                                 },
                             ),
                     )
+                }
+                if (agent.hasBall) {
+                    val ownerName = names[agent.playerId]
+                    if (ownerName != null) {
+                        Box(
+                            modifier = Modifier
+                                .widthIn(max = 110.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(
+                                    tokens.background.toComposeColor()
+                                        .copy(alpha = 0.82f),
+                                )
+                                .padding(horizontal = 8.dp, vertical = 1.dp),
+                        ) {
+                            Text(
+                                text = surnameOf(ownerName),
+                                style = PmType.meta,
+                                color = tokens.textPrimary.toComposeColor(),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -744,7 +913,7 @@ private fun PitchView(
             Modifier
                 .offset(
                     x = maxWidth * ballFx - ballSize / 2 + 3.dp,
-                    y = maxHeight * ballFy - ballSize / 2 + 5.dp,
+                    y = playHeight * ballFy - ballSize / 2 + 5.dp,
                 )
                 .size(ballSize)
                 .clip(CircleShape)
@@ -754,7 +923,7 @@ private fun PitchView(
             Modifier
                 .offset(
                     x = maxWidth * ballFx - ballSize / 2,
-                    y = maxHeight * ballFy - ballSize / 2 -
+                    y = playHeight * ballFy - ballSize / 2 -
                         (scene.ball.height * 14).dp,
                 )
                 .size(ballSize)
@@ -767,10 +936,10 @@ private fun PitchView(
         Box(
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(10.dp)
+                .padding(8.dp)
                 .clip(RoundedCornerShape(999.dp))
                 .background(tokens.background.toComposeColor().copy(alpha = 0.82f))
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(horizontal = 12.dp, vertical = 5.dp),
         ) {
             Text(
                 scene.ball.ownerPlayerId?.let { names[it] }
@@ -783,11 +952,43 @@ private fun PitchView(
             )
         }
 
-        // Controles de canto (FM Mobile): substituição e mentalidade.
+        // Intervalo (sheet do antigo, sem cobrir o campo): placar do
+        // prefixo e atalho para os ajustes, no topo do gramado.
+        if (scene.period == MatchPeriod.HALF_TIME) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 8.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(tokens.background.toComposeColor().copy(alpha = 0.90f))
+                    .border(1.dp, tokens.border.toComposeColor(), RoundedCornerShape(999.dp))
+                    .clickable(onClick = onOpenTactics)
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    "Intervalo · ${live.homeShortName} ${scene.homeGoals} × " +
+                        "${scene.awayGoals} ${live.awayShortName}",
+                    style = PmType.bodyStrong,
+                    color = tokens.textPrimary.toComposeColor(),
+                    maxLines = 1,
+                )
+                Text(
+                    "ajustar em Táticas",
+                    style = PmType.meta,
+                    color = tokens.accent.toComposeColor(),
+                    maxLines = 1,
+                )
+            }
+        }
+
+        // Controles de canto (FM Mobile): substituição e mentalidade,
+        // logo acima da faixa de comentários, sem sobrepor o texto.
         Row(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 10.dp, bottom = 86.dp),
+                .padding(end = 8.dp, bottom = commentaryHeight + 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             PmChip(
@@ -802,15 +1003,16 @@ private fun PitchView(
             )
         }
 
-        // Faixa inferior de comentários: última linha + anterior esmaecida.
+        // Faixa inferior de comentários: última linha em destaque (até 2
+        // linhas) e anterior esmaecida em 1 linha, dentro dos 60dp.
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(76.dp)
+                .height(commentaryHeight)
                 .background(tokens.background.toComposeColor().copy(alpha = 0.90f))
                 .clickable(onClick = onOpenEvents)
-                .padding(horizontal = 14.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             val lastTwo = visibleLines.takeLast(2)
@@ -819,22 +1021,20 @@ private fun PitchView(
                     "A partida vai começar. Toque em reproduzir.",
                     style = PmType.body,
                     color = tokens.textSecondary.toComposeColor(),
+                    maxLines = 1,
                 )
             }
             lastTwo.forEachIndexed { index, line ->
+                val isLast = index == lastTwo.lastIndex
                 Text(
                     "${line.minute}'  ${line.text}",
-                    style = if (index == lastTwo.lastIndex) {
-                        PmType.bodyStrong
-                    } else {
-                        PmType.meta
-                    },
-                    color = if (index == lastTwo.lastIndex) {
+                    style = if (isLast) PmType.bodyStrong else PmType.meta,
+                    color = if (isLast) {
                         tokens.textPrimary.toComposeColor()
                     } else {
                         tokens.textSecondary.toComposeColor()
                     },
-                    maxLines = 2,
+                    maxLines = if (isLast) 2 else 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -842,13 +1042,20 @@ private fun PitchView(
     }
 }
 
+/** Sobrenome para rótulo curto no campo/escalação (nome cheio vai na semântica). */
+private fun surnameOf(name: String): String =
+    name.trim().split(Regex("\\s+")).lastOrNull()?.takeIf { it.isNotEmpty() }
+        ?: name
+
 private const val PITCH_MARGIN_X = 0.03
 private const val PITCH_MARGIN_Y = 0.05
 
 /**
- * Resumo do antigo, horizontal: mini estatísticas e artilheiros à
- * esquerda, linha do tempo de eventos à direita. Lance ainda não
- * assistido não vaza o texto; tocar num evento salta para ele no campo.
+ * Resumo do antigo, horizontal: quatro mini estatísticas numa linha só
+ * (54dp), gols à esquerda e linha do tempo de eventos à direita ocupando
+ * o resto da altura. Lance ainda não assistido não vaza o texto; tocar
+ * num evento salta para ele no campo. Só as listas rolam — é o conteúdo
+ * inerentemente longo da aba, não o chrome.
  */
 @Composable
 private fun OverviewView(
@@ -870,37 +1077,39 @@ private fun OverviewView(
     }
     val scorers = events.filterIsInstance<MatchEvent.Chance>()
         .filter { it.outcome == ChanceOutcome.GOAL }
-    Row(
+    Column(
         Modifier.fillMaxSize(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(
-            Modifier.weight(0.9f).fillMaxHeight(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MiniStatCard(
+                "Finalizações (${live.homeShortName} × ${live.awayShortName})",
+                "${home.shots} × ${away.shots}",
+                Modifier.weight(1f),
+            )
+            MiniStatCard(
+                "No alvo", "${home.onTarget} × ${away.onTarget}",
+                Modifier.weight(1f),
+            )
+            MiniStatCard(
+                "xG",
+                "${formatDecimal(home.xg)} × ${formatDecimal(away.xg)}",
+                Modifier.weight(1f),
+            )
+            MiniStatCard(
+                "Cartões",
+                "${home.yellow + home.red} × ${away.yellow + away.red}",
+                Modifier.weight(1f),
+            )
+        }
+        Row(
+            Modifier.weight(1f).fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MiniStatCard(
-                    "Finalizações", "${home.shots} × ${away.shots}",
-                    Modifier.weight(1f),
-                )
-                MiniStatCard(
-                    "No alvo", "${home.onTarget} × ${away.onTarget}",
-                    Modifier.weight(1f),
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MiniStatCard(
-                    "xG",
-                    "${formatDecimal(home.xg)} × ${formatDecimal(away.xg)}",
-                    Modifier.weight(1f),
-                )
-                MiniStatCard(
-                    "Cartões",
-                    "${home.yellow + home.red} × ${away.yellow + away.red}",
-                    Modifier.weight(1f),
-                )
-            }
-            PmCard(title = "Gols", modifier = Modifier.fillMaxWidth().weight(1f)) {
+            PmCard(
+                title = "Gols",
+                modifier = Modifier.weight(0.9f).fillMaxHeight(),
+            ) {
                 if (scorers.isEmpty()) {
                     Text(
                         "Sem gols até o minuto ${scene.clockMinute}.",
@@ -945,52 +1154,53 @@ private fun OverviewView(
                     }
                 }
             }
-        }
-        Column(Modifier.weight(1.4f).fillMaxHeight()) {
-            SectionHeader(title = "Eventos")
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.weight(1f),
-            ) {
-                items(lines, key = { it.eventIndex }) { line ->
-                    val reached = director.markers
-                        .getOrNull(line.eventIndex)
-                        ?.let { it.culminationMinute <= timeMinute } == true
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = PmLayout.minTouchTarget)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(
-                                if (reached) {
-                                    tokens.surfaceElevated.toComposeColor()
-                                } else {
-                                    tokens.surface.toComposeColor()
-                                },
+            Column(Modifier.weight(1.5f).fillMaxHeight()) {
+                SectionHeader(title = "Eventos")
+                Spacer(Modifier.height(4.dp))
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    items(lines, key = { it.eventIndex }) { line ->
+                        val reached = director.markers
+                            .getOrNull(line.eventIndex)
+                            ?.let { it.culminationMinute <= timeMinute } == true
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = PmLayout.minTouchTarget)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    if (reached) {
+                                        tokens.surfaceElevated.toComposeColor()
+                                    } else {
+                                        tokens.surface.toComposeColor()
+                                    },
+                                )
+                                .clickable { onSeekEvent(line.eventIndex) }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                "${line.minute}'",
+                                style = PmType.bodyStrong,
+                                color = tokens.accent.toComposeColor(),
+                                modifier = Modifier.width(44.dp),
+                                textAlign = TextAlign.End,
                             )
-                            .clickable { onSeekEvent(line.eventIndex) }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(
-                            "${line.minute}'",
-                            style = PmType.bodyStrong,
-                            color = tokens.accent.toComposeColor(),
-                            modifier = Modifier.width(44.dp),
-                            textAlign = TextAlign.End,
-                        )
-                        Text(
-                            if (reached) line.text else "Lance ainda não assistido",
-                            style = PmType.body,
-                            color = if (reached) {
-                                tokens.textPrimary.toComposeColor()
-                            } else {
-                                tokens.textSecondary.toComposeColor()
-                            },
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                            Text(
+                                if (reached) line.text else "Lance ainda não assistido",
+                                style = PmType.body,
+                                color = if (reached) {
+                                    tokens.textPrimary.toComposeColor()
+                                } else {
+                                    tokens.textSecondary.toComposeColor()
+                                },
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
@@ -1001,16 +1211,25 @@ private fun OverviewView(
 @Composable
 private fun MiniStatCard(label: String, value: String, modifier: Modifier) {
     val tokens = LocalTokens.current
-    PmCard(modifier = modifier) {
+    Column(
+        modifier = modifier
+            .height(54.dp)
+            .clip(RoundedCornerShape(PmLayout.cardRadius))
+            .background(tokens.surface.toComposeColor())
+            .border(1.dp, tokens.border.toComposeColor(), RoundedCornerShape(PmLayout.cardRadius))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
         Text(
             label.uppercase(),
             style = PmType.meta,
             color = tokens.textSecondary.toComposeColor(),
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
         Text(
             value,
-            style = PmType.bigNumber,
+            style = PmType.screenTitle,
             color = tokens.textPrimary.toComposeColor(),
             maxLines = 1,
         )
@@ -1018,9 +1237,12 @@ private fun MiniStatCard(label: String, value: String, modifier: Modifier) {
 }
 
 /**
- * Estatísticas do antigo: seções com barras comparadas espelhadas nas
- * cores dos times. Só o prefixo assistido; posse/passes/escanteios/
- * faltas são total do motor e só aparecem no apito final.
+ * Estatísticas do antigo em duas colunas (ataque+disciplina | gerais+
+ * eficiência), barras comparadas espelhadas numa linha só por estatística:
+ * tudo cabe nos ~279dp de conteúdo sem rolagem. Só o prefixo assistido;
+ * posse/passes/escanteios/faltas são total do motor e só aparecem no apito
+ * final — antes disso a coluna mostra eficiência derivada do prefixo
+ * (xG por finalização e conversão), nunca número adiantado.
  */
 @Composable
 private fun StatsView(
@@ -1037,158 +1259,136 @@ private fun StatsView(
     val home = sidePrefix(events, MatchSide.HOME)
     val away = sidePrefix(events, MatchSide.AWAY)
     val fullTime = scene.period == MatchPeriod.FULL_TIME
-    LazyColumn(
+    Row(
         Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        item {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    CrestSlot(live.homeName, homeColor, size = 32.dp)
-                    Text(
-                        live.homeShortName,
-                        style = PmType.bodyStrong,
-                        color = tokens.textPrimary.toComposeColor(),
-                    )
-                }
-                Text(
-                    "Até o minuto ${scene.clockMinute} · " +
-                        "${live.session.input.home.preset.name} × " +
-                        live.session.input.away.preset.name,
-                    style = PmType.meta,
-                    color = tokens.textSecondary.toComposeColor(),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        live.awayShortName,
-                        style = PmType.bodyStrong,
-                        color = tokens.textPrimary.toComposeColor(),
-                    )
-                    CrestSlot(live.awayName, awayColor, size = 32.dp)
-                }
-            }
-        }
-        item { SectionHeader(title = "Ataque") }
-        item {
+        Column(
+            Modifier.weight(1f).fillMaxHeight()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            MatchSectionLabel("Ataque · ${live.homeShortName} × ${live.awayShortName}")
             StatComparisonRow(
-                "Gols marcados", home.goals.toFloat(), away.goals.toFloat(),
+                "Gols", home.goals.toFloat(), away.goals.toFloat(),
                 homeColor, awayColor,
             )
-        }
-        item {
             StatComparisonRow(
-                "Finalizações totais", home.shots.toFloat(), away.shots.toFloat(),
+                "Finalizações", home.shots.toFloat(), away.shots.toFloat(),
                 homeColor, awayColor,
             )
-        }
-        item {
             StatComparisonRow(
-                "Finalizações no alvo",
+                "No alvo",
                 home.onTarget.toFloat(), away.onTarget.toFloat(),
                 homeColor, awayColor,
             )
-        }
-        item {
             StatComparisonRow(
-                "xG acumulado", home.xg.toFloat(), away.xg.toFloat(),
+                "xG", home.xg.toFloat(), away.xg.toFloat(),
                 homeColor, awayColor, decimal = true,
             )
-        }
-        item {
             StatComparisonRow(
-                "Defesas do goleiro", home.saves.toFloat(), away.saves.toFloat(),
+                "Defesas", home.saves.toFloat(), away.saves.toFloat(),
                 homeColor, awayColor,
             )
-        }
-        item { SectionHeader(title = "Disciplina") }
-        item {
+            MatchSectionLabel("Disciplina")
             StatComparisonRow(
-                "Cartões amarelos", home.yellow.toFloat(), away.yellow.toFloat(),
+                "Amarelos", home.yellow.toFloat(), away.yellow.toFloat(),
                 homeColor, awayColor,
             )
-        }
-        item {
             StatComparisonRow(
-                "Cartões vermelhos", home.red.toFloat(), away.red.toFloat(),
+                "Vermelhos", home.red.toFloat(), away.red.toFloat(),
                 homeColor, awayColor,
             )
-        }
-        item {
             StatComparisonRow(
                 "Substituições", home.subs.toFloat(), away.subs.toFloat(),
                 homeColor, awayColor,
             )
         }
-        item { SectionHeader(title = "Gerais e passes") }
-        if (fullTime) {
-            item {
+        Column(
+            Modifier.weight(1f).fillMaxHeight()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            MatchSectionLabel("Gerais e passes · até o minuto ${scene.clockMinute}")
+            if (fullTime) {
                 StatComparisonRow(
                     "Posse de bola",
                     detail.homeStats.possessionPercent.toFloat(),
                     detail.awayStats.possessionPercent.toFloat(),
                     homeColor, awayColor, suffix = "%",
                 )
-            }
-            item {
                 StatComparisonRow(
                     "Passes",
                     detail.homeStats.passes.toFloat(),
                     detail.awayStats.passes.toFloat(),
                     homeColor, awayColor,
                 )
-            }
-            item {
                 StatComparisonRow(
                     "Precisão de passe",
                     detail.homeStats.passAccuracyPercent.toFloat(),
                     detail.awayStats.passAccuracyPercent.toFloat(),
                     homeColor, awayColor, suffix = "%",
                 )
-            }
-            item {
                 StatComparisonRow(
                     "Escanteios",
                     detail.homeStats.corners.toFloat(),
                     detail.awayStats.corners.toFloat(),
                     homeColor, awayColor,
                 )
-            }
-            item {
                 StatComparisonRow(
-                    "Faltas cometidas",
+                    "Faltas",
                     detail.homeStats.fouls.toFloat(),
                     detail.awayStats.fouls.toFloat(),
                     homeColor, awayColor,
                 )
-            }
-        } else {
-            item {
+            } else {
                 Text(
                     "Posse, passes, escanteios e faltas fecham no apito " +
                         "final: o motor entrega o total da partida, e " +
                         "mostrar antes adiantaria o que ainda não foi " +
-                        "assistido.",
+                        "assistido. Estilos em campo: " +
+                        "${live.session.input.home.preset.name} × " +
+                        "${live.session.input.away.preset.name}.",
                     style = PmType.meta,
                     color = tokens.textSecondary.toComposeColor(),
+                    modifier = Modifier.padding(vertical = 4.dp),
                 )
             }
+            MatchSectionLabel("Eficiência do prefixo assistido")
+            StatComparisonRow(
+                "xG por finalização",
+                if (home.shots > 0) (home.xg / home.shots).toFloat() else 0f,
+                if (away.shots > 0) (away.xg / away.shots).toFloat() else 0f,
+                homeColor, awayColor, decimal = true,
+            )
+            StatComparisonRow(
+                "Conversão",
+                if (home.shots > 0) home.goals * 100f / home.shots else 0f,
+                if (away.shots > 0) away.goals * 100f / away.shots else 0f,
+                homeColor, awayColor, suffix = "%",
+            )
         }
     }
 }
 
-/** Barra comparada espelhada do antigo, nas cores dos dois times. */
+/** Rótulo de seção compacto das abas da partida (18dp, não empurra conteúdo). */
+@Composable
+private fun MatchSectionLabel(title: String) {
+    val tokens = LocalTokens.current
+    Text(
+        text = title.uppercase(),
+        style = PmType.meta.copy(fontWeight = FontWeight.SemiBold),
+        color = tokens.accent.toComposeColor(),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
+    )
+}
+
+/**
+ * Barra comparada espelhada do antigo numa linha só (25dp): valor, barra,
+ * rótulo central, barra, valor — nas cores dos dois times.
+ */
 @Composable
 private fun StatComparisonRow(
     label: String,
@@ -1205,78 +1405,74 @@ private fun StatComparisonRow(
     val awayRatio = if (maxValue > 0f) awayValue / maxValue else 0f
     fun display(value: Float): String =
         (if (decimal) formatDecimal(value.toDouble()) else value.toInt().toString()) + suffix
-    Column(
-        Modifier.fillMaxWidth().padding(vertical = 2.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+    Row(
+        Modifier.fillMaxWidth().height(25.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+        Text(
+            display(homeValue),
+            style = PmType.bodyStrong,
+            color = tokens.textPrimary.toComposeColor(),
+            modifier = Modifier.width(44.dp),
+            textAlign = TextAlign.End,
+            maxLines = 1,
+        )
+        Box(
+            Modifier.weight(1f).height(6.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(tokens.surfaceElevated.toComposeColor()),
+            contentAlignment = Alignment.CenterEnd,
         ) {
-            Text(
-                display(homeValue),
-                style = PmType.bodyStrong,
-                color = tokens.textPrimary.toComposeColor(),
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                label,
-                style = PmType.body,
-                color = tokens.textSecondary.toComposeColor(),
-                modifier = Modifier.weight(2f),
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                display(awayValue),
-                style = PmType.bodyStrong,
-                color = tokens.textPrimary.toComposeColor(),
-                modifier = Modifier.weight(1f),
-                textAlign = TextAlign.End,
-            )
-        }
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Box(
-                Modifier.weight(1f).height(5.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(tokens.surfaceElevated.toComposeColor()),
-                contentAlignment = Alignment.CenterEnd,
-            ) {
-                if (homeRatio > 0f) {
-                    Box(
-                        Modifier.fillMaxHeight().fillMaxWidth(homeRatio)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(homeColor),
-                    )
-                }
-            }
-            Box(
-                Modifier.weight(1f).height(5.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(tokens.surfaceElevated.toComposeColor()),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                if (awayRatio > 0f) {
-                    Box(
-                        Modifier.fillMaxHeight().fillMaxWidth(awayRatio)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(awayColor),
-                    )
-                }
+            if (homeRatio > 0f) {
+                Box(
+                    Modifier.fillMaxHeight().fillMaxWidth(homeRatio)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(homeColor),
+                )
             }
         }
+        Text(
+            label,
+            style = PmType.body,
+            color = tokens.textSecondary.toComposeColor(),
+            modifier = Modifier.width(132.dp),
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Box(
+            Modifier.weight(1f).height(6.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(tokens.surfaceElevated.toComposeColor()),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (awayRatio > 0f) {
+                Box(
+                    Modifier.fillMaxHeight().fillMaxWidth(awayRatio)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(awayColor),
+                )
+            }
+        }
+        Text(
+            display(awayValue),
+            style = PmType.bodyStrong,
+            color = tokens.textPrimary.toComposeColor(),
+            modifier = Modifier.width(44.dp),
+            maxLines = 1,
+        )
     }
 }
 
 /**
- * Escalações do antigo, horizontal: os dois times lado a lado, titulares
- * numerados com posição, overall, gols/assistências e cartões do prefixo
- * assistido, banco de reservas e quem já saiu. Nota só no apito final.
+ * Escalações do antigo como campo de formação (o `FormationPitch` dele):
+ * os dois times lado a lado, titulares numerados na posição-base da vaga
+ * (`FormationLayout` do núcleo, espelhado para o visitante), sobrenome e
+ * overall embaixo, gols/assistências/cartões do prefixo assistido e banco
+ * em faixa de chips. Os 22 titulares cabem sem rolagem; só a faixa do
+ * banco rola na horizontal se houver mais reservas que largura. Nota só
+ * no apito final.
  */
 @Composable
 private fun LineupsView(
@@ -1325,6 +1521,7 @@ private fun LineupColumn(
     val events = prefixEvents(live, director, timeMinute)
     val outcomes = live.session.detail.playerOutcomes.associateBy { it.playerId }
     val agents = scene.agents.filter { it.side == side }
+    val byPosition = agents.groupBy { it.assignedPosition }
     val onPitchIds = agents.filter { it.isOnPitch }.map { it.playerId }.toSet()
     val bench = team.bench.filter { it.playerId !in onPitchIds }
     val subbedOff = events.filterIsInstance<MatchEvent.SubstitutionMade>()
@@ -1346,30 +1543,93 @@ private fun LineupColumn(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            CrestSlot(clubName, teamColor, size = 36.dp)
-            Column {
-                Text(
-                    clubName,
-                    style = PmType.blockTitle,
-                    color = tokens.textPrimary.toComposeColor(),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    "${team.preset.formation} · ${team.preset.name}",
-                    style = PmType.meta,
-                    color = tokens.textSecondary.toComposeColor(),
-                    maxLines = 1,
-                )
-            }
+            CrestSlot(clubName, teamColor, size = 30.dp)
+            Text(
+                clubName,
+                style = PmType.blockTitle,
+                color = tokens.textPrimary.toComposeColor(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                "${team.preset.formation} · ${team.preset.name}",
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+                maxLines = 1,
+            )
         }
         Spacer(Modifier.height(6.dp))
-        LazyColumn(
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-            modifier = Modifier.weight(1f),
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .clip(RoundedCornerShape(PmLayout.cardRadius)),
         ) {
-            item { SectionHeader(title = "Titulares (${agents.size})") }
-            items(agents, key = { it.slotIndex }) { agent ->
+            Canvas(Modifier.fillMaxSize()) {
+                val pitch = tokens.pitch.toComposeColor()
+                val line = tokens.pitchLine.toComposeColor()
+                drawRect(pitch)
+                val bands = 6
+                val bandW = size.width / bands
+                for (band in 0 until bands) {
+                    if (band % 2 == 1) {
+                        drawRect(
+                            Color.Black.copy(alpha = 0.10f),
+                            topLeft = Offset(band * bandW, 0f),
+                            size = Size(bandW, size.height),
+                        )
+                    }
+                }
+                val marginX = size.width * 0.02f
+                val marginY = size.height * 0.04f
+                val fieldW = size.width - marginX * 2
+                val fieldH = size.height - marginY * 2
+                val stroke = 2f
+                drawRect(
+                    line,
+                    topLeft = Offset(marginX, marginY),
+                    size = Size(fieldW, fieldH),
+                    style = Stroke(width = stroke),
+                )
+                // Área do próprio gol (esquerda do mandante, direita do
+                // visitante) e semicírculo do meio-campo na borda de ataque.
+                val homeSide = side == MatchSide.HOME
+                val boxX = if (homeSide) marginX else marginX + fieldW * 0.84f
+                drawRect(
+                    line,
+                    topLeft = Offset(boxX, marginY + fieldH * 0.24f),
+                    size = Size(fieldW * 0.16f, fieldH * 0.52f),
+                    style = Stroke(width = stroke),
+                )
+                drawCircle(
+                    line,
+                    radius = fieldH * 0.20f,
+                    center = Offset(
+                        if (homeSide) marginX + fieldW else marginX,
+                        marginY + fieldH / 2,
+                    ),
+                    style = Stroke(width = stroke),
+                )
+                val goalX = if (homeSide) marginX - 6f else marginX + fieldW
+                drawRect(
+                    Color.White.copy(alpha = 0.85f),
+                    topLeft = Offset(goalX, marginY + fieldH * 0.44f),
+                    size = Size(6f, fieldH * 0.12f),
+                )
+            }
+            agents.forEach { agent ->
+                val group = byPosition[agent.assignedPosition].orEmpty()
+                val base = FormationLayout.baseRelative(
+                    position = agent.assignedPosition,
+                    duplicateIndex = group.indexOf(agent).coerceAtLeast(0),
+                    duplicateCount = group.size.coerceAtLeast(1),
+                    preset = team.preset,
+                )
+                // Profundidade canônica vai de ~0,05 (goleiro) a ~0,76
+                // (centroavante): reescala para usar o meio-campo inteiro.
+                val depth = ((base.x - 0.02) / 0.78).coerceIn(0.04, 0.96)
+                val point = FormationLayout.toPitch(side, depth, base.y)
                 val input = inputsById[agent.playerId]
                 val (yellow, red) = cardsOf(agent.playerId)
                 val statusLabel = when (agent.status) {
@@ -1384,68 +1644,144 @@ private fun LineupColumn(
                 } else {
                     null
                 }
-                PlayerMatchRow(
-                    number = (agent.slotIndex % 11) + 1,
-                    teamColor = teamColor,
-                    positionLabel = agent.assignedPosition.labelPt,
-                    name = input?.base?.name ?: agent.playerId.value.toString(),
-                    overall = input?.state?.currentOverall,
-                    detail = listOfNotNull(
-                        goalsOf(agent.playerId).takeIf { it > 0 }
-                            ?.let { "${it}G" },
-                        assistsOf(agent.playerId).takeIf { it > 0 }
-                            ?.let { "${it}A" },
-                        statusLabel.ifEmpty { null },
-                        rating,
-                    ).joinToString(" · "),
-                    yellowCards = yellow,
-                    redCards = red,
-                    dimmed = !agent.isOnPitch,
+                val detail = listOfNotNull(
+                    goalsOf(agent.playerId).takeIf { it > 0 }?.let { "${it}G" },
+                    assistsOf(agent.playerId).takeIf { it > 0 }?.let { "${it}A" },
+                    statusLabel.ifEmpty { null },
+                    rating,
+                ).joinToString(" · ")
+                val markerWidth = 84.dp
+                Column(
+                    modifier = Modifier
+                        .width(markerWidth)
+                        .offset(
+                            x = (maxWidth * point.x.toFloat() - markerWidth / 2)
+                                .coerceIn(
+                                    0.dp,
+                                    (maxWidth - markerWidth).coerceAtLeast(0.dp),
+                                ),
+                            y = (maxHeight * point.y.toFloat() - 20.dp)
+                                .coerceIn(
+                                    0.dp,
+                                    (maxHeight - 56.dp).coerceAtLeast(0.dp),
+                                ),
+                        )
+                        .alpha(if (agent.isOnPitch) 1f else 0.55f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(contentAlignment = Alignment.TopEnd) {
+                        Box(
+                            modifier = Modifier
+                                .size(27.dp)
+                                .clip(CircleShape)
+                                .background(teamColor)
+                                .border(2.dp, Color.White, CircleShape)
+                                .semantics {
+                                    contentDescription =
+                                        (input?.base?.name ?: "jogador") +
+                                            ", ${agent.assignedPosition.labelPt}" +
+                                            (input?.state?.currentOverall
+                                                ?.let { ", overall $it" } ?: "")
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                ((agent.slotIndex % 11) + 1).toString(),
+                                style = PmType.meta.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = Color.White,
+                                maxLines = 1,
+                            )
+                        }
+                        if (red > 0 || yellow > 0) {
+                            Box(
+                                Modifier.size(width = 9.dp, height = 12.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(
+                                        if (red > 0) {
+                                            tokens.error.toComposeColor()
+                                        } else {
+                                            tokens.warning.toComposeColor()
+                                        },
+                                    ),
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(
+                                tokens.background.toComposeColor()
+                                    .copy(alpha = 0.82f),
+                            )
+                            .padding(horizontal = 6.dp, vertical = 1.dp),
+                    ) {
+                        Text(
+                            text = surnameOf(
+                                input?.base?.name
+                                    ?: agent.playerId.value.toString(),
+                            ) + (input?.state?.currentOverall
+                                ?.let { " $it" } ?: ""),
+                            style = PmType.meta,
+                            color = tokens.textPrimary.toComposeColor(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (detail.isNotEmpty()) {
+                        Text(
+                            text = detail,
+                            style = PmType.meta.copy(
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = tokens.warning.toComposeColor(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                "Banco (${bench.size})",
+                style = PmType.meta.copy(fontWeight = FontWeight.SemiBold),
+                color = tokens.textSecondary.toComposeColor(),
+                maxLines = 1,
+            )
+            if (bench.isEmpty() && subbedOff.isEmpty()) {
+                Text(
+                    "vazio neste momento",
+                    style = PmType.meta,
+                    color = tokens.textSecondary.toComposeColor(),
+                    maxLines = 1,
                 )
             }
-            item {
-                Spacer(Modifier.height(6.dp))
-                SectionHeader(title = "Banco de reservas (${bench.size})")
-            }
-            if (bench.isEmpty()) {
-                item {
-                    Text(
-                        "Banco vazio neste momento.",
-                        style = PmType.meta,
-                        color = tokens.textSecondary.toComposeColor(),
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                items(bench, key = { it.playerId.value }) { candidate ->
+                    BenchChip(
+                        label = "${candidate.assignedPosition.labelPt} " +
+                            surnameOf(candidate.base.name) +
+                            " ${candidate.state.currentOverall}",
+                        teamColor = teamColor,
+                        dimmed = false,
                     )
                 }
-            }
-            items(bench, key = { it.playerId.value }) { candidate ->
-                PlayerMatchRow(
-                    number = null,
-                    teamColor = teamColor,
-                    positionLabel = candidate.assignedPosition.labelPt,
-                    name = candidate.base.name,
-                    overall = candidate.state.currentOverall,
-                    detail = "",
-                    yellowCards = 0,
-                    redCards = 0,
-                    dimmed = false,
-                )
-            }
-            if (subbedOff.isNotEmpty()) {
-                item {
-                    Spacer(Modifier.height(6.dp))
-                    SectionHeader(title = "Substituições feitas")
-                }
                 items(subbedOff) { sub ->
-                    Text(
-                        "${sub.minute}'  " +
-                            (inputsById[sub.playerOnId]?.base?.name ?: "—") +
-                            " entrou no lugar de " +
-                            (inputsById[sub.playerOffId]?.base?.name ?: "—") +
-                            if (sub.forced) " (forçada)" else "",
-                        style = PmType.body,
-                        color = tokens.textSecondary.toComposeColor(),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(vertical = 3.dp),
+                    BenchChip(
+                        label = "saiu ${sub.minute}' " + surnameOf(
+                            inputsById[sub.playerOffId]?.base?.name ?: "—",
+                        ),
+                        teamColor = teamColor,
+                        dimmed = true,
                     )
                 }
             }
@@ -1454,103 +1790,38 @@ private fun LineupColumn(
 }
 
 @Composable
-private fun PlayerMatchRow(
-    number: Int?,
-    teamColor: Color,
-    positionLabel: String,
-    name: String,
-    overall: Int?,
-    detail: String,
-    yellowCards: Int,
-    redCards: Int,
-    dimmed: Boolean,
-) {
+private fun BenchChip(label: String, teamColor: Color, dimmed: Boolean) {
     val tokens = LocalTokens.current
     Row(
         modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .height(34.dp)
+            .clip(RoundedCornerShape(999.dp))
             .background(tokens.surface.toComposeColor())
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .border(1.dp, tokens.border.toComposeColor(), RoundedCornerShape(999.dp))
+            .alpha(if (dimmed) 0.6f else 1f)
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(
-            modifier = Modifier
-                .size(30.dp)
-                .clip(CircleShape)
-                .background(
-                    if (dimmed) teamColor.copy(alpha = 0.35f) else teamColor,
-                )
-                .border(2.dp, Color.White, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                number?.toString() ?: "–",
-                style = PmType.meta,
-                color = Color.White,
-                maxLines = 1,
-            )
-        }
+            Modifier.size(10.dp).clip(CircleShape).background(teamColor),
+        )
         Text(
-            positionLabel,
-            style = PmType.bodyStrong,
-            color = tokens.accent.toComposeColor(),
-            modifier = Modifier.width(44.dp),
+            text = label,
+            style = PmType.meta,
+            color = tokens.textPrimary.toComposeColor(),
             maxLines = 1,
         )
-        Column(Modifier.weight(1f)) {
-            Text(
-                name,
-                style = PmType.body,
-                color = if (dimmed) {
-                    tokens.textSecondary.toComposeColor()
-                } else {
-                    tokens.textPrimary.toComposeColor()
-                },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (detail.isNotEmpty()) {
-                Text(
-                    detail,
-                    style = PmType.meta,
-                    color = tokens.textSecondary.toComposeColor(),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        repeat(yellowCards) {
-            Box(
-                Modifier.size(width = 10.dp, height = 14.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(tokens.warning.toComposeColor()),
-            )
-        }
-        repeat(redCards) {
-            Box(
-                Modifier.size(width = 10.dp, height = 14.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(tokens.error.toComposeColor()),
-            )
-        }
-        if (overall != null) {
-            Text(
-                overall.toString(),
-                style = PmType.bodyStrong,
-                color = tokens.textPrimary.toComposeColor(),
-            )
-        }
     }
 }
 
 /**
- * Táticas do antigo, horizontal em três colunas: ajustes ativos (preset
- * vigente e seus parâmetros reais), substituição (sai/entra, como no
- * antigo) e mentalidade (troca de preset com o custo visível). Os únicos
- * comandos são os da sessão assistida; parâmetro é leitura, não slider
- * fingido.
+ * Táticas do antigo em três colunas que cabem sem rolagem de chrome:
+ * ajustes ativos com gauges de uma linha (parâmetro real do preset, não
+ * slider fingido) e auto-pause; substituição com sai|entra lado a lado e
+ * confirmar fixo embaixo (antes o botão morava no fim da lista e exigia
+ * rolar até ele); mentalidade com os 5 presets em linhas de 44dp e custo
+ * curto visível antes do toque. Só as listas de jogadores rolam.
  */
 @Composable
 private fun TacticsView(
@@ -1570,6 +1841,7 @@ private fun TacticsView(
     }
     val preset = currentPreset(live, scene)
     val params = preset.parameters
+    val errorText = error
     var playerOff by remember(live.match.id) { mutableStateOf<PlayerId?>(null) }
     var playerOn by remember(live.match.id) { mutableStateOf<PlayerId?>(null) }
     val onPitch = scene.agents.filter { it.side == live.userSide && it.isOnPitch }
@@ -1587,123 +1859,139 @@ private fun TacticsView(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         // Coluna 1: ajustes táticos ativos.
-        LazyColumn(
-            Modifier.weight(1f).fillMaxHeight(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+        Column(
+            Modifier.weight(1.05f).fillMaxHeight()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            item { SectionHeader(title = "Ajustes táticos ativos") }
-            item {
+            MatchSectionLabel("Ajustes táticos ativos")
+            Text(
+                "Mentalidade: ${preset.name} · formação ${preset.formation}",
+                style = PmType.bodyStrong,
+                color = tokens.textPrimary.toComposeColor(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                presetCostPt(preset) +
+                    ". Vale do minuto $minute, sem reescrever o assistido.",
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+            )
+            if (errorText != null) {
                 Text(
-                    "Mentalidade: ${preset.name} · formação ${preset.formation}",
+                    errorText,
                     style = PmType.bodyStrong,
-                    color = tokens.textPrimary.toComposeColor(),
+                    color = tokens.error.toComposeColor(),
                 )
-                Text(
-                    "Ajustes valem do minuto $minute em diante e nunca " +
-                        "reescrevem o que já foi assistido. " +
-                        "Substituições suas até aqui: $subsUsed.",
-                    style = PmType.meta,
-                    color = tokens.textSecondary.toComposeColor(),
-                )
-                if (error != null) {
-                    Text(
-                        error,
-                        style = PmType.bodyStrong,
-                        color = tokens.error.toComposeColor(),
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
-                }
             }
-            item {
-                GaugeBar("Pressão", params.pressingIntensity / 100f,
-                    "${params.pressingIntensity}%")
-            }
-            item {
-                GaugeBar("Linha defensiva", params.defensiveLineHeight / 100f,
-                    "${params.defensiveLineHeight}%")
-            }
-            item {
-                GaugeBar("Largura", params.width / 100f, "${params.width}%")
-            }
-            item {
-                GaugeBar("Ritmo", params.tempo / 100f, "${params.tempo}%")
-            }
-            item {
-                GaugeBar("Risco", params.riskTaking / 100f,
-                    "${params.riskTaking}%")
-            }
-            item {
-                GaugeBar("Passe direto", params.passingDirectness / 100f,
-                    "${params.passingDirectness}%")
-            }
-            item {
-                GaugeBar("Contrapressão", params.counterPressing / 100f,
-                    "${params.counterPressing}%")
-            }
-            item {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(
-                        "Pausar em gol, expulsão, lesão e intervalo",
-                        style = PmType.body,
-                        color = tokens.textPrimary.toComposeColor(),
-                        modifier = Modifier.weight(1f),
-                    )
-                    SecondaryButton(if (autoPause) "Ligado" else "Desligado") {
-                        onAutoPause(!autoPause)
+            // Grade 2 colunas: sete gauges em lista estouravam a altura.
+            listOf(
+                "Pressão" to params.pressingIntensity,
+                "Linha defensiva" to params.defensiveLineHeight,
+                "Largura" to params.width,
+                "Ritmo" to params.tempo,
+                "Risco" to params.riskTaking,
+                "Passe direto" to params.passingDirectness,
+                "Contrapressão" to params.counterPressing,
+            ).chunked(2).forEach { pair ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    pair.forEach { (label, percent) ->
+                        CompactGaugeCell(label, percent, Modifier.weight(1f))
                     }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(top = 4.dp),
+            ) {
+                Text(
+                    "Pausar em gol, expulsão, lesão e intervalo",
+                    style = PmType.body,
+                    color = tokens.textPrimary.toComposeColor(),
+                    modifier = Modifier.weight(1f),
+                )
+                PmChip(
+                    label = if (autoPause) "Ligado" else "Desligado",
+                    selected = autoPause,
+                    onClick = { onAutoPause(!autoPause) },
+                )
             }
         }
 
-        // Coluna 2: substituição sai/entra.
-        LazyColumn(
-            Modifier.weight(1.1f).fillMaxHeight(),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+        // Coluna 2: substituição sai|entra, confirmar sempre visível.
+        Column(
+            Modifier.weight(1.4f).fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            item { SectionHeader(title = "Substituição") }
-            item {
-                Text(
-                    "Sai (em campo)",
-                    style = PmType.bodyStrong,
-                    color = tokens.textPrimary.toComposeColor(),
-                )
-            }
-            items(onPitch, key = { it.slotIndex }) { agent ->
-                SelectablePlayerRow(
-                    label = "${agent.assignedPosition.labelPt}  " +
-                        (inputsById[agent.playerId]?.base?.name ?: "—"),
-                    overall = inputsById[agent.playerId]?.state?.currentOverall,
-                    selected = playerOff == agent.playerId,
-                    onClick = { playerOff = agent.playerId },
-                )
-            }
-            item {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "Entra (banco)",
-                    style = PmType.bodyStrong,
-                    color = tokens.textPrimary.toComposeColor(),
-                )
-            }
-            if (benchAvailable.isEmpty()) {
-                item {
-                    EmptyState("Banco vazio: ninguém disponível para entrar.")
+            MatchSectionLabel("Substituição · suas até aqui: $subsUsed")
+            Row(
+                Modifier.weight(1f).fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    Text(
+                        "Sai (em campo)",
+                        style = PmType.bodyStrong,
+                        color = tokens.textPrimary.toComposeColor(),
+                        maxLines = 1,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        items(onPitch, key = { it.slotIndex }) { agent ->
+                            SelectablePlayerRow(
+                                label = "${agent.assignedPosition.labelPt}  " +
+                                    (inputsById[agent.playerId]?.base?.name
+                                        ?: "—"),
+                                overall = inputsById[agent.playerId]
+                                    ?.state?.currentOverall,
+                                selected = playerOff == agent.playerId,
+                                onClick = { playerOff = agent.playerId },
+                            )
+                        }
+                    }
+                }
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    Text(
+                        "Entra (banco)",
+                        style = PmType.bodyStrong,
+                        color = tokens.textPrimary.toComposeColor(),
+                        maxLines = 1,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    if (benchAvailable.isEmpty()) {
+                        EmptyState("Banco vazio: ninguém disponível.")
+                    } else {
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            items(
+                                benchAvailable,
+                                key = { it.playerId.value },
+                            ) { candidate ->
+                                SelectablePlayerRow(
+                                    label =
+                                        "${candidate.assignedPosition.labelPt}  " +
+                                            candidate.base.name,
+                                    overall = candidate.state.currentOverall,
+                                    selected = playerOn == candidate.playerId,
+                                    onClick = { playerOn = candidate.playerId },
+                                )
+                            }
+                        }
+                    }
                 }
             }
-            items(benchAvailable, key = { it.playerId.value }) { candidate ->
-                SelectablePlayerRow(
-                    label = "${candidate.assignedPosition.labelPt}  " +
-                        candidate.base.name,
-                    overall = candidate.state.currentOverall,
-                    selected = playerOn == candidate.playerId,
-                    onClick = { playerOn = candidate.playerId },
-                )
-            }
-            item {
-                Spacer(Modifier.height(8.dp))
+            Column(
+                Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 PrimaryButton(
                     label = "Confirmar substituição",
                     enabled = playerOff != null && playerOn != null && !matchOver,
@@ -1733,39 +2021,131 @@ private fun TacticsView(
             }
         }
 
-        // Coluna 3: mentalidade (preset) com custo visível.
-        LazyColumn(
-            Modifier.weight(1f).fillMaxHeight(),
+        // Coluna 3: mentalidade (preset) com custo curto visível.
+        Column(
+            Modifier.weight(1.05f).fillMaxHeight()
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            item { SectionHeader(title = "Mentalidade") }
-            items(TacticalPresets.ALL, key = { it.id }) { option ->
+            MatchSectionLabel("Mentalidade")
+            TacticalPresets.ALL.forEach { option ->
                 val isCurrent = option.id == preset.id
-                PmCard(
-                    title = option.name + if (isCurrent) " · atual" else "",
-                    highlight = isCurrent,
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = {
-                        if (!isCurrent && !matchOver) {
-                            onCommand(
-                                MatchCommand.ChangePreset(
-                                    minute = minute,
-                                    side = live.userSide,
-                                    newPreset = option,
-                                ),
-                            )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = PmLayout.minTouchTarget)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            if (isCurrent) {
+                                tokens.surfaceElevated.toComposeColor()
+                            } else {
+                                tokens.surface.toComposeColor()
+                            },
+                        )
+                        .border(
+                            1.dp,
+                            if (isCurrent) {
+                                tokens.accent.toComposeColor()
+                            } else {
+                                tokens.border.toComposeColor()
+                            },
+                            RoundedCornerShape(10.dp),
+                        )
+                        .alpha(if (matchOver && !isCurrent) 0.55f else 1f)
+                        .clickable {
+                            if (!isCurrent && !matchOver) {
+                                onCommand(
+                                    MatchCommand.ChangePreset(
+                                        minute = minute,
+                                        side = live.userSide,
+                                        newPreset = option,
+                                    ),
+                                )
+                            }
                         }
-                    },
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                    verticalArrangement = Arrangement.Center,
                 ) {
                     Text(
-                        presetCostPt(option),
+                        option.name + if (isCurrent) " · atual" else "",
+                        style = PmType.bodyStrong,
+                        color = tokens.textPrimary.toComposeColor(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        presetShortCostPt(option),
                         style = PmType.meta,
                         color = tokens.textSecondary.toComposeColor(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
+            if (matchOver) {
+                Text(
+                    "A partida já terminou: mentalidade não muda mais.",
+                    style = PmType.meta,
+                    color = tokens.textSecondary.toComposeColor(),
+                )
+            }
         }
     }
+}
+
+/** Gauge compacto em célula de grade: rótulo+valor, barra embaixo (32dp). */
+@Composable
+private fun CompactGaugeCell(label: String, percent: Int, modifier: Modifier) {
+    val tokens = LocalTokens.current
+    val fraction = (percent / 100f).coerceIn(0f, 1f)
+    Column(
+        modifier = modifier.height(32.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = label,
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "$percent%",
+                style = PmType.tableNumber,
+                color = tokens.textPrimary.toComposeColor(),
+                maxLines = 1,
+            )
+        }
+        Box(
+            Modifier.fillMaxWidth().height(7.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(tokens.surfaceElevated.toComposeColor()),
+        ) {
+            Box(
+                Modifier.fillMaxHeight().fillMaxWidth(fraction)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(tokens.accent.toComposeColor()),
+            )
+        }
+    }
+}
+
+/** Custo do preset em uma linha curta, dos mesmos parâmetros reais. */
+private fun presetShortCostPt(preset: TacticalPreset): String {
+    val p = preset.parameters
+    val pressure = when {
+        p.pressingIntensity >= 75 -> "pressão alta, cobra fadiga"
+        p.pressingIntensity <= 35 -> "bloco baixo, poupa perna"
+        else -> "pressão média"
+    }
+    val risk = when {
+        p.riskTaking >= 70 -> "risco alto"
+        p.riskTaking <= 35 -> "risco baixo"
+        else -> "risco equilibrado"
+    }
+    return "$pressure · $risk · ${preset.formation}"
 }
 
 @Composable
@@ -1779,7 +2159,7 @@ private fun SelectablePlayerRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = PmLayout.minTouchTarget)
+            .height(PmLayout.minTouchTarget)
             .clip(RoundedCornerShape(8.dp))
             .background(
                 if (selected) {
@@ -1789,7 +2169,7 @@ private fun SelectablePlayerRow(
                 },
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {

@@ -58,7 +58,6 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SportsSoccer
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -518,17 +517,17 @@ fun SplashScreen(busyLabel: String?) {
             modifier = Modifier.align(Alignment.Center),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            PitchMark(width = 360.dp, progress = progress.value)
-            Spacer(Modifier.height(22.dp))
+            PitchMark(width = 340.dp, progress = progress.value)
+            Spacer(Modifier.height(14.dp))
             Text(
                 "Pro Manager",
                 style = PmType.display,
                 color = tokens.textPrimary.toComposeColor()
                     .copy(alpha = progress.value),
             )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(10.dp))
             LoadingBar(progress = progress.value)
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
                 busyLabel ?: "Carregando…",
                 style = PmType.meta,
@@ -566,12 +565,11 @@ fun MenuScreen(holder: AppHolder) {
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxHeight()
-                    .verticalScroll(rememberScrollState()),
+                    .fillMaxHeight(),
                 verticalArrangement = Arrangement.Center,
             ) {
-                PitchMark(width = 300.dp)
-                Spacer(Modifier.height(18.dp))
+                PitchMark(width = 264.dp)
+                Spacer(Modifier.height(14.dp))
                 Text(
                     "Pro Manager",
                     style = PmType.display,
@@ -593,8 +591,8 @@ fun MenuScreen(holder: AppHolder) {
                     color = tokens.textSecondary.toComposeColor(),
                 )
                 if (pkg != null) {
-                    Spacer(Modifier.height(16.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                    Spacer(Modifier.height(14.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         MenuFact(
                             Icons.Filled.EmojiEvents,
                             "${pkg.leagues.size} ligas",
@@ -614,13 +612,15 @@ fun MenuScreen(holder: AppHolder) {
             // carreiras e sobre/créditos sempre alcançáveis.
             Column(
                 modifier = Modifier
-                    .width(400.dp)
-                    .fillMaxHeight()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .width(392.dp)
+                    .fillMaxHeight(),
+                verticalArrangement = Arrangement.Center,
             ) {
                 if (recent != null && meta != null) {
-                    GlassSurface(modifier = Modifier.fillMaxWidth()) {
+                    GlassSurface(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = 12.dp,
+                    ) {
                         SectionHeader(
                             title = "Continuar carreira",
                             icon = Icons.Filled.PlayArrow,
@@ -632,7 +632,7 @@ fun MenuScreen(holder: AppHolder) {
                             CrestSlot(
                                 name = meta.userClubName ?: meta.managerName,
                                 primaryColor = primary,
-                                size = 56.dp,
+                                size = 48.dp,
                             )
                             Column(Modifier.weight(1f)) {
                                 Text(
@@ -656,31 +656,30 @@ fun MenuScreen(holder: AppHolder) {
                                 )
                             }
                         }
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                DetailLine(
-                                    "Data no jogo",
-                                    meta.gameDate.toString(),
-                                )
-                            }
-                            Column(Modifier.weight(1f)) {
-                                DetailLine("Slot", recent.slot.labelPtBr)
-                            }
-                        }
+                        Text(
+                            "Data no jogo ${meta.gameDate} · " +
+                                recent.slot.labelPtBr,
+                            style = PmType.meta,
+                            color = tokens.textSecondary.toComposeColor(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                         PrimaryButton(
                             label = "Continuar",
                             enabled = !holder.isBusy,
                         ) { holder.loadSlot(recent.slot) }
                     }
+                    Spacer(Modifier.height(10.dp))
                     PrimaryButton(
                         label = "Nova carreira",
                         enabled = !holder.isBusy,
                         onClick = holder::startCreation,
                     )
                 } else {
-                    GlassSurface(modifier = Modifier.fillMaxWidth()) {
+                    GlassSurface(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = 12.dp,
+                    ) {
                         SectionHeader(
                             title = "Comece sua carreira",
                             icon = Icons.Filled.SportsSoccer,
@@ -699,11 +698,13 @@ fun MenuScreen(holder: AppHolder) {
                         )
                     }
                 }
+                Spacer(Modifier.height(10.dp))
                 SecondaryButton(
                     "Carreiras",
                     enabled = !holder.isBusy,
                     onClick = holder::openSlots,
                 )
+                Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PmChip(
                         label = "Sobre",
@@ -724,7 +725,7 @@ fun MenuScreen(holder: AppHolder) {
 
     aboutSection?.let { section ->
         PmSheet(onDismiss = { aboutSection = null }) {
-            PitchMark(width = 200.dp)
+            PitchMark(width = 160.dp)
             Text(
                 if (section == "sobre") "Sobre o Pro Manager"
                 else "Créditos",
@@ -872,19 +873,38 @@ fun SlotsScreen(holder: AppHolder) {
                 )
                 SecondaryButton("Voltar", onClick = holder::backToMenu)
             }
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Slots em linha única: texto à esquerda, ações à direita —
+            // os três cabem na altura sem rolagem.
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 items(holder.slots, key = { it.slot.number }) { slot ->
                     when (slot) {
                         is SaveSlotState.Empty -> PmCard {
-                            Text(
-                                "${slot.slot.labelPtBr} · vazio",
-                                style = PmType.bodyStrong,
-                                color = tokens.textPrimary.toComposeColor(),
-                            )
                             Row(
+                                verticalAlignment =
+                                    Alignment.CenterVertically,
                                 horizontalArrangement =
                                     Arrangement.spacedBy(10.dp),
                             ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        "${slot.slot.labelPtBr} · vazio",
+                                        style = PmType.bodyStrong,
+                                        color = tokens.textPrimary
+                                            .toComposeColor(),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        "Nenhuma carreira neste slot.",
+                                        style = PmType.meta,
+                                        color = tokens.textSecondary
+                                            .toComposeColor(),
+                                        maxLines = 1,
+                                    )
+                                }
                                 SecondaryButton(
                                     "Nova carreira neste slot",
                                     onClick = holder::startCreation,
@@ -899,22 +919,32 @@ fun SlotsScreen(holder: AppHolder) {
                             }
                         }
                         is SaveSlotState.Occupied -> PmCard(highlight = true) {
-                            Text(
-                                slot.metadata.summaryPtBr(),
-                                style = PmType.bodyStrong,
-                                color = tokens.textPrimary.toComposeColor(),
-                            )
-                            Text(
-                                "${slot.slot.labelPtBr} · " +
-                                    "${slot.metadata.clubCount} clubes · " +
-                                    "${slot.metadata.playerCount} jogadores",
-                                style = PmType.meta,
-                                color = tokens.textSecondary.toComposeColor(),
-                            )
                             Row(
+                                verticalAlignment =
+                                    Alignment.CenterVertically,
                                 horizontalArrangement =
                                     Arrangement.spacedBy(10.dp),
                             ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        slot.metadata.summaryPtBr(),
+                                        style = PmType.bodyStrong,
+                                        color = tokens.textPrimary
+                                            .toComposeColor(),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        "${slot.slot.labelPtBr} · " +
+                                            "${slot.metadata.clubCount} clubes · " +
+                                            "${slot.metadata.playerCount} jogadores",
+                                        style = PmType.meta,
+                                        color = tokens.textSecondary
+                                            .toComposeColor(),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                                 PrimaryButton("Jogar") {
                                     holder.loadSlot(slot.slot)
                                 }
@@ -940,22 +970,37 @@ fun SlotsScreen(holder: AppHolder) {
                             }
                         }
                         is SaveSlotState.Unreadable -> PmCard {
-                            Text(
-                                "${slot.slot.labelPtBr} · save ilegível",
-                                style = PmType.bodyStrong,
-                                color = tokens.error.toComposeColor(),
-                            )
-                            Text(
-                                slot.error.messagePtBr,
-                                style = PmType.meta,
-                                color = tokens.textSecondary.toComposeColor(),
-                            )
-                            SecondaryButton(
-                                "Importar por cima",
-                                enabled = !holder.isBusy,
+                            Row(
+                                verticalAlignment =
+                                    Alignment.CenterVertically,
+                                horizontalArrangement =
+                                    Arrangement.spacedBy(10.dp),
                             ) {
-                                importTargetSlot = slot.slot
-                                importLauncher.launch(arrayOf("*/*"))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        "${slot.slot.labelPtBr} · save ilegível",
+                                        style = PmType.bodyStrong,
+                                        color = tokens.error
+                                            .toComposeColor(),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        slot.error.messagePtBr,
+                                        style = PmType.meta,
+                                        color = tokens.textSecondary
+                                            .toComposeColor(),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                SecondaryButton(
+                                    "Importar por cima",
+                                    enabled = !holder.isBusy,
+                                ) {
+                                    importTargetSlot = slot.slot
+                                    importLauncher.launch(arrayOf("*/*"))
+                                }
                             }
                         }
                     }
@@ -1647,37 +1692,37 @@ private fun ManagerProfileStep(holder: AppHolder, draft: CareerCreationDraft) {
         mutableStateOf(draft.avatar ?: ManagerAvatarCatalog.defaultSelection)
     }
     var tab by remember { mutableStateOf(0) }
+    var axisIndex by remember { mutableStateOf(0) }
     val fullName = listOf(firstName.trim(), lastName.trim())
         .filter { it.isNotEmpty() }.joinToString(" ")
 
     OldBackground {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(PmLayout.edgeInset),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = PmLayout.edgeInset, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text(
-                "Quem você é",
-                style = PmType.screenTitle,
-                color = tokens.textPrimary.toComposeColor(),
-            )
-            Row(
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            // Prévia viva: título, avatar desenhado, nome e escolhas —
+            // dimensionada para caber inteira, sem rolagem.
+            GlassSurface(
+                modifier = Modifier.width(264.dp).fillMaxHeight(),
+                contentPadding = 12.dp,
             ) {
-                // Prévia viva: avatar desenhado + nome + escolhas.
-                GlassSurface(
-                    modifier = Modifier.width(300.dp).fillMaxHeight(),
+                Column(
+                    modifier = Modifier.fillMaxWidth().fillMaxHeight(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState()),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        ManagerAvatarCanvas(avatar, 176.dp)
+                    Text(
+                        "Quem você é",
+                        style = PmType.screenTitle,
+                        color = tokens.textPrimary.toComposeColor(),
+                        maxLines = 1,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    ManagerAvatarCanvas(avatar, 148.dp)
+                    Spacer(Modifier.height(10.dp))
                         Text(
                             fullName.ifBlank { "Novo treinador" },
                             style = PmType.blockTitle,
@@ -1695,13 +1740,15 @@ private fun ManagerProfileStep(holder: AppHolder, draft: CareerCreationDraft) {
                             style = PmType.meta,
                             color = tokens.textSecondary.toComposeColor(),
                             textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                    }
                 }
-                Column(
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
+            }
+            Column(
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                     PmTabs(
                         labels = listOf("Identidade", "Aparência"),
                         selectedIndex = tab,
@@ -1710,6 +1757,7 @@ private fun ManagerProfileStep(holder: AppHolder, draft: CareerCreationDraft) {
                     )
                     GlassSurface(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
+                        contentPadding = 12.dp,
                     ) {
                         if (tab == 0) {
                             SectionHeader(
@@ -1717,9 +1765,7 @@ private fun ManagerProfileStep(holder: AppHolder, draft: CareerCreationDraft) {
                                 icon = Icons.Filled.Person,
                             )
                             Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .verticalScroll(rememberScrollState()),
+                                modifier = Modifier.weight(1f),
                                 verticalArrangement =
                                     Arrangement.spacedBy(12.dp),
                             ) {
@@ -1782,52 +1828,61 @@ private fun ManagerProfileStep(holder: AppHolder, draft: CareerCreationDraft) {
                                 title = "Aparência",
                                 icon = Icons.Filled.Face,
                             )
-                            LazyColumn(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement =
-                                    Arrangement.spacedBy(12.dp),
+                            // Um eixo por vez (linguagem de abas do
+                            // antigo): seletor de eixos + opções do
+                            // eixo em grade — cabe inteiro, sem a
+                            // lista longa de 7 eixos rolando.
+                            val axes = AvatarAxis.values().toList()
+                            val axis = axes[axisIndex.coerceIn(0, axes.lastIndex)]
+                            LazyRow(
+                                horizontalArrangement =
+                                    Arrangement.spacedBy(8.dp),
                             ) {
-                                items(
-                                    AvatarAxis.values().toList(),
-                                    key = { it.key },
-                                ) { axis ->
-                                    Column(
-                                        verticalArrangement =
-                                            Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        Text(
-                                            axis.displayName,
-                                            style = PmType.bodyStrong,
-                                            color = tokens.textPrimary
-                                                .toComposeColor(),
-                                        )
-                                        LazyRow(
-                                            horizontalArrangement =
-                                                Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            items(
-                                                ManagerAvatarCatalog
-                                                    .options(axis),
-                                                key = { it.id },
-                                            ) { option ->
-                                                AvatarOptionChip(
-                                                    label = option.displayName,
-                                                    swatch = option.color
-                                                        ?.toComposeColor(),
-                                                    selected =
-                                                        avatar.idFor(axis) ==
-                                                            option.id,
-                                                    onClick = {
-                                                        avatar = avatar
-                                                            .withOption(
-                                                                axis,
-                                                                option.id,
-                                                            )
-                                                    },
-                                                )
-                                            }
-                                        }
-                                    }
+                                items(axes.indices.toList()) { index ->
+                                    PmChip(
+                                        label = axes[index].displayName,
+                                        selected = index == axisIndex,
+                                        onClick = { axisIndex = index },
+                                    )
+                                }
+                            }
+                            Text(
+                                axis.displayName + " · " +
+                                    (ManagerAvatarCatalog
+                                        .find(axis, avatar.idFor(axis))
+                                        ?.displayName ?: ""),
+                                style = PmType.bodyStrong,
+                                color = tokens.textPrimary
+                                    .toComposeColor(),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(3),
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement =
+                                    Arrangement.spacedBy(8.dp),
+                                verticalArrangement =
+                                    Arrangement.spacedBy(8.dp),
+                            ) {
+                                gridItems(
+                                    ManagerAvatarCatalog.options(axis),
+                                    key = { it.id },
+                                ) { option ->
+                                    AvatarOptionChip(
+                                        label = option.displayName,
+                                        swatch = option.color
+                                            ?.toComposeColor(),
+                                        selected =
+                                            avatar.idFor(axis) ==
+                                                option.id,
+                                        onClick = {
+                                            avatar = avatar.withOption(
+                                                axis,
+                                                option.id,
+                                            )
+                                        },
+                                    )
                                 }
                             }
                         }
@@ -1862,7 +1917,6 @@ private fun ManagerProfileStep(holder: AppHolder, draft: CareerCreationDraft) {
                             }
                         }
                     }
-                }
             }
         }
     }
@@ -1880,6 +1934,7 @@ private fun AvatarOptionChip(
     val shape = RoundedCornerShape(999.dp)
     Row(
         modifier = Modifier
+            .fillMaxWidth()
             .heightIn(min = PmLayout.minTouchTarget)
             .clip(shape)
             .background(
@@ -1939,6 +1994,8 @@ private fun AvatarOptionChip(
                 tokens.textPrimary.toComposeColor()
             },
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
         )
     }
 }
@@ -1965,33 +2022,21 @@ private fun ClubSelectionStep(holder: AppHolder, draft: CareerCreationDraft) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(PmLayout.edgeInset),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = PmLayout.edgeInset, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            // Título + navegação entre ligas numa barra só: a altura
+            // que sobra vai para o grid 3x3 caber inteiro.
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
                     "Onde você começa",
                     style = PmType.screenTitle,
                     color = tokens.textPrimary.toComposeColor(),
-                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
                 )
-                if (league != null) {
-                    Text(
-                        "Liga ${leagueIndex + 1} de ${leagues.size} · " +
-                            "${league.clubs.size} clubes",
-                        style = PmType.meta,
-                        color = tokens.textSecondary.toComposeColor(),
-                    )
-                }
-            }
-            // Navegação entre ligas: setas nas pontas + chips roláveis.
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
                 LeagueNavButton(
                     icon = Icons.Filled.ChevronLeft,
                     description = "Liga anterior",
@@ -2014,6 +2059,15 @@ private fun ClubSelectionStep(holder: AppHolder, draft: CareerCreationDraft) {
                         )
                     }
                 }
+                if (league != null) {
+                    Text(
+                        "${leagueIndex + 1}/${leagues.size} · " +
+                            "${league.clubs.size} clubes",
+                        style = PmType.meta,
+                        color = tokens.textSecondary.toComposeColor(),
+                        maxLines = 1,
+                    )
+                }
                 LeagueNavButton(
                     icon = Icons.Filled.ChevronRight,
                     description = "Próxima liga",
@@ -2027,47 +2081,98 @@ private fun ClubSelectionStep(holder: AppHolder, draft: CareerCreationDraft) {
                 modifier = Modifier.weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                GlassSurface(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    SectionHeader(
-                        title = league?.name ?: "Ligas",
-                        icon = Icons.Filled.EmojiEvents,
-                    )
-                    if (league == null) {
-                        EmptyState("Nenhuma liga jogável no pacote.")
-                    } else {
-                        // Grid 3 colunas; 3 linhas visíveis na altura da
-                        // tela e o restante rola dentro do painel.
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(3),
-                            modifier = Modifier.weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            gridItems(
-                                league.clubs,
-                                key = { it.clubId.value },
-                            ) { club ->
-                                ClubGlassCard(
-                                    club = club,
-                                    selected =
-                                        selectedClub?.clubId == club.clubId,
-                                    onClick = {
-                                        selectedClub = club
-                                        panelTab = 0
-                                    },
-                                )
+                // Grid + ações na coluna esquerda; o painel do clube
+                // fica com a altura total (antes os botões embaixo
+                // dele achatavam o conteúdo).
+                Column(
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    GlassSurface(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        contentPadding = 10.dp,
+                    ) {
+                        if (league == null) {
+                            EmptyState("Nenhuma liga jogável no pacote.")
+                        } else {
+                            // Grid 3x3 do pedido do Kaiser: card de
+                            // 72dp faz as 3 linhas caberem na altura
+                            // da Redmi; ligas maiores rolam só o
+                            // excedente.
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(3),
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement =
+                                    Arrangement.spacedBy(8.dp),
+                                verticalArrangement =
+                                    Arrangement.spacedBy(8.dp),
+                            ) {
+                                gridItems(
+                                    league.clubs,
+                                    key = { it.clubId.value },
+                                ) { club ->
+                                    ClubGlassCard(
+                                        club = club,
+                                        selected =
+                                            selectedClub?.clubId ==
+                                                club.clubId,
+                                        onClick = {
+                                            selectedClub = club
+                                            panelTab = 0
+                                        },
+                                    )
+                                }
                             }
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        SecondaryButton("Voltar") {
+                            when (
+                                val result = CareerCreationEngine.back(draft)
+                            ) {
+                                is CareerCreationResult.Success ->
+                                    holder.updateDraft(result.value)
+                                is CareerCreationResult.Failure ->
+                                    holder.errorMessage = result.error.message
+                            }
+                        }
+                        PrimaryButton(
+                            label = selectedClub?.let { "Assumir o ${it.name}" }
+                                ?: "Assumir clube",
+                            enabled = selectedClub != null,
+                        ) {
+                            val clubId: ClubId = selectedClub!!.clubId
+                            when (
+                                val result = CareerCreationEngine
+                                    .selectClub(draft, clubId)
+                            ) {
+                                is CareerCreationResult.Success ->
+                                    holder.updateDraft(result.value)
+                                is CareerCreationResult.Failure ->
+                                    holder.errorMessage = result.error.message
+                            }
+                        }
+                        if (selectedClub == null) {
+                            Text(
+                                "Escolha um clube primeiro.",
+                                style = PmType.meta,
+                                color = tokens.warning.toComposeColor(),
+                                maxLines = 1,
+                            )
                         }
                     }
                 }
                 Column(
-                    modifier = Modifier.width(380.dp).fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.width(364.dp).fillMaxHeight(),
                 ) {
                     val club = selectedClub
                     if (club == null) {
                         GlassSurface(
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = 12.dp,
                         ) {
                             SectionHeader(
                                 title = "Resumo do clube",
@@ -2089,41 +2194,8 @@ private fun ClubSelectionStep(holder: AppHolder, draft: CareerCreationDraft) {
                                 }?.clubs ?: emptyList(),
                             panelTab = panelTab,
                             onTab = { panelTab = it },
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            modifier = Modifier.fillMaxSize(),
                         )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SecondaryButton("Voltar") {
-                            when (
-                                val result = CareerCreationEngine.back(draft)
-                            ) {
-                                is CareerCreationResult.Success ->
-                                    holder.updateDraft(result.value)
-                                is CareerCreationResult.Failure ->
-                                    holder.errorMessage = result.error.message
-                            }
-                        }
-                        PrimaryButton(
-                            label = selectedClub?.let { "Assumir o ${it.name}" }
-                                ?: "Assumir clube",
-                            enabled = selectedClub != null,
-                            disabledReason = if (selectedClub == null) {
-                                "Escolha um clube primeiro."
-                            } else {
-                                null
-                            },
-                        ) {
-                            val clubId: ClubId = selectedClub!!.clubId
-                            when (
-                                val result = CareerCreationEngine
-                                    .selectClub(draft, clubId)
-                            ) {
-                                is CareerCreationResult.Success ->
-                                    holder.updateDraft(result.value)
-                                is CareerCreationResult.Failure ->
-                                    holder.errorMessage = result.error.message
-                            }
-                        }
                     }
                 }
             }
@@ -2158,9 +2230,11 @@ private fun LeagueNavButton(
 }
 
 /**
- * Card glass do clube, do `ClubCardGlass` do antigo: vidro tingido
- * pela cor primária real, escudo gerado centralizado, nome com
- * contraste automático, marcador de seleção e força do melhor XI.
+ * Card glass do clube, do `ClubCardGlass` do antigo, redimensionado
+ * horizontal (72dp) para o grid 3x3 caber na altura da Redmi: vidro
+ * tingido pela cor primária real, faixa da cor secundária (linguagem
+ * do uniforme do antigo), escudo gerado à esquerda, nome e força do
+ * melhor XI à direita, marcador de seleção no canto.
  */
 @Composable
 private fun ClubGlassCard(
@@ -2180,12 +2254,12 @@ private fun ClubGlassCard(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(112.dp)
+            .height(72.dp)
             .clip(shape)
             .background(
-                Brush.verticalGradient(
+                Brush.horizontalGradient(
                     listOf(
-                        primary.copy(alpha = 0.88f),
+                        primary.copy(alpha = 0.90f),
                         primary.copy(alpha = 0.62f),
                     ),
                 ),
@@ -2208,15 +2282,21 @@ private fun ClubGlassCard(
                 ),
                 shape = shape,
             )
-            .clickable(onClick = onClick)
-            .padding(8.dp),
+            .clickable(onClick = onClick),
     ) {
+        // Faixa do uniforme: cor secundária real na base do card.
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .align(Alignment.BottomStart)
+                .background(secondary.copy(alpha = 0.85f)),
+        )
         // Brilho de vidro no topo, como o GlassSurface do antigo.
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(44.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .height(26.dp)
                 .background(
                     Brush.verticalGradient(
                         listOf(
@@ -2226,61 +2306,104 @@ private fun ClubGlassCard(
                     ),
                 ),
         )
-        Box(
+        Row(
             modifier = Modifier
-                .size(18.dp)
-                .align(Alignment.TopStart)
-                .clip(CircleShape)
-                .background(
-                    if (selected) {
-                        tokens.accent.toComposeColor()
-                    } else {
-                        Color.Transparent
-                    },
-                )
-                .border(
-                    1.5.dp,
-                    if (selected) {
-                        tokens.accent.toComposeColor()
-                    } else {
-                        onPrimary.copy(alpha = 0.8f)
-                    },
-                    CircleShape,
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (selected) {
-                Icon(
-                    imageVector = Icons.Filled.Check,
-                    contentDescription = "Clube selecionado",
-                    tint = tokens.textOnAccent.toComposeColor(),
-                    modifier = Modifier.size(12.dp),
-                )
-            }
-        }
-        club.bestElevenStrengthTenths?.let { tenths ->
-            Text(
-                PtBrFormat.decimal1(tenths / 10.0),
-                style = PmType.bodyStrong,
-                color = onPrimary,
-                modifier = Modifier.align(Alignment.TopEnd),
-            )
-        }
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+                .fillMaxSize()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             CrestSlot(name = club.name, primaryColor = primary, size = 44.dp)
-            Spacer(Modifier.height(6.dp))
-            Text(
-                club.name,
-                style = PmType.meta,
-                color = onPrimary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
+            Column(Modifier.weight(1f)) {
+                Text(
+                    club.name,
+                    style = PmType.bodyStrong,
+                    color = onPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                club.bestElevenStrengthTenths?.let { tenths ->
+                    Text(
+                        "Força XI " +
+                            PtBrFormat.decimal1(tenths / 10.0),
+                        style = PmType.meta,
+                        color = onPrimary.copy(alpha = 0.85f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (selected) {
+                            tokens.accent.toComposeColor()
+                        } else {
+                            Color.Transparent
+                        },
+                    )
+                    .border(
+                        1.5.dp,
+                        if (selected) {
+                            tokens.accent.toComposeColor()
+                        } else {
+                            onPrimary.copy(alpha = 0.8f)
+                        },
+                        CircleShape,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (selected) {
+                    Icon(
+                        imageVector = Icons.Filled.Check,
+                        contentDescription = "Clube selecionado",
+                        tint = tokens.textOnAccent.toComposeColor(),
+                        modifier = Modifier.size(13.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Mini-medidor do painel do clube: valor, rótulo e barra fina na
+ * mesma coluna — três cabem lado a lado na altura de um gauge.
+ */
+@Composable
+private fun MiniStat(
+    label: String,
+    value: String,
+    fraction: Float,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalTokens.current
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Text(
+            "$label $value",
+            style = PmType.bodyStrong,
+            color = tokens.textPrimary.toComposeColor(),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(tokens.surfaceElevated.toComposeColor()),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(tokens.accent.toComposeColor()),
             )
         }
     }
@@ -2317,7 +2440,10 @@ private fun ClubSummaryPanel(
         primary = Color(club.primaryColorArgb),
         modifier = modifier.clip(RoundedCornerShape(PmLayout.cardRadius)),
     ) {
-        GlassSurface(modifier = Modifier.fillMaxSize().padding(8.dp)) {
+        GlassSurface(
+            modifier = Modifier.fillMaxSize().padding(6.dp),
+            contentPadding = 12.dp,
+        ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -2325,7 +2451,7 @@ private fun ClubSummaryPanel(
                 CrestSlot(
                     name = club.name,
                     primaryColor = Color(club.primaryColorArgb),
-                    size = 60.dp,
+                    size = 46.dp,
                 )
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -2346,41 +2472,50 @@ private fun ClubSummaryPanel(
                     RingGauge(
                         fraction = (tenths / 1000f).coerceIn(0f, 1f),
                         centerLabel = PtBrFormat.decimal1(tenths / 10.0),
-                        size = 64.dp,
+                        size = 52.dp,
                     )
                 }
             }
-            GaugeBar(
-                label = "Reputação",
-                fraction = (club.reputation / 100f).coerceIn(0f, 1f),
-                valueLabel = club.reputation.toString(),
-            )
-            // Orçamento relativo ao maior da mesma liga (dado real dos
-            // pares); sem orçamento declarado, gauge não entra. Vals
-            // locais: smart cast em propriedade de outro módulo quebra.
+            // Reputação/orçamento/folha numa linha de mini-medidores
+            // (antes: 3 gauges empilhados comiam a altura do painel).
+            // Orçamento relativo ao maior da mesma liga; vals locais
+            // porque smart cast de outro módulo quebra.
             val leagueMaxBudget = leagueClubs
                 .mapNotNull { it.transferBudgetEur }
                 .maxOrNull()
             val transferBudgetEur = club.transferBudgetEur
-            if (transferBudgetEur != null &&
-                leagueMaxBudget != null &&
-                leagueMaxBudget > 0L
-            ) {
-                GaugeBar(
-                    label = "Orçamento de transferência",
-                    fraction = (transferBudgetEur.toFloat() /
-                        leagueMaxBudget.toFloat()).coerceIn(0f, 1f),
-                    valueLabel = eur(transferBudgetEur),
-                )
-            }
             val wageBudgetWeeklyEur = club.wageBudgetWeeklyEur
-            if (wageBudgetWeeklyEur != null && wageBudgetWeeklyEur > 0L) {
-                GaugeBar(
-                    label = "Folha semanal / teto",
-                    fraction = (club.wageBillWeeklyEur.toFloat() /
-                        wageBudgetWeeklyEur.toFloat()).coerceIn(0f, 1f),
-                    valueLabel = eur(club.wageBillWeeklyEur),
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MiniStat(
+                    label = "Reputação",
+                    value = club.reputation.toString(),
+                    fraction = (club.reputation / 100f).coerceIn(0f, 1f),
+                    modifier = Modifier.weight(1f),
                 )
+                if (transferBudgetEur != null &&
+                    leagueMaxBudget != null &&
+                    leagueMaxBudget > 0L
+                ) {
+                    MiniStat(
+                        label = "Orçamento",
+                        value = eur(transferBudgetEur),
+                        fraction = (transferBudgetEur.toFloat() /
+                            leagueMaxBudget.toFloat()).coerceIn(0f, 1f),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (wageBudgetWeeklyEur != null &&
+                    wageBudgetWeeklyEur > 0L
+                ) {
+                    MiniStat(
+                        label = "Folha / teto",
+                        value = eur(club.wageBillWeeklyEur),
+                        fraction = (club.wageBillWeeklyEur.toFloat() /
+                            wageBudgetWeeklyEur.toFloat())
+                            .coerceIn(0f, 1f),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
             if (tabs.size > 1) {
                 PmTabs(
@@ -2430,80 +2565,108 @@ private fun ClubSummaryPanel(
                         }
                     }
                 }
-                "Destaques" -> Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                "Destaques" -> Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    SectionHeader(
-                        title = "Melhores do elenco",
-                        icon = Icons.Filled.Star,
-                    )
-                    squad.take(5).forEach { p ->
-                        DetailLine(
-                            "${p.name} · ${p.primaryPosition.labelPt}",
-                            "OVR ${p.overall} · ${eur(p.marketValueEur)}",
+                    Column(
+                        modifier = Modifier.weight(1.4f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            "Melhores do elenco",
+                            style = PmType.meta,
+                            color = tokens.textSecondary.toComposeColor(),
+                            maxLines = 1,
                         )
-                    }
-                    squad.filter { it.age <= 21 }
-                        .maxByOrNull { it.potential }
-                        ?.let { prospect ->
-                            SectionHeader(
-                                title = "Promessa da base",
-                                icon = Icons.Filled.TrendingUp,
-                            )
+                        squad.take(4).forEach { p ->
                             DetailLine(
-                                "${prospect.name} · ${prospect.age} anos",
-                                "OVR ${prospect.overall} → " +
-                                    "pot. ${prospect.potential}",
+                                "${p.name} · ${p.primaryPosition.labelPt}",
+                                "OVR ${p.overall} · ${eur(p.marketValueEur)}",
                             )
                         }
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            "Promessa da base",
+                            style = PmType.meta,
+                            color = tokens.textSecondary.toComposeColor(),
+                            maxLines = 1,
+                        )
+                        val prospect = squad.filter { it.age <= 21 }
+                            .maxByOrNull { it.potential }
+                        if (prospect != null) {
+                            Text(
+                                prospect.name,
+                                style = PmType.bodyStrong,
+                                color = tokens.textPrimary
+                                    .toComposeColor(),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                "${prospect.age} anos · OVR " +
+                                    "${prospect.overall} → pot. " +
+                                    "${prospect.potential}",
+                                style = PmType.meta,
+                                color = tokens.textSecondary
+                                    .toComposeColor(),
+                                maxLines = 2,
+                            )
+                        } else {
+                            Text(
+                                "Sem sub-21 no elenco.",
+                                style = PmType.meta,
+                                color = tokens.textSecondary
+                                    .toComposeColor(),
+                            )
+                        }
+                    }
                 }
-                else -> Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    DetailLine("Elenco", "${club.squadSize} jogadores")
-                    DetailLine(
-                        "Média do elenco",
-                        club.squadAverageOverallTenths
+                else -> {
+                    // Visão em 2 colunas: 10 linhas viram 5, sem rolar.
+                    val lines = listOf<Pair<String, String?>>(
+                        "Elenco" to "${club.squadSize} jogadores",
+                        "Média elenco" to club.squadAverageOverallTenths
                             ?.let { PtBrFormat.decimal1(it / 10.0) },
-                    )
-                    DetailLine(
-                        "Idade média",
-                        club.averageAgeTenths
+                        "Idade média" to club.averageAgeTenths
                             ?.let { PtBrFormat.decimal1(it / 10.0) },
-                    )
-                    DetailLine(
-                        "Folha semanal",
-                        eur(club.wageBillWeeklyEur),
-                    )
-                    DetailLine(
-                        "Orçamento de transferência",
-                        club.transferBudgetEur?.let { eur(it) },
-                    )
-                    DetailLine(
-                        "Margem de folha",
-                        club.wageMarginWeeklyEur?.let { signedEur(it) },
-                    )
-                    DetailLine(
-                        "Posição esperada",
-                        club.expectedLeaguePosition?.toString(),
-                    )
-                    DetailLine("Expectativa", club.expectationLabel)
-                    DetailLine("Estadual", club.stateChampionshipName)
-                    DetailLine(
-                        "Estádio",
-                        club.stadiumName?.let { name ->
+                        "Margem de folha" to club.wageMarginWeeklyEur
+                            ?.let { signedEur(it) },
+                        "Pos. esperada" to club.expectedLeaguePosition
+                            ?.toString(),
+                        "Expectativa" to club.expectationLabel,
+                        "Estadual" to club.stateChampionshipName,
+                        "Estádio" to club.stadiumName?.let { name ->
                             club.stadiumCapacity?.let { capacity ->
                                 "$name · " +
                                     PtBrFormat.integer(capacity.toLong())
                             } ?: name
                         },
-                    )
+                    ).filter { it.second != null }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        lines.chunked(2).forEach { pair ->
+                            Row(
+                                horizontalArrangement =
+                                    Arrangement.spacedBy(14.dp),
+                            ) {
+                                pair.forEach { (label, value) ->
+                                    Column(Modifier.weight(1f)) {
+                                        DetailLine(label, value)
+                                    }
+                                }
+                                if (pair.size == 1) {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -2763,15 +2926,9 @@ private fun InterviewStep(holder: AppHolder, draft: CareerCreationDraft) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(PmLayout.edgeInset),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = PmLayout.edgeInset, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                "Entrevista com o presidente" +
-                    (clubName?.let { " · $it" } ?: ""),
-                style = PmType.screenTitle,
-                color = tokens.textPrimary.toComposeColor(),
-            )
             if (questions.isEmpty()) {
                 EmptyState("Nenhuma pergunta de entrevista para este clube.")
             } else {
@@ -2783,6 +2940,7 @@ private fun InterviewStep(holder: AppHolder, draft: CareerCreationDraft) {
                     // reações, resumo e pós-entrevista.
                     GlassSurface(
                         modifier = Modifier.weight(1f).fillMaxHeight(),
+                        contentPadding = 12.dp,
                     ) {
                         ChatHeader(
                             club = club,
@@ -2797,27 +2955,66 @@ private fun InterviewStep(holder: AppHolder, draft: CareerCreationDraft) {
                                 else -> "pré-temporada e Estadual"
                             },
                         )
-                        GaugeBar(
-                            label = if (phase == InterviewPhase.QUESTIONS) {
-                                "Pergunta ${index + 1} de ${questions.size}"
-                            } else {
-                                "Entrevista concluída"
-                            },
-                            fraction = answeredCount.toFloat() /
-                                questions.size,
-                            valueLabel = "$answeredCount/${questions.size}",
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                if (phase == InterviewPhase.QUESTIONS) {
+                                    "Pergunta ${index + 1} de " +
+                                        "${questions.size}"
+                                } else {
+                                    "Entrevista concluída"
+                                },
+                                style = PmType.meta,
+                                color = tokens.textSecondary
+                                    .toComposeColor(),
+                                maxLines = 1,
+                            )
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(
+                                        tokens.surfaceElevated
+                                            .toComposeColor(),
+                                    ),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth(
+                                            answeredCount.toFloat() /
+                                                questions.size,
+                                        )
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(
+                                            tokens.accent.toComposeColor(),
+                                        ),
+                                )
+                            }
+                            Text(
+                                "$answeredCount/${questions.size}",
+                                style = PmType.meta,
+                                color = tokens.textPrimary.toComposeColor(),
+                                maxLines = 1,
+                            )
+                        }
                         LazyColumn(
                             state = listState,
                             modifier = Modifier.weight(1f).fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
+                            // No resumo/pré-temporada o histórico
+                            // recolhe: só o card da fase, sem rolagem
+                            // longa até o fim da conversa.
                             val visible = if (
                                 phase == InterviewPhase.QUESTIONS
                             ) {
                                 questions.take(index + 1)
                             } else {
-                                questions
+                                emptyList()
                             }
                             items(visible, key = { it.id }) { question ->
                                 val answerId = answers[question.id]
@@ -2924,15 +3121,6 @@ private fun InterviewStep(holder: AppHolder, draft: CareerCreationDraft) {
                                         },
                                     )
                                 }
-                                item(key = "estadual") {
-                                    StateChampionshipCard(
-                                        draft = draft,
-                                        club = club,
-                                        clubName = clubName,
-                                        questions = questions,
-                                        answers = answers,
-                                    )
-                                }
                                 val chosen = preSeason
                                     .firstOrNull { it.id == preSeasonChoice }
                                 if (chosen != null) {
@@ -2968,7 +3156,7 @@ private fun InterviewStep(holder: AppHolder, draft: CareerCreationDraft) {
                     }
                     // Painel lateral: respostas / acordo / envio.
                     Column(
-                        modifier = Modifier.width(340.dp).fillMaxHeight(),
+                        modifier = Modifier.width(380.dp).fillMaxHeight(),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         when (phase) {
@@ -3029,21 +3217,19 @@ private fun InterviewStep(holder: AppHolder, draft: CareerCreationDraft) {
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxWidth(),
+                                    contentPadding = 12.dp,
                                 ) {
                                     SectionHeader(
                                         title = "Acordo fechado?",
                                         icon = Icons.Filled.Handshake,
                                     )
                                     Column(
-                                        modifier = Modifier
-                                            .verticalScroll(
-                                                rememberScrollState(),
-                                            ),
                                         verticalArrangement =
                                             Arrangement.spacedBy(8.dp),
                                     ) {
                                         Text(
-                                            "Revise a conversa e o resumo " +
+                                            "Revise o resumo ao lado. " +
+                                                "Depois vêm a " +
                                                 "ao lado. Depois vêm a " +
                                                 "pré-temporada e a " +
                                                 "apresentação da primeira " +
@@ -3073,23 +3259,21 @@ private fun InterviewStep(holder: AppHolder, draft: CareerCreationDraft) {
                                 ) { phase = InterviewPhase.PRESEASON }
                             }
                             InterviewPhase.PRESEASON -> {
-                                GlassSurface(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxWidth(),
+                                // Apresentação do Estadual no painel
+                                // lateral: na conversa ficam só os
+                                // cards de pré-temporada.
+                                StateChampionshipCard(
+                                    draft = draft,
+                                    club = club,
+                                    clubName = clubName,
+                                    questions = questions,
+                                    answers = answers,
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement =
+                                        Arrangement.spacedBy(8.dp),
                                 ) {
-                                    SectionHeader(
-                                        title = "Reta final",
-                                        icon = Icons.Filled.SportsSoccer,
-                                    )
-                                    Column(
-                                        modifier = Modifier
-                                            .verticalScroll(
-                                                rememberScrollState(),
-                                            ),
-                                        verticalArrangement =
-                                            Arrangement.spacedBy(8.dp),
-                                    ) {
                                         Text(
                                             when (preSeasonChoice) {
                                                 null ->
@@ -3114,13 +3298,16 @@ private fun InterviewStep(holder: AppHolder, draft: CareerCreationDraft) {
                                                         "$label escolhida."
                                                 }
                                             },
-                                            style = PmType.body,
+                                            style = PmType.meta,
                                             color = tokens.textSecondary
                                                 .toComposeColor(),
                                         )
+                                        Row(
+                                            horizontalArrangement =
+                                                Arrangement.spacedBy(8.dp),
+                                        ) {
                                         PmChip(
-                                            label = "Auxiliar escolhe " +
-                                                "(nivelado)",
+                                            label = "Auxiliar escolhe",
                                             selected =
                                                 preSeasonChoice == "balanced",
                                             icon = Icons.Filled.Groups,
@@ -3137,7 +3324,7 @@ private fun InterviewStep(holder: AppHolder, draft: CareerCreationDraft) {
                                                 preSeasonChoice = "skip"
                                             },
                                         )
-                                    }
+                                        }
                                 }
                                 SecondaryButton("Voltar ao resumo") {
                                     phase = InterviewPhase.SUMMARY
@@ -3197,7 +3384,7 @@ private fun ChatHeader(
             CrestSlot(
                 name = club.name,
                 primaryColor = Color(club.primaryColorArgb),
-                size = 48.dp,
+                size = 40.dp,
             )
         } else {
             InitialsAvatar(clubName, PmLayout.minifaceSize)
@@ -3261,8 +3448,8 @@ private fun ReplyOptionCard(
                 RoundedCornerShape(12.dp),
             )
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -3373,10 +3560,10 @@ private fun ChatBubble(
                 CrestSlot(
                     name = club.name,
                     primaryColor = Color(club.primaryColorArgb),
-                    size = 36.dp,
+                    size = 34.dp,
                 )
             } else {
-                InitialsAvatar(author, 36.dp)
+                InitialsAvatar(author, 34.dp)
             }
             Spacer(Modifier.width(8.dp))
         }
@@ -3398,7 +3585,7 @@ private fun ChatBubble(
                         tokens.accent.toComposeColor()
                     },
                 )
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
@@ -3425,7 +3612,7 @@ private fun ChatBubble(
         }
         if (!fromPresident) {
             Spacer(Modifier.width(8.dp))
-            ManagerAvatarCanvas(managerAvatar, 36.dp)
+            ManagerAvatarCanvas(managerAvatar, 34.dp)
         }
     }
 }
@@ -3526,7 +3713,10 @@ private fun InterviewSummaryCard(
             ),
         )
     }
-    GlassSurface(modifier = Modifier.fillMaxWidth()) {
+    GlassSurface(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = 12.dp,
+    ) {
         SectionHeader(
             title = "Resumo do acordo",
             icon = Icons.Filled.Handshake,
@@ -3536,7 +3726,7 @@ private fun InterviewSummaryCard(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             draft.avatar?.let { avatar ->
-                ManagerAvatarCanvas(avatar, 52.dp)
+                ManagerAvatarCanvas(avatar, 44.dp)
             }
             Column(Modifier.weight(1f)) {
                 Text(
@@ -3562,12 +3752,20 @@ private fun InterviewSummaryCard(
                 CrestSlot(
                     name = club.name,
                     primaryColor = Color(club.primaryColorArgb),
-                    size = 52.dp,
+                    size = 44.dp,
                 )
             }
         }
-        chosen.forEach { (question, option) ->
-            DetailLine(topicLabel(question.topic), option.label)
+        // Respostas em 2 colunas: 11 temas em 6 fileiras, sem rolar.
+        chosen.chunked(2).forEach { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                pair.forEach { (question, option) ->
+                    Column(Modifier.weight(1f)) {
+                        DetailLine(topicLabel(question.topic), option.label)
+                    }
+                }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
         }
         Text(
             "Efeito total das respostas ao enviar:",
@@ -3579,9 +3777,10 @@ private fun InterviewSummaryCard(
 }
 
 /**
- * Card de torneio de pré-temporada, do `ChatTournamentCard` do antigo:
- * nível, descrição, adversários reais e força média real — sem prêmio
- * inventado.
+ * Card de torneio de pré-temporada, do `ChatTournamentCard` do antigo,
+ * redimensionado horizontal: nível e descrição à esquerda, adversários
+ * reais em texto no meio, força média real à direita — sem prêmio
+ * inventado e sem chips altos empurrando a tela.
  */
 @Composable
 private fun PreSeasonCard(
@@ -3591,9 +3790,10 @@ private fun PreSeasonCard(
 ) {
     val tokens = LocalTokens.current
     val shape = RoundedCornerShape(14.dp)
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 64.dp)
             .clip(shape)
             .background(
                 if (selected) {
@@ -3612,64 +3812,67 @@ private fun PreSeasonCard(
                 shape,
             )
             .clickable(onClick = onClick)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+        Icon(
+            imageVector = Icons.Filled.SportsSoccer,
+            contentDescription = null,
+            tint = tokens.accent.toComposeColor(),
+            modifier = Modifier.size(24.dp),
+        )
+        Column(Modifier.weight(1.2f)) {
+            Text(
+                "Pré-temporada · nível ${choice.label}",
+                style = PmType.bodyStrong,
+                color = tokens.textPrimary.toComposeColor(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                choice.description,
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (choice.opponents.isNotEmpty()) {
+            Text(
+                choice.opponents.joinToString(" · ") { (name, strength) ->
+                    "$name " + PtBrFormat.decimal1(strength / 10.0)
+                },
+                style = PmType.meta,
+                color = tokens.textSecondary.toComposeColor(),
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        choice.averageStrengthTenths?.let { average ->
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    PtBrFormat.decimal1(average / 10.0),
+                    style = PmType.blockTitle,
+                    color = tokens.textPrimary.toComposeColor(),
+                    maxLines = 1,
+                )
+                Text(
+                    "força média",
+                    style = PmType.meta,
+                    color = tokens.textSecondary.toComposeColor(),
+                    maxLines = 1,
+                )
+            }
+        }
+        if (selected) {
             Icon(
-                imageVector = Icons.Filled.SportsSoccer,
-                contentDescription = null,
+                imageVector = Icons.Filled.CheckCircle,
+                contentDescription = "Pré-temporada selecionada",
                 tint = tokens.accent.toComposeColor(),
                 modifier = Modifier.size(22.dp),
             )
-            Column(Modifier.weight(1f)) {
-                Text(
-                    "Pré-temporada · nível ${choice.label}",
-                    style = PmType.bodyStrong,
-                    color = tokens.textPrimary.toComposeColor(),
-                )
-                Text(
-                    choice.description,
-                    style = PmType.meta,
-                    color = tokens.textSecondary.toComposeColor(),
-                )
-            }
-            if (selected) {
-                Icon(
-                    imageVector = Icons.Filled.CheckCircle,
-                    contentDescription = "Pré-temporada selecionada",
-                    tint = tokens.accent.toComposeColor(),
-                    modifier = Modifier.size(22.dp),
-                )
-            }
-            choice.averageStrengthTenths?.let { average ->
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        PtBrFormat.decimal1(average / 10.0),
-                        style = PmType.blockTitle,
-                        color = tokens.textPrimary.toComposeColor(),
-                    )
-                    Text(
-                        "força média",
-                        style = PmType.meta,
-                        color = tokens.textSecondary.toComposeColor(),
-                    )
-                }
-            }
-        }
-        if (choice.opponents.isNotEmpty()) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(choice.opponents) { (name, strength) ->
-                    PmChip(
-                        label = "$name · " +
-                            PtBrFormat.decimal1(strength / 10.0),
-                        icon = Icons.Filled.Shield,
-                    )
-                }
-            }
         }
     }
 }
@@ -3711,7 +3914,10 @@ private fun StateChampionshipCard(
     val participants = members.mapNotNull { memberId ->
         draft.input.clubBases[memberId]
     }
-    GlassSurface(modifier = Modifier.fillMaxWidth()) {
+    GlassSurface(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = 12.dp,
+    ) {
         SectionHeader(
             title = if (isEstadual) {
                 "Apresentação do Estadual"
@@ -3728,7 +3934,7 @@ private fun StateChampionshipCard(
                 CrestSlot(
                     name = club.name,
                     primaryColor = Color(club.primaryColorArgb),
-                    size = 56.dp,
+                    size = 44.dp,
                 )
             }
             Column(Modifier.weight(1f)) {
@@ -3773,14 +3979,14 @@ private fun StateChampionshipCard(
             items(participants, key = { it.id.value }) { participant ->
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.width(72.dp),
+                    modifier = Modifier.width(64.dp),
                 ) {
                     CrestSlot(
                         name = participant.name,
                         primaryColor = Color(participant.primaryColorArgb),
-                        size = 40.dp,
+                        size = 34.dp,
                     )
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(3.dp))
                     Text(
                         participant.name,
                         style = PmType.meta,
@@ -3789,7 +3995,7 @@ private fun StateChampionshipCard(
                         } else {
                             tokens.textSecondary.toComposeColor()
                         },
-                        maxLines = 2,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center,
                     )
@@ -3810,51 +4016,68 @@ private fun ConfirmationStep(holder: AppHolder, draft: CareerCreationDraft) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(PmLayout.edgeInset),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(horizontal = PmLayout.edgeInset, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
                 "Pronto para começar",
                 style = PmType.screenTitle,
                 color = tokens.textPrimary.toComposeColor(),
+                maxLines = 1,
             )
-            GlassSurface(modifier = Modifier.fillMaxWidth()) {
+            GlassSurface(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = 14.dp,
+            ) {
                 SectionHeader(
                     title = "Resumo da carreira",
                     icon = Icons.Filled.CheckCircle,
                 )
                 Row(
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     profile?.avatar?.let { avatar ->
-                        ManagerAvatarCanvas(avatar, 96.dp)
+                        ManagerAvatarCanvas(avatar, 128.dp)
                     }
                     Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        DetailLine("Treinador", profile?.name)
-                        DetailLine("Clube", club?.name)
-                        DetailLine("Liga", club?.leagueName)
-                        DetailLine("Estadual", club?.stateChampionshipName)
-                        DetailLine("Expectativa", club?.expectationLabel)
-                        DetailLine(
-                            "Posição esperada",
-                            club?.expectedLeaguePosition?.toString(),
-                        )
-                        DetailLine(
-                            "Respostas ao presidente",
-                            draft.interviewAnswers.size.toString(),
-                        )
+                        // Resumo em 2 colunas, sem rolagem.
+                        val lines = listOf<Pair<String, String?>>(
+                            "Treinador" to profile?.name,
+                            "Clube" to club?.name,
+                            "Liga" to club?.leagueName,
+                            "Estadual" to club?.stateChampionshipName,
+                            "Expectativa" to club?.expectationLabel,
+                            "Posição esperada" to
+                                club?.expectedLeaguePosition?.toString(),
+                            "Respostas ao presidente" to
+                                draft.interviewAnswers.size.toString(),
+                        ).filter { it.second != null }
+                        lines.chunked(2).forEach { pair ->
+                            Row(
+                                horizontalArrangement =
+                                    Arrangement.spacedBy(16.dp),
+                            ) {
+                                pair.forEach { (label, value) ->
+                                    Column(Modifier.weight(1f)) {
+                                        DetailLine(label, value)
+                                    }
+                                }
+                                if (pair.size == 1) {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
                     }
                     if (club != null) {
                         CrestSlot(
                             name = club.name,
                             primaryColor = Color(club.primaryColorArgb),
-                            size = 72.dp,
+                            size = 88.dp,
                         )
                     }
                 }
