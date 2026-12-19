@@ -64,7 +64,6 @@ import com.kaiser.promanager.core.staff.StaffEngine
 import com.kaiser.promanager.core.staff.StaffCandidate
 import com.kaiser.promanager.core.training.TrainingEngine
 import com.kaiser.promanager.state.CareerCommandOutcome
-import com.kaiser.promanager.core.presentation.readmodel.TableZone
 import com.kaiser.promanager.core.tactics.TacticsCommand
 import com.kaiser.promanager.core.tactics.TacticsEngine
 import com.kaiser.promanager.core.tactics.TacticsReadModel
@@ -135,230 +134,33 @@ private fun SimpleRow(
     }
 }
 
+/**
+ * Calendário transportado do antigo (itens 12-13): implementação em
+ * `CareerBoardScreens.kt` — agenda Lista/Mês completa, próximo jogo só
+ * sob demanda em tela cheia.
+ */
 @Composable
-fun CalendarScreen(holder: AppHolder) {
-    val context = holder.readContext() ?: return EmptyState("Sem carreira aberta.")
-    val screen = remember(context.world) { ScreenReadModelBuilder.calendar(context) }
-    Column(
-        Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(
-            "Próximos jogos",
-            style = PmType.blockTitle,
-            color = LocalTokens.current.textPrimary.toComposeColor(),
-        )
-        ScreenSection(screen.upcoming, Modifier.weight(1f)) { rows ->
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                items(rows, key = { it.matchId }) { row ->
-                    SimpleRow(
-                        title = "${row.home.name ?: "—"} × ${row.away.name ?: "—"}",
-                        meta = listOfNotNull(
-                            row.competitionName,
-                            "rodada ${row.round}",
-                            PtBrFormat.date(row.date),
-                        ).joinToString(" · "),
-                    )
-                }
-            }
-        }
-        Text(
-            "Resultados recentes",
-            style = PmType.blockTitle,
-            color = LocalTokens.current.textPrimary.toComposeColor(),
-        )
-        ScreenSection(screen.results, Modifier.weight(1f)) { rows ->
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                items(rows, key = { it.matchId }) { row ->
-                    SimpleRow(
-                        title = "${row.home.name ?: "—"} " +
-                            "${row.homeGoals ?: "–"} × ${row.awayGoals ?: "–"} " +
-                            "${row.away.name ?: "—"}",
-                        meta = listOfNotNull(
-                            row.competitionName,
-                            PtBrFormat.date(row.date),
-                            row.penaltyWinner?.name?.let { "pênaltis: $it" },
-                        ).joinToString(" · "),
-                    )
-                }
-            }
-        }
-    }
-}
+fun CalendarScreen(holder: AppHolder) = CalendarBoardScreen(holder)
 
+/**
+ * Tabela transportada do antigo (item 14): navegação entre ligas e abas
+ * Tabela/Calendário/Gols/Assistências em `CareerBoardScreens.kt`.
+ */
 @Composable
-fun TableScreen(holder: AppHolder) {
-    val context = holder.readContext() ?: return EmptyState("Sem carreira aberta.")
-    val screen = remember(context.world) { ScreenReadModelBuilder.table(context) }
-    val tokens = LocalTokens.current
-    Column(
-        Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(
-            listOfNotNull(
-                screen.competitionName,
-                screen.seasonYear?.toString(),
-                screen.champion?.name?.let { "campeão: $it" },
-            ).joinToString(" · ").ifEmpty { "Tabela" },
-            style = PmType.blockTitle,
-            color = tokens.textPrimary.toComposeColor(),
-        )
-        ScreenSection(screen.rows, Modifier.weight(1f)) { rows ->
-            LazyColumn {
-                items(rows, key = { it.club.clubId.value }) { row ->
-                    val zoneLabel = when (row.zone) {
-                        TableZone.PROMOTION -> "acesso"
-                        TableZone.PLAYOFF -> "playoff"
-                        TableZone.RELEGATION -> "rebaixamento"
-                        TableZone.NONE -> null
-                    }
-                    SimpleRow(
-                        title = "${row.position}. ${row.club.name ?: "—"}" +
-                            (zoneLabel?.let { " · $it" } ?: ""),
-                        meta = "${row.played}J ${row.won}V ${row.drawn}E " +
-                            "${row.lost}D · SG ${row.goalDifference}",
-                        trailing = "${row.points} pts",
-                        highlighted = row.club.isUserClub,
-                    )
-                }
-            }
-        }
-        Text(
-            "Zonas marcadas com rótulo textual; liga sem rebaixamento não " +
-                "mostra zona de rebaixamento.",
-            style = PmType.meta,
-            color = tokens.textSecondary.toComposeColor(),
-        )
-    }
-}
+fun TableScreen(holder: AppHolder) = TableBoardScreen(holder)
 
+/**
+ * Mensagens transportadas do antigo (item 15): filtros, seções não
+ * lidas/lidas e detalhe lateral em `CareerBoardScreens.kt`.
+ */
 @Composable
-fun MessagesScreen(holder: AppHolder, detail: (MessageRow?) -> Unit) {
-    val context = holder.readContext()
-    if (context == null) {
-        SideEffect { detail(null) }
-        EmptyState("Sem carreira aberta.")
-        return
-    }
-    val screen = remember(context.world) { ScreenReadModelBuilder.messages(context) }
-    var selectedKey by remember { mutableStateOf<String?>(null) }
-    Column(
-        Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                "${screen.pendingDecisionCount} decisão(ões) pendente(s) · " +
-                    "${screen.urgentUnreadCount} urgente(s) · " +
-                    "${screen.unreadCount} não lida(s)",
-                style = PmType.bodyStrong,
-                color = LocalTokens.current.textPrimary.toComposeColor(),
-                modifier = Modifier.weight(1f),
-            )
-            SecondaryButton("Marcar todas como lidas") {
-                holder.markAllMessagesRead()
-            }
-        }
-        ScreenSection(screen.messages, Modifier.weight(1f)) { rows ->
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                items(rows, key = { it.sourceKey }) { row ->
-                    SimpleRow(
-                        title = (if (row.pendingDecisionKind != null) {
-                            "Decisão: "
-                        } else {
-                            ""
-                        }) + row.title,
-                        meta = PtBrFormat.date(row.createdDate) +
-                            (if (row.read) "" else " · não lida") +
-                            (row.decisionExpiresDate?.let {
-                                " · expira em ${PtBrFormat.date(it)}"
-                            } ?: ""),
-                        highlighted = row.sourceKey == selectedKey,
-                        onClick = {
-                            selectedKey = row.sourceKey
-                            if (!row.read) holder.markMessageRead(row.sourceKey)
-                        },
-                    )
-                }
-            }
-        }
-    }
-    val selected = screen.messages.valueOrNull()
-        ?.firstOrNull { it.sourceKey == selectedKey }
-    SideEffect { detail(selected) }
-}
+fun MessagesScreen(holder: AppHolder, detail: (MessageRow?) -> Unit) =
+    MessagesBoardScreen(holder, detail)
 
 /** Detalhe da mensagem com decisão pelos ids expostos no modelo. */
 @Composable
-fun MessageDetail(holder: AppHolder, row: MessageRow?) {
-    val tokens = LocalTokens.current
-    if (row == null) {
-        EmptyState("Selecione uma mensagem para ler.")
-        return
-    }
-    Column(
-        Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Text(
-            row.title,
-            style = PmType.blockTitle,
-            color = tokens.textPrimary.toComposeColor(),
-        )
-        Text(
-            PtBrFormat.date(row.createdDate) +
-                (row.club?.name?.let { " · $it" } ?: ""),
-            style = PmType.meta,
-            color = tokens.textSecondary.toComposeColor(),
-        )
-        LazyColumn(Modifier.weight(1f)) {
-            item {
-                Text(
-                    row.body,
-                    style = PmType.body,
-                    color = tokens.textPrimary.toComposeColor(),
-                )
-            }
-        }
-        if (row.decisionOptions.isNotEmpty()) {
-            Text(
-                "Decisão" + (row.decisionExpiresDate?.let {
-                    " · expira em ${PtBrFormat.date(it)}"
-                } ?: ""),
-                style = PmType.bodyStrong,
-                color = tokens.warning.toComposeColor(),
-            )
-            row.decisionOptions.forEach { option ->
-                PrimaryButton(option.label, enabled = !holder.isBusy) {
-                    holder.careerCommand("Registrando a decisão…") {
-                            career, context, _ ->
-                        when (
-                            val result = ManagementEngine.decideInbox(
-                                career, context, row.sourceKey, option.id,
-                            )
-                        ) {
-                            is ManagementCommandResult.Success ->
-                                CareerCommandOutcome.Success(
-                                    result.career,
-                                    result.detail.ifBlank {
-                                        "Decisão registrada: ${option.label}"
-                                    },
-                                )
-                            is ManagementCommandResult.Failure ->
-                                CareerCommandOutcome.Failure(
-                                    result.error.message,
-                                )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
+fun MessageDetail(holder: AppHolder, row: MessageRow?) =
+    MessageDetailBoard(holder, row)
 
 // --------------------------------------------------------------- táticas
 

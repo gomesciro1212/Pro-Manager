@@ -1,6 +1,9 @@
 package com.kaiser.promanager.ui
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,7 +33,11 @@ import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Leaderboard
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Mail
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MenuOpen
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.School
@@ -49,14 +56,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kaiser.promanager.core.model.ClubId
-import com.kaiser.promanager.core.presentation.career.DashboardFormSection
 import com.kaiser.promanager.core.presentation.readmodel.DetailPanelKind
 import com.kaiser.promanager.core.presentation.readmodel.MessageRow
+import com.kaiser.promanager.core.presentation.readmodel.NavigationState
 import com.kaiser.promanager.core.presentation.readmodel.ScreenReadModelBuilder
 import com.kaiser.promanager.core.presentation.readmodel.ScreenDestination
 import com.kaiser.promanager.core.tactics.PlayerProfileModel
@@ -115,17 +126,14 @@ private fun ClubTintOrPlain(
 }
 
 /**
- * Shell dentro da carreira: drawer 216dp + conteúdo flexível + detalhe
- * 320dp quando o destino declara [DetailPanelKind]. Destino sem detalhe
- * usa a largura toda; destino com detalhe mantém a coluna (estado vazio
- * honesto sem seleção) para o conteúdo não pular de largura.
- *
- * Camada visual (onda 1 do estudo de reaproveitamento): fundo com tint da
- * cor real do clube, drawer com ícone por destino e todos os badges do
- * modelo, cabeçalho com escudo/clube/treinador, topbar com escudo, clube,
- * data e a ação primária Avançar sempre visível — mesmo comando do holder
- * (`advance`/`advanceTarget`) que antes só aparecia no Painel, sem lógica
- * nova — e transição animada na troca de destino.
+ * Shell dentro da carreira com drawer que abre e fecha (item 10 do
+ * relatório): aberto, o menu lateral completo de 216dp; fechado, um
+ * trilho de ícones de 68dp com badges — em ambos os estados o conteúdo
+ * reflui e cada tela se adapta à largura disponível. O botão Menu na
+ * barra superior alterna; escolher um destino com o drawer aberto
+ * volta ao trilho, devolvendo a largura à tela. Detalhe de 320dp
+ * quando o destino declara [DetailPanelKind], exceto no Calendário:
+ * o próximo jogo só aparece sob demanda em tela cheia (item 13).
  */
 @Composable
 fun CareerShell(holder: AppHolder) {
@@ -146,143 +154,32 @@ fun CareerShell(holder: AppHolder) {
     var detailProfile by remember(holder.destination) {
         mutableStateOf<PlayerProfileModel?>(null)
     }
+    var drawerOpen by remember { mutableStateOf(false) }
+    val drawerWidth by animateDpAsState(
+        targetValue = if (drawerOpen) PmLayout.drawerWidth else 68.dp,
+        animationSpec = tween(240),
+        label = "careerDrawerWidth",
+    )
     val club = holder.dashboard()?.club
     val clubColor = clubPrimaryColor(holder, holder.userClubId)
-    val accent = tokens.accent.toComposeColor()
     ClubTintOrPlain(primary = clubColor, modifier = Modifier.fillMaxSize()) {
         Row(modifier = Modifier.fillMaxSize()) {
-            // Drawer
-            Column(
-                modifier = Modifier
-                    .width(PmLayout.drawerWidth)
-                    .fillMaxHeight()
-                    .background(tokens.surface.toComposeColor().copy(alpha = 0.94f))
-                    .padding(12.dp),
-            ) {
-                GlassSurface(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = 12.dp,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (club != null) {
-                            CrestSlot(
-                                name = club.name ?: club.shortName ?: "Clube",
-                                primaryColor = clubColor,
-                                size = 44.dp,
-                                modifier = Modifier,
-                            )
-                        } else {
-                            InitialsAvatar(world.career.managerName, 44.dp)
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                club?.name ?: "Sem clube",
-                                style = PmType.bodyStrong,
-                                color = tokens.textPrimary.toComposeColor(),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    Icons.Filled.Person,
-                                    contentDescription = null,
-                                    tint = tokens.textSecondary.toComposeColor(),
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    world.career.managerName,
-                                    style = PmType.meta,
-                                    color = tokens.textSecondary.toComposeColor(),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    navigation.sections.forEach { section ->
-                        item(key = "group-" + section.group.name) {
-                            Text(
-                                section.labelPt.uppercase(),
-                                style = PmType.meta.copy(letterSpacing = 1.sp),
-                                color = tokens.textSecondary.toComposeColor(),
-                                modifier = Modifier.padding(
-                                    top = 10.dp, bottom = 4.dp, start = 8.dp,
-                                ),
-                            )
-                        }
-                        items(
-                            section.entries,
-                            key = { it.destination.name },
-                        ) { entry ->
-                            val selected = entry.destination == holder.destination
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = PmLayout.minTouchTarget)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(
-                                        if (selected) {
-                                            accent.copy(alpha = 0.16f)
-                                        } else {
-                                            Color.Transparent
-                                        },
-                                    )
-                                    .clickable {
-                                        holder.destination = entry.destination
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(
-                                    Modifier
-                                        .width(3.dp)
-                                        .height(24.dp)
-                                        .background(
-                                            if (selected) accent else Color.Transparent,
-                                        ),
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Icon(
-                                    destinationIcon(entry.destination),
-                                    contentDescription = null,
-                                    tint = if (selected) {
-                                        accent
-                                    } else {
-                                        tokens.textSecondary.toComposeColor()
-                                    },
-                                    modifier = Modifier.size(20.dp),
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                Text(
-                                    entry.labelPt,
-                                    style = if (selected) {
-                                        PmType.bodyStrong
-                                    } else {
-                                        PmType.body
-                                    },
-                                    color = tokens.textPrimary.toComposeColor(),
-                                    modifier = Modifier.weight(1f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                entry.badges.forEach { badge ->
-                                    Spacer(Modifier.width(4.dp))
-                                    PmBadge(badge)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            // Conteúdo
+            CareerDrawerPm(
+                holder = holder,
+                navigation = navigation,
+                open = drawerOpen,
+                width = drawerWidth,
+                clubName = club?.name,
+                clubShortName = club?.shortName,
+                clubColor = clubColor,
+                managerName = world.career.managerName,
+                onToggle = { drawerOpen = !drawerOpen },
+                onSelect = { destination ->
+                    holder.destination = destination
+                    drawerOpen = false
+                },
+            )
+            // Conteúdo: reflui conforme o drawer abre/fecha.
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -297,6 +194,44 @@ fun CareerShell(holder: AppHolder) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    Row(
+                        modifier = Modifier
+                            .heightIn(min = PmLayout.minTouchTarget)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(tokens.surface.toComposeColor())
+                            .border(
+                                1.dp,
+                                tokens.border.toComposeColor(),
+                                RoundedCornerShape(10.dp),
+                            )
+                            .clickable { drawerOpen = !drawerOpen }
+                            .semantics {
+                                contentDescription = if (drawerOpen) {
+                                    "Fechar menu lateral"
+                                } else {
+                                    "Abrir menu lateral"
+                                }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            if (drawerOpen) {
+                                Icons.Filled.MenuOpen
+                            } else {
+                                Icons.Filled.Menu
+                            },
+                            contentDescription = null,
+                            tint = tokens.textPrimary.toComposeColor(),
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            "Menu",
+                            style = PmType.bodyStrong,
+                            color = tokens.textPrimary.toComposeColor(),
+                        )
+                    }
                     if (club != null) {
                         CrestSlot(
                             name = club.name ?: club.shortName ?: "Clube",
@@ -384,8 +319,13 @@ fun CareerShell(holder: AppHolder) {
                     }
                 }
             }
-            // Painel de detalhe
-            if (holder.destination.detailPanel != DetailPanelKind.NONE) {
+            // Painel de detalhe. O Calendário fica sem painel: o bloco
+            // de próximo jogo roubava largura da agenda (item 13) e
+            // agora só abre sob demanda, em tela cheia, dentro dele.
+            if (
+                holder.destination.detailPanel != DetailPanelKind.NONE &&
+                holder.destination != ScreenDestination.CALENDAR
+            ) {
                 Column(
                     modifier = Modifier
                         .width(PmLayout.detailPanelWidth)
@@ -401,7 +341,7 @@ fun CareerShell(holder: AppHolder) {
                             PlayerProfileDetail(holder, detailProfile)
                         DetailPanelKind.MESSAGE ->
                             MessageDetail(holder, detailMessage)
-                        DetailPanelKind.MATCH -> MatchDetailPanel(holder)
+                        DetailPanelKind.MATCH -> Unit
                         DetailPanelKind.NEGOTIATION ->
                             NegotiationDetailPanel(holder)
                         DetailPanelKind.OBJECTIVE -> ObjectiveDetailPanel(holder)
@@ -414,65 +354,279 @@ fun CareerShell(holder: AppHolder) {
     }
 }
 
-/** Detalhe do Calendário: próximo jogo real do Painel. */
+/**
+ * Drawer da carreira nos dois estados: aberto mostra clube, treinador,
+ * grupos e rótulos com badges; fechado vira trilho de ícones com a
+ * contagem de badges sobre o ícone. A largura anima e o conteúdo ao
+ * lado reflui — nenhuma tela fica presa à largura antiga.
+ */
 @Composable
-private fun MatchDetailPanel(holder: AppHolder) {
-    val dashboard = holder.dashboard()
-    val next = dashboard?.nextMatch as?
-        com.kaiser.promanager.core.presentation.career
-            .DashboardNextMatchSection.Scheduled
-    if (next == null) {
-        EmptyState("Nenhum jogo agendado para o seu clube.")
-        return
-    }
-    val match = next.match
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionHeader(
-            title = "Próximo jogo",
-            icon = Icons.Filled.SportsSoccer,
-            modifier = Modifier,
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            CrestSlot(
-                name = match.home.name ?: match.home.shortName ?: "Clube",
-                primaryColor = clubPrimaryColor(holder, match.home.clubId),
-                size = 40.dp,
-                modifier = Modifier,
-            )
-            Column(Modifier.weight(1f)) {
-                Text(
-                    "${match.home.name ?: "—"} × ${match.away.name ?: "—"}",
-                    style = PmType.bodyStrong,
-                    color = LocalTokens.current.textPrimary.toComposeColor(),
-                    maxLines = 2,
-                )
-                val form = match.homeForm
-                if (form is DashboardFormSection.Available) {
-                    FormDots(
-                        results = form.entries.map { it.result.labelPt.first() },
-                        modifier = Modifier,
-                    )
+private fun CareerDrawerPm(
+    holder: AppHolder,
+    navigation: NavigationState,
+    open: Boolean,
+    width: Dp,
+    clubName: String?,
+    clubShortName: String?,
+    clubColor: Color?,
+    managerName: String,
+    onToggle: () -> Unit,
+    onSelect: (ScreenDestination) -> Unit,
+) {
+    val tokens = LocalTokens.current
+    val accent = tokens.accent.toComposeColor()
+    Column(
+        modifier = Modifier
+            .width(width)
+            .fillMaxHeight()
+            .clip(RectangleShape)
+            .background(tokens.surface.toComposeColor().copy(alpha = 0.94f))
+            .padding(if (open) 12.dp else 8.dp),
+    ) {
+        if (open) {
+            GlassSurface(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = 12.dp,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (clubName != null || clubShortName != null) {
+                        CrestSlot(
+                            name = clubName ?: clubShortName ?: "Clube",
+                            primaryColor = clubColor,
+                            size = 44.dp,
+                            modifier = Modifier,
+                        )
+                    } else {
+                        InitialsAvatar(managerName, 44.dp)
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            clubName ?: "Sem clube",
+                            style = PmType.bodyStrong,
+                            color = tokens.textPrimary.toComposeColor(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Filled.Person,
+                                contentDescription = null,
+                                tint = tokens.textSecondary.toComposeColor(),
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                managerName,
+                                style = PmType.meta,
+                                color = tokens.textSecondary.toComposeColor(),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
             }
-            CrestSlot(
-                name = match.away.name ?: match.away.shortName ?: "Clube",
-                primaryColor = clubPrimaryColor(holder, match.away.clubId),
-                size = 40.dp,
-                modifier = Modifier,
-            )
+        } else {
+            Box(
+                Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (clubName != null || clubShortName != null) {
+                    CrestSlot(
+                        name = clubName ?: clubShortName ?: "Clube",
+                        primaryColor = clubColor,
+                        size = 40.dp,
+                        modifier = Modifier,
+                    )
+                } else {
+                    InitialsAvatar(managerName, 40.dp)
+                }
+            }
         }
-        DetailLine("Competição", match.competitionName)
-        DetailLine("Rodada", match.round.toString())
-        DetailLine("Data", PtBrFormat.date(match.date))
-        Text(
-            "Avançar no Painel abre a partida assistida 2D deste jogo.",
-            style = PmType.meta,
-            color = LocalTokens.current.textSecondary.toComposeColor(),
-        )
+        Spacer(Modifier.height(12.dp))
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            navigation.sections.forEach { section ->
+                if (open) {
+                    item(key = "group-" + section.group.name) {
+                        Text(
+                            section.labelPt.uppercase(),
+                            style = PmType.meta.copy(letterSpacing = 1.sp),
+                            color = tokens.textSecondary.toComposeColor(),
+                            modifier = Modifier.padding(
+                                top = 10.dp, bottom = 4.dp, start = 8.dp,
+                            ),
+                        )
+                    }
+                }
+                items(
+                    section.entries,
+                    key = { it.destination.name },
+                ) { entry ->
+                    val selected = entry.destination == holder.destination
+                    if (open) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = PmLayout.minTouchTarget)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    if (selected) {
+                                        accent.copy(alpha = 0.16f)
+                                    } else {
+                                        Color.Transparent
+                                    },
+                                )
+                                .clickable { onSelect(entry.destination) }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                Modifier
+                                    .width(3.dp)
+                                    .height(24.dp)
+                                    .background(
+                                        if (selected) {
+                                            accent
+                                        } else {
+                                            Color.Transparent
+                                        },
+                                    ),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Icon(
+                                destinationIcon(entry.destination),
+                                contentDescription = null,
+                                tint = if (selected) {
+                                    accent
+                                } else {
+                                    tokens.textSecondary.toComposeColor()
+                                },
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                entry.labelPt,
+                                style = if (selected) {
+                                    PmType.bodyStrong
+                                } else {
+                                    PmType.body
+                                },
+                                color = tokens.textPrimary.toComposeColor(),
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            entry.badges.forEach { badge ->
+                                Spacer(Modifier.width(4.dp))
+                                PmBadge(badge)
+                            }
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = PmLayout.minTouchTarget)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (selected) {
+                                        accent.copy(alpha = 0.16f)
+                                    } else {
+                                        Color.Transparent
+                                    },
+                                )
+                                .clickable { onSelect(entry.destination) }
+                                .semantics {
+                                    contentDescription = entry.labelPt +
+                                        if (entry.totalBadgeCount > 0) {
+                                            ", ${entry.totalBadgeCount} " +
+                                                "pendência(s)"
+                                        } else {
+                                            ""
+                                        }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                destinationIcon(entry.destination),
+                                contentDescription = null,
+                                tint = if (selected) {
+                                    accent
+                                } else {
+                                    tokens.textSecondary.toComposeColor()
+                                },
+                                modifier = Modifier.size(22.dp),
+                            )
+                            if (entry.totalBadgeCount > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(
+                                            tokens.error.toComposeColor(),
+                                        )
+                                        .padding(
+                                            horizontal = 6.dp,
+                                            vertical = 1.dp,
+                                        ),
+                                ) {
+                                    Text(
+                                        entry.totalBadgeCount.toString(),
+                                        style = PmType.meta,
+                                        color = tokens.textOnAccent
+                                            .toComposeColor(),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Alternância também no rodapé do próprio drawer.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = PmLayout.minTouchTarget)
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(onClick = onToggle)
+                .semantics {
+                    contentDescription = if (open) {
+                        "Fechar menu lateral"
+                    } else {
+                        "Abrir menu lateral"
+                    }
+                }
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = if (open) {
+                Arrangement.Start
+            } else {
+                Arrangement.Center
+            },
+        ) {
+            Icon(
+                if (open) {
+                    Icons.Filled.ChevronLeft
+                } else {
+                    Icons.Filled.ChevronRight
+                },
+                contentDescription = null,
+                tint = tokens.textSecondary.toComposeColor(),
+                modifier = Modifier.size(20.dp),
+            )
+            if (open) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "Fechar menu",
+                    style = PmType.body,
+                    color = tokens.textSecondary.toComposeColor(),
+                )
+            }
+        }
     }
 }
 
