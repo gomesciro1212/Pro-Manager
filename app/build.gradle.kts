@@ -126,10 +126,25 @@ dependencies {
 }
 
 // Pacote de dados: fonte única em dados/pacote-v1.json na raiz do repo;
-// copiado para assets no build (sem duplicar 6 MB no repositório).
-val copyDataPackage by tasks.registering(Copy::class) {
-    from(rootProject.file("dados/pacote-v1.json"))
-    into(layout.buildDirectory.dir("generated/assets/dados"))
+// comprimido para assets no build como pacote-v1.json.gz (sem duplicar
+// 6 MB no repositório e sem carregar o JSON cru no APK; o PackageLoader
+// descomprime em fluxo na abertura).
+val copyDataPackage by tasks.registering {
+    val source = rootProject.file("dados/pacote-v1.json")
+    val target = layout.buildDirectory.file(
+        "generated/assets/dados/pacote-v1.json.gz",
+    )
+    inputs.file(source)
+    outputs.file(target)
+    doLast {
+        val outFile = target.get().asFile
+        outFile.parentFile.mkdirs()
+        source.inputStream().buffered().use { input ->
+            java.util.zip.GZIPOutputStream(
+                outFile.outputStream().buffered(),
+            ).use { gzip -> input.copyTo(gzip) }
+        }
+    }
 }
 android.sourceSets.getByName("main").assets.srcDir(
     layout.buildDirectory.dir("generated/assets"),

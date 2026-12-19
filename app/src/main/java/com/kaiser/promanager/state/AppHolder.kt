@@ -130,25 +130,49 @@ class AppHolder(private val appContext: Context) {
 
     fun boot() {
         if (phase != AppPhase.Booting) return
-        runAsync("Carregando o pacote de dados…") {
-            when (val result = PackageLoader.load(appContext)) {
-                is PackageLoader.Result.Failure ->
-                    phase = AppPhase.PackageError(result.messagePt)
-                is PackageLoader.Result.Success -> {
-                    loaded = result.loaded
-                    if (result.editedPackage) {
-                        editedPackage = result.loaded.dataPackage
+        busyLabel = "Carregando o pacote de dados…"
+        executor.execute {
+            // Throwable, não só Exception: OutOfMemoryError e outros
+            // Error na carga do pacote derrubavam o app na abertura sem
+            // tela nenhuma. Qualquer falha do boot vira PackageError
+            // legível, com classe e mensagem para diagnóstico.
+            try {
+                when (val result = PackageLoader.load(appContext)) {
+                    is PackageLoader.Result.Failure -> mainHandler.post {
+                        phase = AppPhase.PackageError(result.messagePt)
+                        busyLabel = null
                     }
-                    result.warningPt?.let { noticeMessage = it }
-                    val service = SaveSlotService(
-                        storage = FileSaveSlotStorage(
-                            File(appContext.filesDir, "saves"),
-                        ),
-                        dataPackage = result.loaded.dataPackage,
+                    is PackageLoader.Result.Success -> {
+                        val service = SaveSlotService(
+                            storage = FileSaveSlotStorage(
+                                File(appContext.filesDir, "saves"),
+                            ),
+                            dataPackage = result.loaded.dataPackage,
+                        )
+                        val listedSlots = service.listSlots()
+                        // Estado Compose só é escrito na main thread.
+                        mainHandler.post {
+                            loaded = result.loaded
+                            if (result.editedPackage) {
+                                editedPackage = result.loaded.dataPackage
+                            }
+                            result.warningPt?.let { noticeMessage = it }
+                            slotService = service
+                            slots = listedSlots
+                            phase = AppPhase.Menu
+                            busyLabel = null
+                        }
+                    }
+                }
+            } catch (failure: Throwable) {
+                mainHandler.post {
+                    phase = AppPhase.PackageError(
+                        "Falha ao abrir o jogo " +
+                            "(${failure.javaClass.simpleName}: " +
+                            "${failure.message ?: "sem mensagem"}). " +
+                            "Seus saves não foram alterados.",
                     )
-                    slotService = service
-                    slots = service.listSlots()
-                    phase = AppPhase.Menu
+                    busyLabel = null
                 }
             }
         }
@@ -751,9 +775,11 @@ class AppHolder(private val appContext: Context) {
         executor.execute {
             try {
                 block()
-            } catch (failure: Exception) {
+            } catch (failure: Throwable) {
                 mainHandler.post {
-                    errorMessage = "Algo falhou: ${failure.message}. " +
+                    errorMessage = "Algo falhou " +
+                        "(${failure.javaClass.simpleName}: " +
+                        "${failure.message ?: "sem mensagem"}). " +
                         "Seu save não foi alterado."
                 }
             } finally {

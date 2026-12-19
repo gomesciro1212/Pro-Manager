@@ -8,6 +8,7 @@ import com.kaiser.promanager.core.data.DataPackageLoader
 import com.kaiser.promanager.core.data.LoadedDataPackage
 import java.io.File
 import java.io.IOException
+import java.util.zip.GZIPInputStream
 
 /**
  * Carga do pacote de dados.
@@ -25,7 +26,8 @@ import java.io.IOException
  */
 object PackageLoader {
 
-    const val ASSET_PATH: String = "dados/pacote-v1.json"
+    const val ASSET_PATH: String = "dados/pacote-v1.json.gz"
+    const val ASSET_FALLBACK_PATH: String = "dados/pacote-v1.json"
     const val EDITED_RELATIVE_PATH: String = "dados/pacote-editado.json"
 
     sealed interface Result {
@@ -50,15 +52,26 @@ object PackageLoader {
                         "não foram alterados."
             }
         }
+        // Asset gzip descomprimido em fluxo: o APK não carrega os
+        // 6,2 MB crus e a leitura não materializa o arquivo comprimido
+        // inteiro além do texto final que o codec consome.
         val text = try {
-            context.assets.open(ASSET_PATH).bufferedReader(Charsets.UTF_8)
+            GZIPInputStream(context.assets.open(ASSET_PATH))
+                .bufferedReader(Charsets.UTF_8)
                 .use { it.readText() }
         } catch (failure: IOException) {
-            return Result.Failure(
-                "O pacote de dados ($ASSET_PATH) não está instalado neste " +
-                    "build. Sem ele não há carreira para abrir nem criar — " +
-                    "nenhum dado de exemplo foi carregado no lugar.",
-            )
+            try {
+                context.assets.open(ASSET_FALLBACK_PATH)
+                    .bufferedReader(Charsets.UTF_8)
+                    .use { it.readText() }
+            } catch (fallbackFailure: IOException) {
+                return Result.Failure(
+                    "O pacote de dados ($ASSET_PATH) não está instalado " +
+                        "neste build. Sem ele não há carreira para abrir " +
+                        "nem criar — nenhum dado de exemplo foi carregado " +
+                        "no lugar.",
+                )
+            }
         }
         return when (val result = decodeAndLoad(text)) {
             is Result.Success -> result.copy(warningPt = warning)
