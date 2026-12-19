@@ -44,7 +44,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        hideSystemBars()
         setContent {
             val holder = remember { AppHolder(applicationContext) }
             LaunchedEffect(holder) { holder.boot() }
@@ -52,6 +51,7 @@ class MainActivity : ComponentActivity() {
                 ProManagerApp(holder)
             }
         }
+        hideSystemBars()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -60,10 +60,18 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun hideSystemBars() {
-        window.insetsController?.let { controller ->
-            controller.hide(WindowInsets.Type.systemBars())
-            controller.systemBarsBehavior =
-                WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        // Só depois que a decorView existe: antes do setContentView o
+        // getter de insetsController lança NPE dentro do PhoneWindow
+        // (MIUI/Android 13, log real do Redmi), e o `?.` não protege
+        // porque a exceção acontece dentro do próprio getter. O post
+        // agenda para quando a decorView já foi criada/anexada; o
+        // onWindowFocusChanged reaplica ao recuperar o foco.
+        window.decorView.post {
+            window.insetsController?.let { controller ->
+                controller.hide(WindowInsets.Type.systemBars())
+                controller.systemBarsBehavior =
+                    WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
         }
     }
 }
