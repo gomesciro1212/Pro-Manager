@@ -1193,26 +1193,29 @@ private fun ClubSelectionStep(holder: AppHolder, draft: CareerCreationDraft) {
                             val leagueMaxBudget = leagues[leagueIndex].clubs
                                 .mapNotNull { it.transferBudgetEur }
                                 .maxOrNull()
-                            if (club.transferBudgetEur != null &&
+                            val transferBudgetEur = club.transferBudgetEur
+                            if (transferBudgetEur != null &&
                                 leagueMaxBudget != null &&
                                 leagueMaxBudget > 0L
                             ) {
                                 GaugeBar(
                                     label = "Orçamento de transferência",
-                                    fraction = (club.transferBudgetEur
+                                    fraction = (transferBudgetEur
                                         .toFloat() / leagueMaxBudget.toFloat())
                                         .coerceIn(0f, 1f),
-                                    valueLabel = eur(club.transferBudgetEur),
+                                    valueLabel = eur(transferBudgetEur),
                                 )
                             }
-                            if (club.wageBudgetWeeklyEur != null &&
-                                club.wageBudgetWeeklyEur > 0L
+                            val wageBudgetWeeklyEur =
+                                club.wageBudgetWeeklyEur
+                            if (wageBudgetWeeklyEur != null &&
+                                wageBudgetWeeklyEur > 0L
                             ) {
                                 GaugeBar(
                                     label = "Folha semanal / teto",
                                     fraction = (club.wageBillWeeklyEur
                                         .toFloat() /
-                                        club.wageBudgetWeeklyEur.toFloat())
+                                        wageBudgetWeeklyEur.toFloat())
                                         .coerceIn(0f, 1f),
                                     valueLabel = eur(club.wageBillWeeklyEur),
                                 )
